@@ -1,0 +1,13 @@
+{
+  "name": "io.github.frostyalien.ml2rec",
+  "displayName": "ml2rec",
+  "version": "0.0.1",
+  "unity": "6000.0",
+  "description": "Records Magic Leap 2 sensor streams to VRS files on one clock.",
+  "license": "Apache-2.0",
+  "author": { "name": "ml2rec contributors" },
+  "dependencies": {
+    "com.unity.xr.openxr": "1.14.3",
+    "com.magicleap.unitysdk": "2.6.0"
+  }
+}

@@ -41,3 +41,7 @@ artifacts/
 
 # OS
 .DS_Store
+
+# Built by unity/build_native.sh
+unity/Packages/io.github.frostyalien.ml2rec/Runtime/Plugins/Android/x86_64/libml2rec.so
+unity/**/.utmp/

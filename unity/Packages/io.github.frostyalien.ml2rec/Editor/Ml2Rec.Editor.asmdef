@@ -1,0 +1,9 @@
+{
+  "name": "Ml2Rec.Editor",
+  "rootNamespace": "Ml2Rec.Editor",
+  "references": ["Ml2Rec.Runtime"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}
