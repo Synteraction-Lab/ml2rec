@@ -1,0 +1,278 @@
+// M0 spike app: runs one probe or recording per launch, chosen by intent extras, writes its
+// results under persistentDataPath/m0/<run>/ and quits. Driven by tools/m0/run.sh over adb.
+//
+//   mode=probe                   encoder, codec list and Camera2 reports
+//   mode=vrs_dummy               gaze, head and a synthetic stream (write-throughput test)
+//   mode=record                  gaze, head and RGB video
+//     rgb=camera2|mlcamera|none  capture path (default camera2)
+//     streams=cv,mr              which RGB streams (default cv,mr)
+//     width, height, fps, bitrate, twin (save every Nth frame), duration (s), target (0/1)
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using Ml2Rec.Native;
+using UnityEngine;
+using UnityEngine.XR;
+
+namespace Ml2Rec.M0Probe
+{
+    public sealed class M0ProbeApp : MonoBehaviour
+    {
+        Dictionary<string, string> args;
+        string runDir;
+        TextMesh status;
+        Transform target;
+        Camera cam;
+        Recorder recorder;
+        readonly List<MLCameraFrameSource> mlSources = new List<MLCameraFrameSource>();
+        readonly List<(string label, int stream)> streams = new List<(string, int)>();
+        readonly StringBuilder log = new StringBuilder();
+        double startedAt;
+
+        void Awake()
+        {
+            Application.targetFrameRate = 60;
+            QualitySettings.vSyncCount = 0;
+            cam = Camera.main;
+            BuildScene();
+        }
+
+        IEnumerator Start()
+        {
+            args = ReadIntentExtras();
+            string mode = Arg("mode", "record");
+            string run = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + "_" + mode;
+            runDir = Path.Combine(Application.persistentDataPath, "m0", run);
+            Directory.CreateDirectory(runDir);
+            Log($"run {run} args {string.Join(" ", args)}");
+            if (!NativeMethods.Available)
+            {
+                Show("ml2rec needs a Magic Leap 2 player build");
+                yield break;
+            }
+            string abi = NativeMethods.CheckAbi();
+            if (abi != null)
+            {
+                Finish("FAIL", "ABI mismatch: " + abi);
+                yield break;
+            }
+            HashSet<string> granted = null;
+            Permissions.Request(new[] { Permissions.Camera, Permissions.EyeTracking, Permissions.PupilSize }, g => granted = g);
+            while (granted == null) yield return null;
+            Log("granted: " + string.Join(",", granted));
+            // Let the eye tracker start after the permission is granted.
+            yield return new WaitForSeconds(1f);
+
+            switch (mode)
+            {
+                case "probe":
+                    yield return RunProbes();
+                    break;
+                case "vrs_dummy":
+                case "record":
+                    yield return RunRecording(mode);
+                    break;
+                default:
+                    Finish("FAIL", "unknown mode " + mode);
+                    break;
+            }
+        }
+
+        IEnumerator RunProbes()
+        {
+            Show("probe: Camera2 and codec list");
+            Try("camera2", () => Log("camera2 probe: " + Probes.Camera2(Path.Combine(runDir, "camera2.json"))));
+            Try("codec_list", () => Probes.CodecList(Path.Combine(runDir, "media_codec_list.json")));
+            Show("probe: encoders (about 2 minutes)");
+            int result = int.MinValue;
+            var thread = new System.Threading.Thread(() => result = Probes.Encoders(runDir));
+            thread.Start();
+            while (thread.IsAlive) yield return null;
+            Log("encoder probe: " + result);
+            Finish(result == 0 ? "DONE" : "FAIL", "probe finished");
+        }
+
+        IEnumerator RunRecording(string mode)
+        {
+            float duration = ArgF("duration", 600);
+            recorder = new Recorder();
+            recorder.SetTag("app", "ml2rec_m0_probe");
+            recorder.SetTag("m0_mode", mode);
+            recorder.SetTag("m0_args", string.Join(" ", args));
+            recorder.EnableXrStreams(XrStreams.All);
+            if (mode == "vrs_dummy")
+            {
+                streams.Add(("dummy", recorder.AddDummy(ArgF("dummy_hz", 30), ArgI("dummy_bytes", 120000))));
+            }
+            string rgb = Arg("rgb", "camera2");
+            var source = rgb == "mlcamera" ? VideoSource.Buffer : VideoSource.Camera2;
+            var videoOptions = new List<VideoOptions>();
+            if (mode == "record" && rgb != "none")
+            {
+                foreach (string s in Arg("streams", "cv,mr").Split(','))
+                {
+                    VideoOptions o = s == "mr" ? VideoOptions.Mr(source) : VideoOptions.Cv(source);
+                    o.Width = ArgI("width", 1440);
+                    o.Height = ArgI("height", 1080);
+                    o.Fps = ArgF("fps", 30);
+                    o.BitrateBps = ArgI("bitrate", 0);
+                    o.Codec = Arg("codec", "h265") == "h264" ? Codec.H264 : Codec.H265;
+                    o.TwinEveryN = s == "cv" ? ArgI("twin", 0) : 0;
+                    o.TwinDir = Path.Combine(runDir, "twin_" + o.Label);
+                    videoOptions.Add(o);
+                    streams.Add((o.Label, recorder.AddVideo(o)));
+                }
+            }
+            string vrsPath = Path.Combine(runDir, "recording.vrs");
+            Status startStatus = recorder.Start(vrsPath);
+            Log($"start: {startStatus} {NativeMethods.LastError()}");
+            gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
+            if (source == VideoSource.Buffer)
+            {
+                for (int i = 0; i < videoOptions.Count; ++i)
+                {
+                    var src = new MLCameraFrameSource(recorder, streams[streams.Count - videoOptions.Count + i].stream, videoOptions[i]);
+                    bool ok = src.Start();
+                    Log($"mlcamera {videoOptions[i].Label}: {(ok ? "started" : src.Error)}");
+                    mlSources.Add(src);
+                }
+            }
+            target.gameObject.SetActive(ArgI("target", 1) != 0);
+            startedAt = Time.realtimeSinceStartupAsDouble;
+            var sb = new StringBuilder(256);
+            while (Time.realtimeSinceStartupAsDouble - startedAt < duration)
+            {
+                sb.Clear();
+                sb.Append(mode).Append("  ").Append((int)(Time.realtimeSinceStartupAsDouble - startedAt)).Append(" / ").Append((int)duration).Append(" s\n");
+                foreach (var (label, id) in streams)
+                {
+                    StreamStats st = recorder.GetStats(id);
+                    sb.Append(label).Append(": ").Append(st.FramesWritten).Append(" written, ").Append(st.FramesDropped).Append(" dropped\n");
+                }
+                Show(sb.ToString());
+                yield return new WaitForSeconds(0.5f);
+            }
+            StopRecording();
+            Finish("DONE", "recording finished");
+        }
+
+        void StopRecording()
+        {
+            foreach (var s in mlSources) s.Dispose();
+            mlSources.Clear();
+            if (recorder == null) return;
+            var sb = new StringBuilder();
+            foreach (var (label, id) in streams)
+            {
+                StreamStats st = recorder.GetStats(id);
+                sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} bytes {st.BytesWritten} state {st.State}\n");
+            }
+            recorder.Stop();
+            recorder.Dispose();
+            recorder = null;
+            Log("final stats\n" + sb);
+        }
+
+        void Update()
+        {
+            // Head pose drives the camera, so the fixation target stays fixed in the world.
+            InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            if (head.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 p)) cam.transform.localPosition = p;
+            if (head.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion q)) cam.transform.localRotation = q;
+        }
+
+        void OnApplicationQuit()
+        {
+            StopRecording();
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            Log("pause " + paused);
+        }
+
+        void BuildScene()
+        {
+            var text = new GameObject("Status");
+            text.transform.SetParent(cam.transform, false);
+            text.transform.localPosition = new Vector3(0, -0.12f, 1.0f);
+            status = text.AddComponent<TextMesh>();
+            status.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.GetComponent<MeshRenderer>().sharedMaterial = status.font.material;
+            status.characterSize = 0.004f;
+            status.fontSize = 48;
+            status.anchor = TextAnchor.MiddleCenter;
+            status.color = Color.white;
+
+            target = GameObject.CreatePrimitive(PrimitiveType.Sphere).transform;
+            target.name = "FixationTarget";
+            Destroy(target.GetComponent<Collider>());
+            target.localScale = Vector3.one * 0.02f;
+            target.position = new Vector3(0, 0, 1.5f);
+            target.gameObject.SetActive(false);
+        }
+
+        void Show(string message) => status.text = message;
+
+        void Log(string message)
+        {
+            string line = $"{Time.realtimeSinceStartupAsDouble:F3} {message}";
+            Debug.Log("[ml2rec] " + line);
+            log.AppendLine(line);
+        }
+
+        void Try(string what, Action action)
+        {
+            try { action(); }
+            catch (Exception e) { Log($"{what} failed: {e}"); }
+        }
+
+        void Finish(string result, string message)
+        {
+            Log(message);
+            Show(result + ": " + message);
+            File.WriteAllText(Path.Combine(runDir, "log.txt"), log.ToString());
+            File.WriteAllText(Path.Combine(runDir, "done.json"),
+                $"{{\"result\":\"{result}\",\"message\":\"{message}\",\"utc\":\"{DateTime.UtcNow:o}\"}}");
+            if (ArgI("quit", 1) != 0) StartCoroutine(QuitSoon());
+        }
+
+        IEnumerator QuitSoon()
+        {
+            yield return new WaitForSeconds(2f);
+            Application.Quit();
+        }
+
+        string Arg(string key, string fallback) => args.TryGetValue(key, out string v) && v.Length > 0 ? v : fallback;
+        int ArgI(string key, int fallback) => int.TryParse(Arg(key, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+        float ArgF(string key, float fallback) => float.TryParse(Arg(key, ""), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : fallback;
+
+        static readonly string[] Keys =
+        {
+            "mode", "rgb", "streams", "width", "height", "fps", "bitrate", "codec", "twin",
+            "duration", "target", "dummy_hz", "dummy_bytes", "quit",
+        };
+
+        // adb shell am start ... -e key value passes string extras.
+        static Dictionary<string, string> ReadIntentExtras()
+        {
+            var result = new Dictionary<string, string>();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            using (AndroidJavaObject activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+            using (AndroidJavaObject intent = activity.Call<AndroidJavaObject>("getIntent"))
+            {
+                foreach (string key in Keys)
+                {
+                    string value = intent.Call<string>("getStringExtra", key);
+                    if (!string.IsNullOrEmpty(value)) result[key] = value;
+                }
+            }
+#endif
+            return result;
+        }
+    }
+}

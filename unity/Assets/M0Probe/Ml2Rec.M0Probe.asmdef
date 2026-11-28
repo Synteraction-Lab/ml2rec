@@ -1,0 +1,9 @@
+{
+  "name": "Ml2Rec.M0Probe",
+  "rootNamespace": "Ml2Rec.M0Probe",
+  "references": ["Ml2Rec.Runtime", "MagicLeap.SDK"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}
