@@ -1,0 +1,42 @@
+# Unity
+unity/**/[Ll]ibrary/
+unity/**/[Tt]emp/
+unity/**/[Oo]bj/
+unity/**/[Bb]uild/
+unity/**/[Bb]uilds/
+unity/**/[Ll]ogs/
+unity/**/[Uu]ser[Ss]ettings/
+unity/**/MemoryCaptures/
+unity/**/*.csproj
+unity/**/*.sln
+unity/**/*.slnx
+unity/**/.vs/
+unity/**/.idea/
+*.apk
+*.aab
+
+# Native
+native/build/
+native/out/
+native/cmake-build-*/
+native/third_party/_deps/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Recordings and other participant data never go into git
+*.vrs
+sessions/
+recordings/
+
+# Slow command output
+artifacts/
+
+# OS
+.DS_Store
