@@ -4,6 +4,8 @@ A research data recorder for Magic Leap 2. It captures ML2 sensor streams throug
 
 ml2rec is inspired by Meta's [Project Aria](https://www.projectaria.com/). I wasn't lucky enough to get one of their research kits, so I decided to recreate the tooling on Magic Leap 2: recording profiles, VRS recordings, a time-query data provider, a health check and Rerun viewers.
 
+ml2rec refactors and expands my earlier internal ML2 capture code into a standalone project that is easier to maintain.
+
 **Status: pre-release.** Milestone M0 (VRS on the headset, hardware video encoding, the native core) is in progress. Nothing here is usable yet.
 
 ## Planned first release (v0.1)
