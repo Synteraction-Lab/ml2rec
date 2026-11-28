@@ -1,6 +1,6 @@
 # ml2rec design
 
-The design and decision log for ml2rec. This file has been the source of truth since 2026-11-29. Section 8 lists the decisions. All decisions for v0.1 were settled on 2026-11-29; new ones get added there with a recommendation in brackets until they are settled.
+The design and decision log for ml2rec. This file has been the source of truth since 2026-11-29. Section 8 lists the decisions. Decisions 1–15 were settled on 2026-11-29. New ones get added there, with a recommendation in brackets until they are settled.
 
 **Model: Project Aria.** Meta's Aria tools (the VRS format, recording profiles, projectaria_tools, the VRS health check, Rerun viewers) are the closest existing version of what ml2rec builds. We follow their concepts and their VRS data layouts, for Magic Leap 2.
 
@@ -112,9 +112,9 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
    - its configuration options.
 
    It implements start, stop, sampling and health counters. Adding a sensor means adding one class, with no change to the core. Schemas only grow: readers match fields by name, tolerate added fields, and fail loudly on a type change (Aria's DataLayout rule).
-5. **Tested presets, not free configuration** (Aria's recording profiles).
-   - The library ships named JSON presets built from the M1 measurements; each records which streams run, at what rate, resolution and encoding.
-   - Custom configs are allowed, but go through the budget and conflict check and trigger a warning.
+5. **Every stream is optional; presets are tested starting points** (Aria's recording profiles). A recording records only the streams its config enables (section 4.6).
+   - The library ships named JSON presets built from the M0 measurements; each records which streams run, at what rate, resolution and encoding.
+   - Any other combination is allowed. It goes through the dependency resolver, the budget check and the conflict check, and is marked as untested until a device run measures it.
    - The manifest stores the preset name and the fully resolved config. The health check confirms the recorded streams match the preset.
    - A change mid-session (for example, exposure) is journalled as a new config event with its `t_ns`.
 6. **The library owns the sensors.** Apps read live samples from it instead of opening the eye tracker or the camera themselves. That leaves one reader per sensor, and conflicts are checked in one place.
@@ -392,6 +392,47 @@ Tiling is allowed only for frames captured at the same instant. Each tile keeps 
   - **M1 audio check:** clap or tap in view of the RGB camera. Audio onset and video frame must agree within one frame. Also measure the encoder's CPU per preset.
 - **Limit.** Opus is lossy. If a later study ever needs bit-exact samples, PCM is the only other format these tools read.
 
+### 4.6 Configuration and dependencies
+
+Every stream is optional, and a recording contains only what its config enables. But some data needs several sensors working together. The gaze point in RGB video, for example, needs gaze, head pose, RGB frames, per-frame intrinsics and the camera pose at each exposure, all on one clock. So dependencies are declared, checked before recording, and written into the file.
+
+**Configuring a recording should be easy.** There are three equivalent ways:
+- **A `RecordingConfig` asset** (ScriptableObject) in the Unity Inspector, with one section per stream: enabled, rate, resolution, encoder and so on.
+- **A code builder:** `RecordingConfig.FromPreset("cv_mr").Disable(Stream.Mr).Enable(Stream.Imu)`.
+- **A JSON file** with the same schema, for adb-driven runs and presets.
+
+The Inspector shows, live:
+- the resolved stream list;
+- the outputs this config supports;
+- missing requirements and conflicts;
+- the budget: encoder sessions, MB/s, GB/h, and the measured CPU cost if the combination has been tested.
+
+**Three kinds of dependency**, declared in one shared registry file that both the Unity package and the Python package read, so the two sides can't disagree:
+1. **Stream requirements** (capture time): a stream can't be recorded correctly without something else. RGB frame pose needs Perception Snapshots and the Unbounded tracking origin. Gaze in world coordinates needs head pose. MR composite needs Main owned by the library (decision 7).
+2. **Output needs** (offline): a derived product needs certain streams and fields.
+3. **Enhancers:** optional streams that improve an output. Mesh or depth gives a true projection depth for gaze in RGB; without them the vergence point is used within ~1 m, and farther samples are flagged.
+
+**Capture-time data can't be recovered offline.** Examples: the camera pose per frame (`GetFramePose` only reaches about 500 ms back), per-frame intrinsics, and exposure-centre timestamps. When a wanted output needs one of them, it is recorded.
+
+**The v0.1 outputs:**
+
+| Output | Needs | Improves with | Capture-time items |
+|---|---|---|---|
+| Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time (or the pose the SDK used); Unbounded origin |
+| Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame |
+| Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | whether `GetFramePose` covers the MR stream is [unverified]; checked in M0 |
+| Fixations and saccades (offline, head-compensated) | eye poses, head pose | IMU (later tier) for fast head motion | — |
+| Live frame leases | the RGB stream, recorded by the library | — | — |
+| Health check | whatever was recorded | — | — |
+
+**The resolver** runs in the Inspector, at session start and in Python.
+- **Adds non-sensitive requirements automatically** and says why, for example "head pose added: needed by gaze ray in world". This covers settings and metadata such as frame pose, intrinsics and clock anchors.
+- **Never auto-enables a sensitive stream** (RGB or MR video, eye images, audio). The config fails with a fix hint instead, so turning on a camera or microphone is always explicit (decision 15).
+- **Fails on conflicts,** such as MR requested while the app owns Main, or RGB marker tracking requested while CV is held.
+- **Warns** when an enhancer is missing.
+- **Writes into the file** (file tags): the requested config, the resolved config with the reason for each addition, the outputs the recording supports, and the outputs it can't support, each with the piece that's missing.
+- **The Python tools read that list.** `ml2rec` refuses to compute an output the recording can't support, and names the missing stream or field.
+
 ## 5. Validity: what the library guarantees, and what studies add
 
 **Recorded automatically for every session:**
@@ -530,3 +571,7 @@ Open decisions show the current recommendation in brackets.
    - Raw recordings stay access-controlled.
 13. **Repository name and location.** **Settled 2026-11-29:** `ml2rec`, an independent GitHub project, private until v0.1 (section 7).
 14. **License.** **Settled 2026-11-29: Apache-2.0**, the same as VRS and projectaria_tools, with a patent grant. libopus (BSD-3-Clause) is compatible with it. FFmpeg (LGPL) is used only on the host and is not shipped. The Magic Leap SDK is never redistributed; users get it from Magic Leap.
+15. **Resolving a wanted output that needs a stream that isn't enabled.** **Settled 2026-11-29:**
+   - Non-sensitive requirements (settings, metadata, head pose, clock anchors) are added automatically, each with a visible reason.
+   - Sensitive streams (RGB/MR video, eye images, audio) are never auto-enabled. The config fails with a fix hint that says what to enable.
+   - Rejected: always auto-adding (it could switch on a camera or microphone silently), and never auto-adding (configs get long and fragile).

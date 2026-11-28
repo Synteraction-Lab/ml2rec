@@ -27,6 +27,11 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - Never infer a frame's time from its position in a sequence. Encoded frames are matched to their capture metadata by presentation time. No B-frames.
 - Sync between streams happens offline, by interpolation to the target timestamps. Never pair "latest sample" with "current frame" on the device.
 
+### Configuration
+- Every stream is optional. Code never assumes another stream is being recorded: check the resolved config, and handle its absence.
+- A new stream or derived output declares its requirements, enhancers and capture-time items in the shared dependency registry (`docs/design.md`, section 4.6). The Unity and Python sides read the same registry; never duplicate dependency logic in code.
+- The resolver may add non-sensitive requirements (settings, metadata, head pose). It never enables RGB/MR video, eye images or audio by itself.
+
 ### Data
 - Recordings are VRS files. Use Aria's DataLayouts (projectaria_tools `core/data_provider/data_layout/`) wherever a stream fits, as a superset when ML2 has extra fields. Use `ManualDataLayout` only where no Aria layout fits.
 - Never change the type, unit or meaning of an existing field. VRS matches fields by type and label, so add a new field instead.
