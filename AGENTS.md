@@ -58,9 +58,16 @@ ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14
 - Build and test commands go here once M0 sets them up.
 - Unity builds, NDK builds and device runs are slow. Redirect their output to a file in `artifacts/` (gitignored) and read that file. Never pipe it through `tail`, `grep` or `head`; that forces a rerun to see anything else.
 - Never push, tag, publish a release, or change the repository's visibility without explicit approval from the user.
-- Commits are atomic: one logical change each, and the build and tests pass at every commit. Don't mix a refactor, a format change and a feature in one commit.
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
+
+## Commits
+- A commit is one complete change. Size test: its subject fits one line without "and", reverting it removes exactly that change, and the build and tests pass at it. If it only makes sense together with the next commit, it is too small; if the subject needs "and", it is too big.
+- Commit when the change is done, not partway through. Never rewrite history that is already pushed.
+- Keep refactors, formatting, dependency changes and features in separate commits. Code and its tests go together.
+- A recording-format change (layout, writer, reader, spec) lands in one commit.
+- Vendored code (VRS, libopus) gets its own `build` commit with its version; our patches to it are separate.
+- M0 spike code stays on `spike/*` branches. Only findings (`docs/measurements/`) and production code reach `main`.
+- Messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
   - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`.
-  - Scopes: `unity`, `native`, `python`, `format` (the VRS layouts and recording format), `docs`, `agents`.
-  - The subject is imperative and lowercase, with no trailing period. The body says why.
-  - A change to the recording format that breaks existing readers gets `!` after the scope and a `BREAKING CHANGE:` footer.
+  - Scopes: `unity`, `native`, `python`, `format`, `docs`, `agents`.
+  - Subject: imperative, lowercase, at most 72 characters. The body says why.
+  - A breaking format change gets `!` and a `BREAKING CHANGE:` footer.
