@@ -20,6 +20,7 @@ native/build/
 native/out/
 native/cmake-build-*/
 native/third_party/_deps/
+native/.deps-cache/
 
 # Python
 __pycache__/
