@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "gap_factor": 1.2,
+  "rate_tolerance": 0.10,
+  "drop_fraction_warn": 0.0,
+  "drop_fraction_fail": 0.05,
+  "nominal_rate_hz": {
+    "eye_gaze": 60.0,
+    "head_pose": 60.0,
+    "time_BOOTTIME": 1.0,
+    "time_REALTIME": 1.0
+  }
+}

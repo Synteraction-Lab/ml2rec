@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ml2rec"
+version = "0.0.1"
+description = "Read, check and view ml2rec recordings (VRS files from Magic Leap 2)"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10,<3.13"
+dependencies = ["vrs>=1.2.2", "numpy>=1.24", "av>=12"]
+
+[project.optional-dependencies]
+view = ["rerun-sdk>=0.20"]
+dev = ["pytest>=8", "ruff>=0.5", "projectaria-tools>=2.0"]
+
+[project.scripts]
+ml2rec = "ml2rec.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ml2rec = ["data/*.json"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,141 @@
+"""Reading ml2rec recordings.
+
+A recording is one VRS file. Streams are found by their `label` stream tag; every data record's
+metadata becomes a column, so `rec.table("eye_gaze")["tracker_timestamp_ns"]` is a numpy array.
+All times are int64 nanoseconds on the headset's CLOCK_MONOTONIC unless a column says otherwise.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+
+import numpy as np
+import pyvrs
+
+from .timequery import TimeQuery, index_at, interpolate_pairs
+from .video import VideoDecoder
+
+
+@dataclass(frozen=True)
+class StreamInfo:
+    stream_id: str
+    flavor: str
+    label: str
+    tags: dict
+
+
+def _column(values: list):
+    first = values[0]
+    if isinstance(first, (tuple, list)):
+        return np.asarray(values, dtype=np.float64)
+    if isinstance(first, bool):
+        return np.asarray(values, dtype=bool)
+    if isinstance(first, (int, np.integer)):
+        return np.asarray(values, dtype=np.int64)
+    if isinstance(first, (float, np.floating)):
+        return np.asarray(values, dtype=np.float64)
+    return values
+
+
+class Recording:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self._reader = pyvrs.SyncVRSReader(str(self.path))
+        self._tables: dict[str, dict] = {}
+
+    @cached_property
+    def file_tags(self) -> dict:
+        return dict(self._reader.file_tags)
+
+    @cached_property
+    def streams(self) -> list[StreamInfo]:
+        out = []
+        for sid in sorted(self._reader.stream_ids):
+            tags = dict(self._reader.stream_tags[sid])
+            info = self._reader.get_stream_info(sid)
+            out.append(StreamInfo(sid, info.get("flavor", ""), tags.get("label", sid), tags))
+        return out
+
+    def stream(self, label: str) -> StreamInfo:
+        for s in self.streams:
+            if s.label == label:
+                return s
+        raise KeyError(f"no stream labelled {label!r}; have {[s.label for s in self.streams]}")
+
+    def has(self, label: str) -> bool:
+        return any(s.label == label for s in self.streams)
+
+    def _records(self, label: str, record_type: str = "data"):
+        sid = self.stream(label).stream_id
+        return self._reader.filtered_by_fields(stream_ids={sid}, record_types={record_type})
+
+    def configuration(self, label: str) -> dict:
+        recs = self._records(label, "configuration")
+        if len(recs) == 0 or len(recs[0].metadata_blocks) == 0:
+            return {}
+        return dict(recs[0].metadata_blocks[0])
+
+    def table(self, label: str) -> dict:
+        """Every data record's metadata as columns, plus `record_timestamp_s`."""
+        if label in self._tables:
+            return self._tables[label]
+        records = self._records(label)
+        rows = [dict(r.metadata_blocks[0]) for r in records if len(r.metadata_blocks) > 0]
+        table: dict = {"record_timestamp_s": np.asarray([r.timestamp for r in records])}
+        if rows:
+            for key in rows[0]:
+                table[key] = _column([row.get(key) for row in rows])
+        self._tables[label] = table
+        return table
+
+    # ---- Time -------------------------------------------------------------------------------
+
+    def time_pairs(self, domain: str) -> tuple[np.ndarray, np.ndarray]:
+        t = self.table(f"time_{domain}")
+        return t["monotonic_timestamp_ns"], t["real_timestamp_ns"]
+
+    def to_monotonic(self, domain: str, t_ns) -> np.ndarray:
+        mono, other = self.time_pairs(domain)
+        return interpolate_pairs(other, mono, np.atleast_1d(t_ns))
+
+    def from_monotonic(self, domain: str, t_ns) -> np.ndarray:
+        mono, other = self.time_pairs(domain)
+        return interpolate_pairs(mono, other, np.atleast_1d(t_ns))
+
+    # ---- Video ------------------------------------------------------------------------------
+
+    def video(self, label: str) -> VideoStream:
+        return VideoStream(self, label)
+
+
+class VideoStream:
+    def __init__(self, rec: Recording, label: str):
+        self._rec = rec
+        self.label = label
+        self.config = rec.configuration(label)
+        self._records = rec._records(label)
+        self.table = rec.table(label)
+        self.timestamps_ns = self.table["capture_timestamp_ns"]
+        self._decoder = VideoDecoder(
+            self.config.get("image_codec_name", "H.265"),
+            self.packet,
+            self.table["image_key_frame_index"],
+        )
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    def packet(self, i: int) -> bytes:
+        return bytes(np.asarray(self._records[i].image_blocks[0]).tobytes())
+
+    def frame(self, i: int) -> np.ndarray:
+        return self._decoder.frame(i)
+
+    def index_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST) -> int:
+        return index_at(self.timestamps_ns, t_ns, query)
+
+    def frame_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST):
+        i = self.index_at(t_ns, query)
+        return (None, -1) if i < 0 else (self.frame(i), i)

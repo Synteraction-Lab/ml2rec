@@ -1,0 +1,61 @@
+"""ml2rec command line: info, check, view."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import check as check_mod
+from .reader import Recording
+
+
+def cmd_info(args) -> int:
+    rec = Recording(args.path)
+    print(f"{rec.path}")
+    for key, value in sorted(rec.file_tags.items()):
+        print(f"  {key} = {value}")
+    for s in rec.streams:
+        n = len(rec.table(s.label)["record_timestamp_s"])
+        print(f"  {s.stream_id:7} {s.label:18} {s.flavor:26} {n} records")
+    return 0
+
+
+def cmd_check(args) -> int:
+    thresholds = check_mod.load_thresholds(args.thresholds)
+    result = check_mod.check(args.path, thresholds)
+    print(check_mod.format_result(result))
+    if args.json:
+        with open(args.json, "w") as f:
+            f.write(result.to_json())
+    return check_mod.LEVELS.index(result.status)
+
+
+def cmd_view(args) -> int:
+    from .view import view
+
+    view(args.path, max_frames=args.max_frames, save=args.save)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ml2rec")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("info", help="list tags and streams")
+    p.add_argument("path")
+    p.set_defaults(func=cmd_info)
+    p = sub.add_parser("check", help="health check: exit 0 PASS, 1 WARN, 2 FAIL")
+    p.add_argument("path")
+    p.add_argument("--thresholds", help="thresholds JSON (default: the packaged v1)")
+    p.add_argument("--json", help="also write the result as JSON")
+    p.set_defaults(func=cmd_check)
+    p = sub.add_parser("view", help="open the recording in Rerun")
+    p.add_argument("path")
+    p.add_argument("--max-frames", type=int, default=0, help="0 = all")
+    p.add_argument("--save", help="write an .rrd file instead of spawning the viewer")
+    p.set_defaults(func=cmd_view)
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
