@@ -61,7 +61,7 @@ def main() -> None:
         v = rec.table(s.label)
         t = v["capture_timestamp_ns"]
         arrival = (v["arrival_timestamp_ns"] - t) * 1e-6
-        written = (v["processing_start_timestamp_ns"] - t) * 1e-6
+        written = (v["write_timestamp_ns"] - t) * 1e-6
         cfg = rec.configuration(s.label)
         print(f"### {s.label} ({cfg.get('encoder_name', '?')}, {cfg.get('capture_source', '?')})\n")
         dur = (t[-1] - t[0]) * 1e-9 if len(t) > 1 else float("nan")

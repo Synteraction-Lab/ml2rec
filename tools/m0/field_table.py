@@ -49,19 +49,19 @@ def main() -> None:
         if key == "record_timestamp_s":
             continue
         print(describe(key, values))
-    lag_ms = (g["poses_query_timestamp_ns"] - t) * 1e-6
+    lag_ms = (g["query_timestamp_ns"] - t) * 1e-6
     print(f"\nquery (display) time - tracker sample time: median {np.median(lag_ms):.1f} ms, "
           f"p5 {np.percentile(lag_ms, 5):.1f}, p95 {np.percentile(lag_ms, 95):.1f}")
     ok = np.asarray(g["gaze_at_sample_time_valid"], dtype=bool)
     if ok.any():
-        at_query = g["gaze_direction_combined_in_device_normalized_xyz"][ok]
-        at_sample = g["gaze_direction_at_sample_time_in_device_normalized_xyz"][ok]
+        at_query = g["gaze_direction_in_head"][ok]
+        at_sample = g["gaze_direction_at_sample_time_in_head"][ok]
         diff = angle_deg(at_query, at_sample)
         print(f"\nhead-frame gaze, query time vs sample time: median {np.median(diff):.3f} deg, "
               f"p95 {np.percentile(diff, 95):.3f}, max {diff.max():.3f} ({ok.sum()} samples)")
         if rec.has("head_pose"):
             h = rec.table("head_pose")
-            speed = np.degrees(np.linalg.norm(h["angular_velocity_device"], axis=1))
+            speed = np.degrees(np.linalg.norm(h["angular_velocity_in_world_rad_per_s"], axis=1))
             speed_at = np.interp(t[ok], h["capture_timestamp_ns"], speed)
             if np.std(speed_at) > 0 and np.std(diff) > 0:
                 r = np.corrcoef(speed_at, diff)[0, 1]

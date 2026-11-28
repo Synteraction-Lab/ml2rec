@@ -11,7 +11,7 @@ and `metrics.csv` (CPU per core, app CPU, memory, temperatures at 1 Hz).
     Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.Configure
     Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildApk
     adb install -r unity/Builds/ml2rec-m0-probe.apk
-    source python/.venv/bin/activate            # pyvrs, PyAV, OpenCV, projectaria-tools, Rerun
+    source python/.venv/bin/activate            # pyvrs, PyAV, OpenCV, Rerun
 
 The first launch asks for camera, eye-tracking and pupil-size permissions on the headset; accept
 all three (or `adb shell pm grant io.github.frostyalien.ml2rec.sample android.permission.CAMERA`
@@ -57,8 +57,7 @@ default about 4.7 Mb/s), `codec h264`, `target 0` (hide the fixation dot), `quit
   display-minus-sample latency, and whether head-frame gaze changes with head speed when
   re-located at the sample time.
 - **S6:** the four pass conditions in the design, printed as PASS or FAIL.
-- **S7:** the M0 "done when" list. projectaria_tools cannot open files with our gaze stream (it
-  needs an Aria calibration for gaze); that is an open format question, not a test failure.
+- **S7:** the M0 "done when" list, without the projectaria_tools check (not a target).
 
 ## Known gaps
 
