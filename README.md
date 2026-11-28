@@ -34,4 +34,6 @@ Magic Leap 2 on OS 1.12.1 with Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, Op
 
 ## License
 
-To be decided before the first public release.
+[Apache License 2.0](LICENSE).
+
+The native core builds on [VRS](https://github.com/facebookresearch/vrs) (Apache-2.0) and [libopus](https://opus-codec.org/) (BSD-3-Clause). The Magic Leap SDK is not included; install it from Magic Leap.

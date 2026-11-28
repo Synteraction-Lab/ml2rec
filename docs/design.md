@@ -495,4 +495,4 @@ Open decisions show the current recommendation in brackets.
    - Whether ML2 has a bystander-facing recording light is unverified, so bystander notice is part of each study's protocol.
    - How well EgoBlur works on ML2 images is unverified.
 13. **Repository name and location.** **Settled 2026-11-29:** `ml2rec`, an independent GitHub project, private until v0.1 (section 7).
-14. **License** (needed before going public). [Apache-2.0: the same as VRS and projectaria_tools, with a patent grant. libopus is BSD-3. FFmpeg (LGPL) is only used on the host and not shipped. The Magic Leap SDK is never redistributed; users get it from Magic Leap's registry.]
+14. **License.** **Settled 2026-11-29: Apache-2.0**, the same as VRS and projectaria_tools, with a patent grant. libopus (BSD-3-Clause) is compatible with it. FFmpeg (LGPL) is used only on the host and is not shipped. The Magic Leap SDK is never redistributed; users get it from Magic Leap.
