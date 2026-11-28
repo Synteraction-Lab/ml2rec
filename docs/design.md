@@ -1,6 +1,6 @@
 # ml2rec design
 
-The design and decision log for ml2rec. This file has been the source of truth since 2026-11-29. Section 8 lists the decisions: settled ones are marked, and open ones show the current recommendation in brackets.
+The design and decision log for ml2rec. This file has been the source of truth since 2026-11-29. Section 8 lists the decisions. All decisions for v0.1 were settled on 2026-11-29; new ones get added there with a recommendation in brackets until they are settled.
 
 **Model: Project Aria.** Meta's Aria tools (the VRS format, recording profiles, projectaria_tools, the VRS health check, Rerun viewers) are the closest existing version of what ml2rec builds. We follow their concepts and their VRS data layouts, for Magic Leap 2.
 
@@ -146,7 +146,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 | `Calibration` | A manifest block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size). RGB intrinsics and pose also go per frame, because they change frame to frame |
 | Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim: per Unity frame, one call carries all low-rate samples as packed structs; image and audio buffers go native to native, never through C# |
 | `Events` API | `Mark(name, payload)`, `BeginSpan(name, payload)` / `EndSpan`, `RegisterStream(schema)` for app-defined tables. Trials are spans the app defines; the library doesn't know what a trial is |
-| Live access | Latest sample and subscriptions for each stream |
+| Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for the RGB streams the library records; the app may own Main instead, and then the library records CV only (decision 7) |
 | Stream modules | One per row of the section 2 table |
 | Optional modules (separate assemblies) | Gaze validation tasks (V1–V3, section 5); remote console; an LSL link. Each is its own decision |
 | Sample app | A bare recorder scene: pick a preset, start, stop, discard, see the per-stream health lights. It doubles as the test bed |
@@ -432,9 +432,9 @@ Settled 2026-11-29. M0 is a feasibility stage that lands as many small commits b
 |---|---|---|
 | M0 | **Feasibility** (throwaway spike app plus the first real native code):<br>(a) **VRS gate**: vrslib cross-compiled for Android x86-64, the C shim, P/Invoke from Unity;<br>(b) **AMD encoder** from the NDK: codec name, colour formats, CQ support, headers on keyframes, the real session limit, CPU cost, presentation-time round trip, no reordering;<br>(c) **frame-accuracy test** for H.265 (section 4.5);<br>(d) RGB CV and MR capture: the SDK's native-thread callback vs a fully native path (copies, allocations, CPU), and what `MLCamera`'s timestamp marks in the exposure;<br>(e) eye poses: head-relative or re-located at sample time, plus which eye-tracker fields SDK 2.6.0 actually fills (the provenance table) | A 10-min recording of gaze + RGB CV (H.265) + MR (H.265) from ML2:<br>• opens in pyvrs and vrsplayer;<br>• projectaria_tools reads its gaze and RGB streams by type;<br>• survives a mid-recording kill;<br>• passes the frame-accuracy test;<br>• comes with a measured table of CPU per core, main-thread ms, app fps, temperature, write MB/s and drops |
 | M1 | **v0.1, the first public release (MVP).**<br>Core: clock and time pairs, session lifecycle, VRS writer, presets, live health, events API, `Discard()`.<br>Streams: eye gaze (every field, Aria superset), calibration and fit, head pose, RGB CV and MR composite (H.265, per-frame intrinsics and pose), device status, app state and Unity frame timing.<br>Python: reader with time queries, sync, projection, `ml2rec check`, a rewritten Rerun viewer, MP4 export with a frame-time table.<br>Code: the features of the earlier internal capture code, rewritten to the AGENTS.md rules. Docs and AGENTS.md complete | The v0.1 preset runs 30 min at 60 fps with no drops. ≥54 unique valid gaze/s; RGB ≥29.5 fps with every drop counted; interpolated sync residual ≤5 ms; tag corners reproject within the M0 pixel budget. Pause and headset removal are recorded as gaps. `ml2rec check` passes a good file and fails a deliberately broken one. A new app can integrate by following the docs alone. Then tag v0.1.0 and, with approval, make the repo public |
-| M2 | **Stream survey and tier B.** Open every remaining stream once (to confirm the stream contract) and measure which combinations run together, including whether the world cameras expose simultaneously. Then face, controller, hands, IMU, mesh, markers, each as a tested preset | Each passes its start check and a 30-min preset run |
+| M2 | **Stream survey and tier B.** Open every remaining stream once (to confirm the stream contract) and measure which combinations run together, including whether the world cameras expose simultaneously. Then face, controller, hands, IMU, mesh, markers, each as a tested preset. Also `ml2rec blur` (EgoBlur) for sharing | Each passes its start check and a 30-min preset run; EgoBlur checked on a labelled set of ML2 frames |
 | M3 | **Tier C:** depth, world cameras (tiled H.265), eye cameras, audio (Opus), MR extras, localization and anchors | Same as M2, within the encoder session budget |
-| M4 | **Optional modules:** gaze validation tasks, external sync (LSL or a two-way ping), remote console | Per module |
+| M4 | **External sync** (required): a two-way Wi-Fi ping and/or LSL writing to the time-pair stream, plus a multi-device session file. **Remote console**: a laptop dashboard for live health, start/stop and multi-device control. **Optional modules:** gaze validation tasks | Sync: a residual against a shared reference event (for example a flash seen by both devices) within a budget set when the milestone starts; optional modules per module |
 
 
 ## 7. Repository
@@ -480,19 +480,53 @@ Open decisions show the current recommendation in brackets.
    - C#: configuration, lifecycle and the low-rate OpenXR reads (eye, calibration, head, face, controller, hands, status), passed down as packed structs in one call per Unity frame.
    - For each high-bandwidth stream, M1 decides between the SDK's zero-copy native-thread callback and a fully native capture path.
    - Rejected: fully native, which would reimplement the low-rate SDK features for little gain.
-6. **Image encoding.** [AMD hardware H.265 as VRS `image/video` for the RGB, world (tiled) and eye (tiled) cameras, within the 4 × 1080p + 1 × 4K session budget (section 4.5).
-   - Overflow and low-rate streams use MLCamera's own JPEG output or libjpeg-turbo.
-   - Depth is always lossless; audio is Opus, software-encoded in the native core (settled).
-   - Software H.264/H.265 is never used.]
-7. **Live data access.** [The library owns every sensor; apps read live samples through it.]
-8. **Event API.** [Generic marks and spans with JSON payloads, plus app-defined tabular streams; no built-in trial concept.]
-9. **External sync with other devices** (EEG, a laptop, a second headset). [The time-pair stream format is defined in v1, with only the clock anchors writing to it. An LSL link or a Wi-Fi two-way ping comes later as an optional module.]
-   - Aria Gen 1's two-way Wi-Fi sync reached <1 ms after ~45 s; Gen 2 uses a radio broadcast ML2 lacks.
-   - Whether LSL runs on ML2 is unverified.
-10. **Control and monitoring.** [v1 is controlled by the host app or by adb commands, with live per-stream health lights in the sample app; a remote console comes later.]
-11. **Optional modules in v1.** [The health check is core, not optional. Gaze validation tasks are an optional module in v1. The remote console and LSL come later.]
-12. **Privacy defaults.** [Eye images, audio and MR video off by default; the manifest records consent flags; a `Discard()` call; an EgoBlur pass offline before sharing.]
-   - Whether ML2 has a bystander-facing recording light is unverified, so bystander notice is part of each study's protocol.
-   - How well EgoBlur works on ML2 images is unverified.
+6. **Image encoding.** **Settled 2026-11-29.**
+   - **v0.1:** RGB CV and MR composite are both encoded as AMD hardware H.265 (VRS `image/video`), using two of the 1080p sessions. If M0 shows the encoder can't meet the frame-accuracy test or the session budget, both fall back to MLCamera's own JPEG output (`image/jpg`), which the camera service encodes outside our process.
+   - **Later tiers:** H.265 for world cameras (tiled) and eye cameras (tiled), within the 4 × 1080p + 1 × 4K budget (section 4.5). Overflow or low-rate streams use MLCamera JPEG or libjpeg-turbo. Depth is always lossless, and audio is Opus.
+   - Software video encoding is never used on the device.
+7. **Live data access and camera ownership.** **Settled 2026-11-29.**
+   - **The library owns only the sensors its preset records.** Everything else stays free for the app to open itself.
+   - **The RGB camera is one physical camera with two logical streams:** Main (Camera2 id 0, or id 3 for MR composite, which evicts Main) and CV (id 1). They can be open together, but they share frame rate and exposure.
+   - **The app developer chooses who owns Main**, through a session option (`MainCameraOwner = Library | App`):
+     - **Library** (default; v0.1 preset `cv_mr`): the library records RGB CV *and* MR composite. The app gets frames through CPU leases (below) and must not open the camera.
+     - **App** (v0.1 preset `cv_only`): the app opens Main for its own preview, capture or MR, and **the library does not record Main/MR**. It records CV only. Because the two streams share frame rate and exposure, any change the app makes shows up in the per-frame exposure, gain and timing data, and is journalled as a config event.
+     - Either way, holding CV disables the SDK's marker tracking on the RGB camera; world-camera marker tracking is unaffected.
+   - **Start check.** If a camera the preset needs is already held (by the app, the system recorder or Device Stream), the start check fails loudly and names the holder. It never records a black or stolen feed.
+   - **Low-rate live samples:** `TryGetLatest(out T)`, a per-frame event, and `TryGetGazeAt(t_ns)`. The last one interpolates a short gaze ring buffer to any time, such as a frame's capture time.
+   - **CPU frame leases, in v0.1, for the RGB streams the library records:**
+     - **Opt-in, with no cost unless an app subscribes.** The recording path stays camera buffer → encoder input, one copy. A subscription adds one copy per frame (or per Nth frame, with decimation) into a small native ring.
+     - `TryAcquireLatestFrame(out FrameLease)` returns read-only `NativeArray<byte>` views of the YUV planes. The lease metadata (`t_ns`, intrinsics, distortion, `T_world_camera` at exposure) uses the same struct as the recorded frame layout, the way Aria's live and recorded data share types. `lease.Dispose()` returns the slot.
+     - **Never blocks recording.** Leases held past the ring's capacity mean the app gets no new frames; the misses are counted as `app_frames_skipped`. Recording continues on its own buffers.
+     - "Live frames on" is a preset variant, measured in the same 30-minute device run.
+     - Apps never get managed `byte[]` frames. Neither form feeds the encoder.
+   - **Later:** a GPU texture path on the same ring (render-thread upload through a native rendering plugin, plus a YUV→RGB shader).
+8. **Event API.** **Settled 2026-11-29: generic, with no trial concept.**
+   - **Marks:** `Mark(name, payload, t_ns?)`, a single instant with an optional JSON payload.
+   - **Spans:** `BeginSpan(name, payload, t_ns?) → id` and `EndSpan(id, payload, t_ns?)`, for anything with a duration. Studies decide what spans mean (trials, blocks, rests); the library doesn't.
+   - **Typed app streams:** `RegisterStream(schema)` declares fields (name, type, unit) at runtime and becomes its own VRS stream through `ManualDataLayout`, with the same no-allocation write path as the built-in low-rate streams.
+   - **Timing:** `t_ns` defaults to now (MONOTONIC). Events tied to what the wearer sees, such as stimulus onsets, should pass `Clock.PredictedDisplayTimeNs`, the time the frame actually appears.
+   - **Storage:** marks and spans go to an `EventRecordableClass` stream. A payload is serialised only when the app passes one.
+   - A trial helper (`BeginTrial`, `Response`, ...) is left to study packages built on spans.
+9. **External sync with other devices** (EEG, a laptop, a second headset). **Settled 2026-11-29: required, but not in v0.1.**
+   - **v0.1** defines the time-pair stream: Aria's `TimeSyncMetadata` layout, `TimeRecordableClass`, one instance per clock domain, with the domain in a stream tag. Only the local 1 Hz anchors write to it (MONOTONIC ↔ BOOTTIME, XrTime, Unity time, UTC). The reader already converts between domains by interpolating between bracketing pairs, so external sources add writers, not format changes.
+   - **A later milestone (M4)** adds external sync as a planned feature, not an optional extra: a two-way Wi-Fi ping (Aria Gen 1's TICSync-style exchange reached <1 ms after ~45 s) and/or an LSL link (whether it runs on ML2 is [unverified]).
+     - Each source must provide N time pairs within 10 s of start, or the start check fails, as in Aria's multi-device rule.
+     - A session file lists the devices and their roles.
+10. **Control and monitoring.** **Settled 2026-11-29: the host app and adb in v0.1.**
+   - **The host app** drives the API: start, stop, discard, preset choice.
+   - **The sample app** puts the same controls on the headset, with a green, orange or red health light per stream.
+   - **adb:** a broadcast intent (`adb shell am broadcast -a <package>.START|STOP ...`) controls recording without a UI, for scripted bench and M0 measurement runs.
+   - **A remote console** (a laptop dashboard over Wi-Fi with live health and multi-device control) comes in M4, alongside external sync.
+11. **Optional modules.** **Settled 2026-11-29:**
+   - **The health check (`ml2rec check`) is core**, and ships in v0.1.
+   - **The gaze validation tasks come in M4**, as an optional module in their own assembly: V1 (head-locked 13-point grid), V3 (head oscillation), then V2 (ArUco board). Until then, v0.1 recordings carry the SDK's calibration grade and fit, but no measured accuracy figure.
+   - **The remote console and external sync** also come in M4 (decisions 9 and 10).
+12. **Privacy defaults.** **Settled 2026-11-29, for v0.1:**
+   - **A required consent tag.** The app sets `consent` (`obtained` or `not_required`) and a `protocol_id` before start, or the start check fails. Each study makes the call explicitly; the library never assumes it.
+   - **`Discard()`** deletes the session in progress (Aria's privacy-switch behaviour).
+   - **A recording indicator for the wearer** in the sample app. Whether ML2 has a bystander-facing recording light is [unverified], so bystander notice is part of each study's protocol.
+   - **Sensitive later-tier streams are off by default:** eye images and audio must be enabled explicitly in a preset.
+   - **EgoBlur comes later (M2):** an `ml2rec blur` command (EgoBlur Gen 2, Apache-2.0) blurs faces and licence plates in RGB and world-camera frames before data is shared. Its accuracy on ML2 imagery is [unverified] and gets checked then.
+   - Raw recordings stay access-controlled.
 13. **Repository name and location.** **Settled 2026-11-29:** `ml2rec`, an independent GitHub project, private until v0.1 (section 7).
 14. **License.** **Settled 2026-11-29: Apache-2.0**, the same as VRS and projectaria_tools, with a patent grant. libopus (BSD-3-Clause) is compatible with it. FFmpeg (LGPL) is used only on the host and is not shipped. The Magic Leap SDK is never redistributed; users get it from Magic Leap.
