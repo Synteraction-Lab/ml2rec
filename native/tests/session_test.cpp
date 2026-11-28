@@ -1,0 +1,171 @@
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <vrs/DataLayout.h>
+#include <vrs/RecordFileReader.h>
+#include <vrs/RecordFormatStreamPlayer.h>
+
+#include "fake_openxr.h"
+#include "ml2rec/ml2rec.h"
+
+namespace {
+
+std::string tempPath(const char* name) {
+  return std::string(::testing::TempDir()) + name + std::to_string(getpid()) + ".vrs";
+}
+
+// A fake H.265 access unit: a start code and a NAL header of the given type.
+std::vector<uint8_t> fakeNal(int type, size_t size) {
+  std::vector<uint8_t> d(size, 0xAB);
+  d[0] = 0, d[1] = 0, d[2] = 0, d[3] = 1;
+  d[4] = static_cast<uint8_t>(type << 1);
+  d[5] = 1;
+  return d;
+}
+
+struct Counts {
+  std::map<vrs::StreamId, int> data;
+  std::vector<double> videoTimes;
+  std::vector<uint32_t> keyIndex;
+};
+
+class Collector : public vrs::RecordFormatStreamPlayer {
+ public:
+  explicit Collector(Counts& c) : c_(c) {}
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType == vrs::Record::Type::DATA &&
+        r.streamId.getTypeId() == vrs::RecordableTypeId::RgbCameraRecordableClass) {
+      auto* idx = dl.findDataPieceValue<uint32_t>("image_key_frame_index");
+      if (idx != nullptr) c_.keyIndex.push_back(idx->get());
+      c_.videoTimes.push_back(r.timestamp);
+    }
+    return true;
+  }
+
+ private:
+  Counts& c_;
+};
+
+}  // namespace
+
+TEST(Session, WritesEveryStreamAndReadsBack) {
+  PFN_xrWaitFrame waitFrame = fake_xr::install();
+  const std::string path = tempPath("ml2rec_session");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
+                                                    ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS),
+            ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_ENCODED;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 64;
+  vc.height = 48;
+  vc.fps = 30;
+  int32_t video = -1;
+  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &video), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+
+  const int64_t t0 = ml2rec_clock_monotonic_ns();
+  const std::vector<uint8_t> key = fakeNal(32, 200), delta = fakeNal(1, 100);
+  for (int i = 0; i < 30; ++i) {
+    fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
+    XrFrameState state{XR_TYPE_FRAME_STATE};
+    waitFrame(nullptr, nullptr, &state);
+    ml2rec_frame_input in{};
+    in.unity_frame_count = i;
+    ASSERT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+    ml2rec_encoded_frame f{};
+    f.capture_t_ns = t0 + i * 33333333LL;
+    f.frame_number = i;
+    const auto& d = i % 10 == 0 ? key : delta;
+    f.data = d.data();
+    f.size = static_cast<uint32_t>(d.size());
+    f.is_keyframe = i % 10 == 0;
+    ASSERT_EQ(ml2rec_video_write_encoded(s, video, &f), ML2REC_OK);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  // A frame older than the last one must be dropped, not written out of order.
+  ml2rec_encoded_frame late{};
+  late.capture_t_ns = t0;
+  late.data = delta.data();
+  late.size = static_cast<uint32_t>(delta.size());
+  ASSERT_EQ(ml2rec_video_write_encoded(s, video, &late), ML2REC_OK);
+  ml2rec_stream_stats st{};
+  ASSERT_EQ(ml2rec_session_get_stats(s, video, &st), ML2REC_OK);
+  EXPECT_EQ(st.frames_written, 30u);
+  EXPECT_EQ(st.frames_dropped, 1u);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  EXPECT_EQ(reader.getTag("device_type"), "MagicLeap2");
+  Counts counts;
+  std::vector<std::unique_ptr<Collector>> players;
+  for (auto id : reader.getStreams()) {
+    players.push_back(std::make_unique<Collector>(counts));
+    reader.setStreamPlayer(id, players.back().get());
+    counts.data[id] = static_cast<int>(reader.getRecordCount(id, vrs::Record::Type::DATA));
+  }
+  reader.readAllRecords();
+  auto count = [&](vrs::RecordableTypeId type, const std::string& flavor = {}) {
+    int n = 0;
+    for (auto& [id, c] : counts.data) {
+      if (id.getTypeId() == type && reader.getFlavor(id) == flavor) n += c;
+    }
+    return n;
+  };
+  EXPECT_EQ(count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze"), 30);
+  EXPECT_GE(count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/gaze_behavior"), 1);
+  EXPECT_EQ(count(vrs::RecordableTypeId::PoseRecordableClass, "magicleap2/head"), 30);
+  EXPECT_EQ(count(vrs::RecordableTypeId::RgbCameraRecordableClass, "magicleap2/rgb_cv"), 30);
+  EXPECT_EQ(count(vrs::RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame"), 30);
+  EXPECT_GE(count(vrs::RecordableTypeId::TimeRecordableClass, "magicleap2/time"), 4);
+  ASSERT_EQ(counts.keyIndex.size(), 30u);
+  for (size_t i = 0; i < counts.keyIndex.size(); ++i) {
+    EXPECT_EQ(counts.keyIndex[i], i % 10);
+  }
+  std::remove(path.c_str());
+}
+
+TEST(Session, RejectsConfigurationAfterStart) {
+  const std::string path = tempPath("ml2rec_state");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_set_tag(s, "late", "x"), ML2REC_ERR_STATE);
+  ml2rec_dummy_config dc{30, 100};
+  int32_t id = -1;
+  EXPECT_EQ(ml2rec_session_add_dummy(s, &dc, &id), ML2REC_ERR_STATE);
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_ERR_STATE);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
+TEST(Session, DummyStreamWritesAtItsRate) {
+  const std::string path = tempPath("ml2rec_dummy");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_dummy_config dc{100, 4096};
+  int32_t id = -1;
+  ASSERT_EQ(ml2rec_session_add_dummy(s, &dc, &id), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_stream_stats st{};
+  ASSERT_EQ(ml2rec_session_get_stats(s, id, &st), ML2REC_OK);
+  EXPECT_GE(st.frames_written, 40u);
+  EXPECT_LE(st.frames_written, 60u);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}

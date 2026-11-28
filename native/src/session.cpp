@@ -1,0 +1,300 @@
+#include "session.h"
+
+#include <chrono>
+#include <cmath>
+
+#include "clock.h"
+
+namespace ml2rec {
+
+namespace {
+
+// Records stay in memory this long before the writer thread takes them, so late frames (the
+// encoder's delay) still land in time order.
+constexpr double kWriteDelayS = 2.0;
+
+}  // namespace
+
+Session::Session() {
+  tags_["device_type"] = "MagicLeap2";
+  tags_["ml2rec_version"] = ml2rec_version_string();
+  tags_["time_domain"] = "CLOCK_MONOTONIC";
+}
+
+Session::~Session() {
+  if (state_ == State::kRunning) {
+    stop();
+  }
+}
+
+int Session::setTag(const std::string& key, const std::string& value) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  tags_[key] = value;
+  return ML2REC_OK;
+}
+
+int Session::enableXrStreams(uint32_t flags) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  xrFlags_ = flags;
+  return ML2REC_OK;
+}
+
+int32_t Session::addStream(std::unique_ptr<StreamBase> stream) {
+  streams_.push_back(std::move(stream));
+  videos_.push_back(nullptr);
+  return static_cast<int32_t>(streams_.size() - 1);
+}
+
+int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  if (config.width == 0 || config.height == 0 || !(config.fps > 0)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  auto stream = std::make_unique<VideoStream>(
+      config, [this] { return writer_.getBackgroundThreadQueueByteSize(); });
+  VideoStream* video = stream.get();
+  *outStream = addStream(std::move(stream));
+  videos_[*outStream] = video;
+  return ML2REC_OK;
+}
+
+int Session::addDummy(const ml2rec_dummy_config& config, int32_t* outStream) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  if (!(config.rate_hz > 0) || config.bytes_per_record == 0) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  *outStream = addStream(std::make_unique<DummyStream>(config.rate_hz, config.bytes_per_record));
+  return ML2REC_OK;
+}
+
+int Session::start(const std::string& path) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  if (xrFlags_ & ML2REC_XR_EYE_GAZE) {
+    auto s = std::make_unique<EyeGazeStream>();
+    eye_ = s.get();
+    addStream(std::move(s));
+  }
+  if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) {
+    auto s = std::make_unique<GazeBehaviorStream>();
+    gazeBehavior_ = s.get();
+    addStream(std::move(s));
+  }
+  if (xrFlags_ & ML2REC_XR_HEAD_POSE) {
+    auto s = std::make_unique<HeadPoseStream>();
+    head_ = s.get();
+    addStream(std::move(s));
+  }
+  {
+    auto s = std::make_unique<UnityFrameStream>();
+    unity_ = s.get();
+    addStream(std::move(s));
+  }
+  uint16_t timeInstance = 1;
+  auto addTime = [&](const char* domain, double rate) {
+    auto s = std::make_unique<TimeSyncStream>(timeInstance++, domain, rate);
+    TimeSyncStream* raw = s.get();
+    addStream(std::move(s));
+    return raw;
+  };
+  boottime_ = addTime("BOOTTIME", 1.0);
+  realtime_ = addTime("REALTIME", 1.0);
+  unityTime_ = addTime("UNITY_REALTIME", 1.0);
+  if (xrFlags_ & ML2REC_XR_TIME_PAIRS) {
+    xrTime_ = addTime("XR_TIME", 1.0);
+  }
+  {
+    auto s = std::make_unique<StatsStream>();
+    stats_ = s.get();
+    addStream(std::move(s));
+  }
+  std::vector<std::string> labels;
+  for (auto& s : streams_) {
+    labels.push_back(s->label());
+  }
+  stats_->setLabels(labels);
+
+  const double t0 = nsToSeconds(monotonicNs());
+  for (auto& s : streams_) {
+    s->setConfigTime(t0);
+    writer_.addRecordable(s.get());
+  }
+  for (const auto& [key, value] : tags_) {
+    writer_.setTag(key, value);
+  }
+  writer_.trackBackgroundThreadQueueByteSize();
+  const int status = writer_.createFileAsync(path);
+  if (status != 0) {
+    state_ = State::kStopped;
+    return ML2REC_ERR_IO;
+  }
+  writer_.autoWriteRecordsAsync([] { return nsToSeconds(monotonicNs()) - kWriteDelayS; }, 0.5);
+
+  int result = ML2REC_OK;
+  for (auto& s : streams_) {
+    const int st = s->start();
+    if (st != ML2REC_OK && result == ML2REC_OK) {
+      result = st;  // the session keeps running; the stream reports its failure in its stats
+    }
+  }
+  state_ = State::kRunning;
+  running_ = true;
+  writeClockPairs();
+  housekeeping_ = std::thread([this] { housekeeping(); });
+  return result;
+}
+
+int Session::stop() {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_ != State::kRunning) {
+      return ML2REC_ERR_STATE;
+    }
+    state_ = State::kStopped;
+  }
+  running_ = false;
+  wake_.notify_all();
+  if (housekeeping_.joinable()) {
+    housekeeping_.join();
+  }
+  for (auto& s : streams_) {
+    s->stop();
+  }
+  writeClockPairs();
+  stats_->write(monotonicNs(), [this] {
+    std::vector<const StreamCounters*> c;
+    for (auto& s : streams_) c.push_back(&s->counters());
+    return c;
+  }(), writer_.getBackgroundThreadQueueByteSize());
+  const int status = writer_.waitForFileClosed();
+  return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
+}
+
+void Session::writeClockPairs() {
+  // Bracket the other clock between two MONOTONIC reads and pair it with their midpoint.
+  auto pair = [](TimeSyncStream* stream, int64_t (*read)()) {
+    const int64_t a = monotonicNs();
+    const int64_t other = read();
+    const int64_t b = monotonicNs();
+    stream->write(a + (b - a) / 2, other);
+  };
+  pair(boottime_, &boottimeNs);
+  pair(realtime_, &realtimeNs);
+}
+
+void Session::housekeeping() {
+  std::vector<const StreamCounters*> counters;
+  for (auto& s : streams_) {
+    counters.push_back(&s->counters());
+  }
+  std::unique_lock<std::mutex> lock(wakeMutex_);
+  while (running_) {
+    wake_.wait_for(lock, std::chrono::seconds(1), [this] { return !running_.load(); });
+    if (!running_) {
+      break;
+    }
+    writeClockPairs();
+    stats_->write(monotonicNs(), counters, writer_.getBackgroundThreadQueueByteSize());
+  }
+}
+
+int Session::writeFrame(const ml2rec_frame_input& in) {
+  if (state_ != State::kRunning) {
+    return ML2REC_ERR_STATE;
+  }
+  const int64_t start = monotonicNs();
+  XrReader& xr = XrReader::get();
+  const int64_t displayXr = xr.predictedDisplayXrTime();
+  const int64_t displayTNs = displayXr > 0 ? xr.xrTimeToMonotonicNs(displayXr) : 0;
+
+  if (eye_ != nullptr) {
+    XrEyeSample eye;
+    if (xr.readEye(displayXr, &eye)) {
+      if (!eyeStaticDataWritten_) {
+        float w = 0, h = 0;
+        if (xr.staticData(&w, &h)) {
+          eye_->setStaticData(w, h);
+          eyeStaticDataWritten_ = true;
+        }
+      }
+      eye_->write(eye);
+    }
+  }
+  if (gazeBehavior_ != nullptr) {
+    XrGazeBehaviorSample behavior;
+    if (xr.readGazeBehavior(&behavior)) {
+      gazeBehavior_->write(behavior);
+    }
+  }
+  if (head_ != nullptr) {
+    XrHeadSample head;
+    if (xr.readHead(displayXr, &head)) {
+      head_->write(head);
+    }
+  }
+  if (start >= nextXrPairNs_) {
+    nextXrPairNs_ = start + 1000000000LL;
+    unityTime_->write(start, static_cast<int64_t>(std::llround(in.unity_realtime_s * 1e9)));
+    if (xrTime_ != nullptr) {
+      const int64_t xrNow = xr.monotonicNsToXrTime(start);
+      if (xrNow > 0) {
+        xrTime_->write(start, xrNow);
+      }
+    }
+  }
+  const float nativeMs = static_cast<float>(monotonicNs() - start) * 1e-6f;
+  unity_->write(in, start, displayXr, displayTNs, nativeMs);
+  return ML2REC_OK;
+}
+
+int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {
+  if (state_ != State::kRunning) {
+    return ML2REC_ERR_STATE;
+  }
+  if (stream < 0 || stream >= static_cast<int32_t>(videos_.size()) || videos_[stream] == nullptr) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  return videos_[stream]->submitFrame(frame);
+}
+
+int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
+  if (state_ != State::kRunning) {
+    return ML2REC_ERR_STATE;
+  }
+  if (stream < 0 || stream >= static_cast<int32_t>(videos_.size()) || videos_[stream] == nullptr) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  VideoStream* v = videos_[stream];
+  v->counters().framesIn++;
+  FrameMeta meta;
+  meta.captureTNs = frame.capture_t_ns;
+  meta.rawTimeNs = frame.raw_capture_time_ns;
+  meta.arrivalTNs = monotonicNs();
+  meta.frameNumber = frame.frame_number;
+  return v->writeEncoded(frame.data, frame.size, frame.is_keyframe != 0, frame.capture_t_ns / 1000,
+                         meta);
+}
+
+int Session::stats(int32_t stream, ml2rec_stream_stats* out) {
+  if (stream < 0 || stream >= static_cast<int32_t>(streams_.size())) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  streams_[stream]->counters().fill(out);
+  return ML2REC_OK;
+}
+
+}  // namespace ml2rec

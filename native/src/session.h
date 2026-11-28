@@ -1,0 +1,70 @@
+// A recording session: one VRS file, its streams, and the housekeeping thread.
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <vrs/RecordFileWriter.h>
+
+#include "streams.h"
+#include "video_stream.h"
+
+namespace ml2rec {
+
+class Session {
+ public:
+  Session();
+  ~Session();
+
+  int setTag(const std::string& key, const std::string& value);
+  int enableXrStreams(uint32_t flags);
+  int addVideo(const ml2rec_video_config& config, int32_t* outStream);
+  int addDummy(const ml2rec_dummy_config& config, int32_t* outStream);
+  int start(const std::string& path);
+  int stop();
+
+  int writeFrame(const ml2rec_frame_input& input);
+  int submitFrame(int32_t stream, const ml2rec_image_frame& frame);
+  int writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame);
+  int stats(int32_t stream, ml2rec_stream_stats* out);
+
+ private:
+  enum class State { kConfiguring, kRunning, kStopped };
+
+  int32_t addStream(std::unique_ptr<StreamBase> stream);
+  void housekeeping();
+  void writeClockPairs();
+
+  std::mutex mutex_;
+  State state_ = State::kConfiguring;
+  std::map<std::string, std::string> tags_;
+  uint32_t xrFlags_ = 0;
+  std::vector<std::unique_ptr<StreamBase>> streams_;
+  std::vector<VideoStream*> videos_;  // indexed like streams_; null for non-video streams
+
+  EyeGazeStream* eye_ = nullptr;
+  GazeBehaviorStream* gazeBehavior_ = nullptr;
+  HeadPoseStream* head_ = nullptr;
+  UnityFrameStream* unity_ = nullptr;
+  TimeSyncStream* boottime_ = nullptr;
+  TimeSyncStream* realtime_ = nullptr;
+  TimeSyncStream* xrTime_ = nullptr;
+  TimeSyncStream* unityTime_ = nullptr;
+  StatsStream* stats_ = nullptr;
+  bool eyeStaticDataWritten_ = false;
+  int64_t nextXrPairNs_ = 0;
+
+  vrs::RecordFileWriter writer_;
+  std::atomic<bool> running_{false};
+  std::thread housekeeping_;
+  std::mutex wakeMutex_;
+  std::condition_variable wake_;
+};
+
+}  // namespace ml2rec

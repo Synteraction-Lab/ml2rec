@@ -1,0 +1,6 @@
+{
+  global:
+    ml2rec_*;
+  local:
+    *;
+};
