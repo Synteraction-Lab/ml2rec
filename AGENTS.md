@@ -33,7 +33,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - The resolver may add non-sensitive requirements (settings, metadata, head pose). It never enables RGB/MR video, eye images or audio by itself.
 
 ### Data
-- Recordings are VRS files. Use Aria's DataLayouts (projectaria_tools `core/data_provider/data_layout/`) wherever a stream fits, as a superset when ML2 has extra fields. Use `ManualDataLayout` only where no Aria layout fits.
+- Recordings are VRS files with ml2rec's own layouts, specified in `docs/format.md`. Keep VRS's standard stream class IDs and its DataLayout conventions for image, codec and key-frame fields.
 - Never change the type, unit or meaning of an existing field. VRS matches fields by type and label, so add a new field instead.
 - Field labels are lowercase snake_case with units in the name (`t_ns`, `depth_m`, `rate_hz`). Transforms are named `T_a_b` (maps b into a). Quaternion order is part of the name (`qxyzw`).
 - Keep `device_type` = `MagicLeap2`. Never write tags or flavors that claim an Aria device.

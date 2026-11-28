@@ -12,7 +12,7 @@ dependencies = ["vrs>=1.2.2", "numpy>=1.24", "av>=12"]
 
 [project.optional-dependencies]
 view = ["rerun-sdk>=0.20"]
-dev = ["pytest>=8", "ruff>=0.5", "projectaria-tools>=2.0"]
+dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.scripts]
 ml2rec = "ml2rec.cli:main"

@@ -94,7 +94,7 @@ class Recording:
 
     def time_pairs(self, domain: str) -> tuple[np.ndarray, np.ndarray]:
         t = self.table(f"time_{domain}")
-        return t["monotonic_timestamp_ns"], t["real_timestamp_ns"]
+        return t["monotonic_timestamp_ns"], t["domain_timestamp_ns"]
 
     def to_monotonic(self, domain: str, t_ns) -> np.ndarray:
         mono, other = self.time_pairs(domain)

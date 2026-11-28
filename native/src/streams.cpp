@@ -26,10 +26,12 @@ Vec3f forward(const Quatf& q) {
 
 // ---- Eye gaze ---------------------------------------------------------------------------------
 
-EyeGazeStream::EyeGazeStream() : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze") {
-  setTag("device_frame", "openxr_view");
+EyeGazeStream::EyeGazeStream()
+    : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze") {
+  setTag("head_frame", "OpenXR VIEW space, right-handed, metres");
+  setTag("world_frame", "OpenXR app space, right-handed, metres");
   setTag("timestamp_meaning", "eye tracker sample time (gaze pose time), CLOCK_MONOTONIC");
-  setTag("units_unverified", "pupil_diameter_meter, openness, eye_in_skull_position");
+  setTag("units_unverified", "pupil_diameter, openness, eye_in_skull_xy");
   addRecordFormat(Record::Type::CONFIGURATION, layout::EyeGazeConfig::kVersion,
                   config_.getContentBlock(), {&config_});
   addRecordFormat(Record::Type::DATA, layout::EyeGaze::kVersion, data_.getContentBlock(), {&data_});
@@ -43,12 +45,8 @@ void EyeGazeStream::setStaticData(float eyeWidthMax, float eyeHeightMax) {
 }
 
 const Record* EyeGazeStream::createConfigurationRecord() {
-  config_.streamId.set(1);
-  config_.algorithmName.stage("magicleap2_xr_ml_eye_tracker");
-  config_.algorithmVersion.stage("XR_ML_eye_tracker v1");
+  config_.source.stage("XR_ML_eye_tracker");
   config_.nominalRateHz.set(60.0);
-  config_.userCalibrated.set(false);
-  config_.userCalibrationError.set(layout::kNaNf);
   return createRecord(configTimeS_, Record::Type::CONFIGURATION, layout::EyeGazeConfig::kVersion,
                       vrs::DataSource(config_));
 }
@@ -61,60 +59,45 @@ void EyeGazeStream::write(const XrEyeSample& s) {
     return;
   }
   data_.trackerTimestampNs.set(tNs);
-  data_.systemTimestampNs.set(monotonicNs());
-  const XrPoseSample* eyes[2] = {&s.left, &s.right};
-  layout::SingleEyeGaze* aria[2] = {&data_.leftEye, &data_.rightEye};
-  layout::SingleEyeMl2* ml2[2] = {&data_.leftEyeMl2, &data_.rightEyeMl2};
-  for (int i = 0; i < 2; ++i) {
-    aria[i]->gazeOriginValid.set(eyes[i]->valid);
-    aria[i]->gazeOriginInDeviceMeterXyz.set(p3(eyes[i]->position));
-    aria[i]->gazeDirectionValid.set(eyes[i]->valid);
-    aria[i]->gazeDirectionInDeviceNormalizedXyz.set(p3(forward(eyes[i]->orientation)));
-    aria[i]->entrancePupilPositionValid.set(false);
-    aria[i]->entrancePupilPositionInDeviceMeterXyz.set(vrs::Point3Df(0, 0, 0));
-    aria[i]->pupilDiameterValid.set(s.pupilValid[i]);
-    aria[i]->pupilDiameterMeter.set(s.pupilDiameter[i]);
-    aria[i]->blinkValid.set(false);
-    aria[i]->blink.set(false);
-    aria[i]->validScore.set(layout::kNaNf);
-    ml2[i]->confidence.set(eyes[i]->confidence);
-    ml2[i]->poseTimestampNs.set(eyes[i]->tNs);
-    ml2[i]->poseInDeviceQxyzw.set(q4(eyes[i]->orientation));
-    ml2[i]->geometricValid.set(s.geometricValid[i]);
-    ml2[i]->geometricTimestampNs.set(s.geometricTNs[i]);
-    ml2[i]->openness.set(s.openness[i]);
-    ml2[i]->eyeInSkullPosition.set(vrs::Point2Df(s.eyeInSkull[i][0], s.eyeInSkull[i][1]));
-    ml2[i]->pupilTimestampNs.set(s.pupilTNs[i]);
-  }
-  data_.gazeOriginCombinedInDeviceValid.set(s.gaze.valid);
-  data_.gazeOriginCombinedInDeviceMeterXyz.set(p3(s.gaze.position));
-  data_.gazeDirectionCombinedInDeviceValid.set(s.gaze.valid);
-  data_.gazeDirectionCombinedInDeviceNormalizedXyz.set(p3(forward(s.gaze.orientation)));
-  // ML2 reports a fixation point, not a vergence distance; the distance is derived offline.
-  data_.convergenceDistanceValid.set(false);
-  data_.convergenceDistanceMeter.set(layout::kNaNf);
-  data_.interocularDistanceValid.set(false);
-  data_.interocularDistanceMeter.set(layout::kNaNf);
-  data_.foveatedGazeEnabled.set(false);
-  data_.foveatedGazeTrackingStateType.set(0);
-  data_.foveatedGazeDirectionCombinedInDeviceNormalizedXyz.set(vrs::Point3Df(0, 0, 0));
-  data_.spatialGazePointValid.set(s.fixation.valid);
-  data_.spatialGazePointInDeviceMeterXyz.set(p3(s.fixation.position));
-  data_.gazeConfidence.set(s.gaze.confidence);
-  data_.gazePoseInDeviceQxyzw.set(q4(s.gaze.orientation));
-  data_.fixationConfidence.set(s.fixation.confidence);
-  data_.posesQueryTimestampNs.set(s.queryTNs);
-  data_.posesQueryXrTimeNs.set(s.queryXrTime);
   data_.trackerXrTimeNs.set(s.gaze.xrTime);
+  data_.queryTimestampNs.set(s.queryTNs);
+  data_.queryXrTimeNs.set(s.queryXrTime);
+  data_.writeTimestampNs.set(monotonicNs());
+  data_.gazeValid.set(s.gaze.valid);
+  data_.gazeConfidence.set(s.gaze.confidence);
+  data_.gazeOriginInHeadM.set(p3(s.gaze.position));
+  data_.gazeDirectionInHead.set(p3(forward(s.gaze.orientation)));
+  data_.gazeQxyzwInHead.set(q4(s.gaze.orientation));
+  const XrPoseSample* eyes[2] = {&s.left, &s.right};
+  layout::EyeSide* sides[2] = {&data_.left, &data_.right};
+  for (int i = 0; i < 2; ++i) {
+    layout::EyeSide& e = *sides[i];
+    e.poseValid.set(eyes[i]->valid);
+    e.confidence.set(eyes[i]->confidence);
+    e.poseTimestampNs.set(eyes[i]->tNs);
+    e.originInHeadM.set(p3(eyes[i]->position));
+    e.directionInHead.set(p3(forward(eyes[i]->orientation)));
+    e.qxyzwInHead.set(q4(eyes[i]->orientation));
+    e.geometricValid.set(s.geometricValid[i]);
+    e.geometricTimestampNs.set(s.geometricTNs[i]);
+    e.openness.set(s.openness[i]);
+    e.eyeInSkullXy.set(vrs::Point2Df(s.eyeInSkull[i][0], s.eyeInSkull[i][1]));
+    e.pupilValid.set(s.pupilValid[i]);
+    e.pupilTimestampNs.set(s.pupilTNs[i]);
+    e.pupilDiameter.set(s.pupilDiameter[i]);
+  }
+  data_.fixationValid.set(s.fixation.valid);
+  data_.fixationConfidence.set(s.fixation.confidence);
+  data_.fixationPointInHeadM.set(p3(s.fixation.position));
   data_.gazeAtSampleTimeValid.set(s.atSampleTimeValid);
-  data_.gazeOriginAtSampleTimeInDeviceMeterXyz.set(p3(s.atSampleTimeOrigin));
-  data_.gazeDirectionAtSampleTimeInDeviceNormalizedXyz.set(p3(s.atSampleTimeDirection));
+  data_.gazeOriginAtSampleTimeInHeadM.set(p3(s.atSampleTimeOrigin));
+  data_.gazeDirectionAtSampleTimeInHead.set(p3(s.atSampleTimeDirection));
   data_.gazeInWorldValid.set(s.worldValid);
-  data_.gazeOriginInWorldMeterXyz.set(p3(s.worldOrigin));
-  data_.gazeDirectionInWorldNormalizedXyz.set(p3(s.worldDirection));
-  data_.posesResult.set(s.posesResult);
-  data_.geometricResult.set(s.geometricResult);
-  data_.pupilResult.set(s.pupilResult);
+  data_.gazeOriginInWorldM.set(p3(s.worldOrigin));
+  data_.gazeDirectionInWorld.set(p3(s.worldDirection));
+  data_.posesXrResult.set(s.posesResult);
+  data_.geometricXrResult.set(s.geometricResult);
+  data_.pupilXrResult.set(s.pupilResult);
   createRecord(nsToSeconds(tNs), Record::Type::DATA, layout::EyeGaze::kVersion,
                vrs::DataSource(data_));
   counters_.framesWritten++;
@@ -164,7 +147,7 @@ void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
 
 HeadPoseStream::HeadPoseStream()
     : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/head", "head_pose") {
-  setTag("pose", "T_world_device: OpenXR VIEW space located in the app space, right-handed");
+  setTag("pose", "T_world_head: OpenXR VIEW space located in the app space, right-handed, metres");
   setTag("timestamp_meaning", "the time the pose was located at (predicted display time)");
   addRecordFormat(Record::Type::DATA, layout::HeadPose::kVersion, data_.getContentBlock(), {&data_});
 }
@@ -183,10 +166,10 @@ void HeadPoseStream::write(const XrHeadSample& s) {
   data_.xrTimeNs.set(s.xrTime);
   data_.locationFlags.set(s.locationFlags);
   data_.velocityFlags.set(s.velocityFlags);
-  data_.txyzOdometryDevice.set(p3(s.position));
-  data_.qxyzwOdometryDevice.set(q4(s.orientation));
-  data_.deviceLinearVelocityOdometry.set(p3(s.linearVelocity));
-  data_.angularVelocityDevice.set(p3(s.angularVelocity));
+  data_.tWorldHeadTxyz.set(p3(s.position));
+  data_.tWorldHeadQxyzw.set(q4(s.orientation));
+  data_.linearVelocityInWorld.set(p3(s.linearVelocity));
+  data_.angularVelocityInWorld.set(p3(s.angularVelocity));
   data_.xrResult.set(s.result);
   createRecord(nsToSeconds(s.tNs), Record::Type::DATA, layout::HeadPose::kVersion,
                vrs::DataSource(data_));
@@ -201,7 +184,6 @@ TimeSyncStream::TimeSyncStream(uint16_t instance, std::string domain, double rat
       domain_(std::move(domain)),
       rateHz_(rateHz) {
   setTag("time_domain", domain_);
-  setTag("pair_meaning", "monotonic_timestamp_ns = CLOCK_MONOTONIC, real_timestamp_ns = domain");
   addRecordFormat(Record::Type::CONFIGURATION, layout::TimeSyncConfig::kVersion,
                   config_.getContentBlock(), {&config_});
   addRecordFormat(Record::Type::DATA, layout::TimeSyncData::kVersion, data_.getContentBlock(),
@@ -209,9 +191,8 @@ TimeSyncStream::TimeSyncStream(uint16_t instance, std::string domain, double rat
 }
 
 const Record* TimeSyncStream::createConfigurationRecord() {
-  config_.streamId.set(getRecordableInstanceId());
+  config_.domain.stage(domain_);
   config_.sampleRateHz.set(rateHz_);
-  config_.mode.stage(domain_);
   return createRecord(configTimeS_, Record::Type::CONFIGURATION, layout::TimeSyncConfig::kVersion,
                       vrs::DataSource(config_));
 }
@@ -219,8 +200,7 @@ const Record* TimeSyncStream::createConfigurationRecord() {
 void TimeSyncStream::write(int64_t mono, int64_t domainNs) {
   counters_.framesIn++;
   data_.monotonicTimestampNs.set(mono);
-  data_.realTimestampNs.set(domainNs);
-  data_.broadcasterId.set(0);
+  data_.domainTimestampNs.set(domainNs);
   createRecord(nsToSeconds(mono), Record::Type::DATA, layout::TimeSyncData::kVersion,
                vrs::DataSource(data_));
   counters_.framesWritten++;

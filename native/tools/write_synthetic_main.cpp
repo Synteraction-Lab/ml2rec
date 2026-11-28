@@ -59,11 +59,9 @@ int main(int argc, char** argv) {
   ml2rec_session* s = nullptr;
   check(ml2rec_session_create(&s), "create");
   check(ml2rec_session_set_tag(s, "app", "ml2rec_write_synthetic"), "tag");
-  // ML2REC_SYNTH_NO_GAZE=1 leaves the gaze streams out (projectaria_tools compatibility checks).
-  const bool noGaze = std::getenv("ML2REC_SYNTH_NO_GAZE") != nullptr;
-  uint32_t xrFlags = ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS;
-  if (!noGaze) xrFlags |= ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR;
-  check(ml2rec_session_enable_xr_streams(s, xrFlags), "xr");
+  check(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
+                                                ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS),
+        "xr");
   ml2rec_video_config vc{};
   vc.kind = ML2REC_VIDEO_RGB_CV;
   vc.source = ML2REC_SOURCE_ENCODED;

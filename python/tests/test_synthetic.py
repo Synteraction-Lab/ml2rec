@@ -28,15 +28,17 @@ def test_streams_and_tags(synthetic):
     assert rec.stream("eye_gaze").stream_id == "373-1"
 
 
-def test_gaze_has_aria_and_ml2_fields(synthetic):
+def test_gaze_fields(synthetic):
     g = Recording(synthetic).table("eye_gaze")
     assert len(g["tracker_timestamp_ns"]) > 100
-    d = g["gaze_direction_combined_in_device_normalized_xyz"]
+    d = g["gaze_direction_in_head"]
     np.testing.assert_allclose(np.linalg.norm(d, axis=1), 1.0, atol=1e-5)
-    assert np.all(g["left_eye/pupil_diameter_meter"] == pytest.approx(0.004))
-    assert np.all(g["left_eye_ml2/confidence"] == 2)
+    assert np.all(g["left/pupil_diameter"] == pytest.approx(0.004))
+    assert np.all(g["left/confidence"] == 2)
+    np.testing.assert_allclose(g["left/origin_in_head_m"][:, 0], -0.032, atol=1e-6)
+    np.testing.assert_allclose(g["fixation_point_in_head_m"][:, 2], -1.0, atol=1e-6)
     # The fake tracker samples 20 ms before the display time the poses were queried at.
-    lag = g["poses_query_timestamp_ns"] - g["tracker_timestamp_ns"]
+    lag = g["query_timestamp_ns"] - g["tracker_timestamp_ns"]
     np.testing.assert_allclose(lag, 20e6, atol=1e3)
 
 
@@ -58,31 +60,10 @@ def test_video_random_access_matches_sequential(synthetic, label):
     assert np.all(np.diff(video.timestamps_ns) > 0)
 
 
-def test_projectaria_tools_decodes_rgb_by_type(synthetic, tmp_path):
-    """projectaria_tools refuses files with a gaze stream but no Aria calibration (M0 finding),
-    so this checks RGB on its own through a gaze-free copy written the same way."""
-    pytest.importorskip("projectaria_tools")
-    import os
-    import subprocess
-
-    from conftest import WRITER
-    from projectaria_tools.core import data_provider
-    from projectaria_tools.core.stream_id import StreamId
-
-    from ml2rec.testing import write_packets
-
-    write_packets(tmp_path / "cv.bin", 60)
-    out = tmp_path / "nogaze.vrs"
-    env = dict(os.environ, ML2REC_SYNTH_NO_GAZE="1")
-    subprocess.run(
-        [WRITER, out, tmp_path / "cv.bin", "30"], check=True, env=env, capture_output=True
-    )
-    provider = data_provider.create_vrs_data_provider(str(out))
-    sid = StreamId("214-1")
-    assert provider.get_num_data(sid) == 60
-    for i in [0, 29, 31, 59]:
-        image, record = provider.get_image_data_by_index(sid, i)
-        assert read_code(image.to_numpy_array()) == record.frame_number == i
+def test_head_pose_follows_the_fake_head(synthetic):
+    h = Recording(synthetic).table("head_pose")
+    np.testing.assert_allclose(h["T_world_head_txyz_m"][:, 1], 1.6, atol=1e-6)
+    np.testing.assert_allclose(np.linalg.norm(h["T_world_head_qxyzw"], axis=1), 1.0, atol=1e-5)
 
 
 def test_health_check_passes(synthetic):

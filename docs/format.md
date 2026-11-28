@@ -1,0 +1,224 @@
+# ml2rec recording format
+
+Version 1, 2026-11-29. A recording is one VRS file. This page specifies every stream's layout; the
+code that writes them is `native/src/layouts.h`, and a test reads every field back. A layout never
+changes a field's type, unit or meaning: new fields are added and the layout's version goes up.
+
+## Conventions
+
+- **Time.** Every `*_timestamp_ns` is CLOCK_MONOTONIC on the headset, in nanoseconds, unless the name
+  says otherwise (`*_xr_time_ns` is OpenXR's XrTime; `raw_capture_timestamp_ns` is in the clock named
+  by the stream tag `raw_time_clock`). A record's VRS timestamp is its sample time in seconds on the
+  same clock. Time-pair streams map the other clocks.
+- **Frames.** `head` is OpenXR's VIEW space and `world` the OpenXR app space, both right-handed, in
+  metres. `mlworld` is Magic Leap's perception world. `T_a_b` maps b into a and is stored as
+  `T_a_b_txyz_m` plus `T_a_b_qxyzw`. Directions are unit vectors along the pose's -Z axis.
+- **Names** are snake_case with units (`_ns`, `_s`, `_m`, `_px`, `_deg`, `_m_per_s`, `_rad_per_s`).
+  Fields named after VRS's DataLayout conventions (`image_*`) keep VRS's names.
+- **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, and what the app
+  sets. Every stream has a `label` tag, which readers use to find it, and tags for its frames and
+  timestamp meaning.
+- `units_unverified` stream tags list fields whose units the SDK does not document yet.
+
+## Streams
+
+| Label | Stream ID | Flavor | Configuration | Data |
+|---|---|---|---|---|
+| `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
+| `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
+| `head_pose` | 371-1 | `magicleap2/head` | none | `HeadPose` |
+| `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265 or H.264, Annex-B; keyframes start with their parameter sets) |
+| `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
+| `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
+| `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
+| `dummy` | 65500-n | `ml2rec/dummy` | none | `DummyData` + custom bytes (throughput tests only) |
+
+Time domains: `BOOTTIME`, `REALTIME` (UTC), `UNITY_REALTIME` (`Time.realtimeSinceStartupAsDouble`),
+`XR_TIME`. Stream IDs within a class are assigned in the order streams are added; find streams by
+their `label`.
+
+## Layouts
+
+### ImageConfig (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `device_type` | string |  |
+| `camera2_id` | uint32 |  |
+| `nominal_rate_hz` | float64 |  |
+| `image_width` | uint32 |  |
+| `image_height` | uint32 |  |
+| `image_pixel_format` | uint32 |  |
+| `image_codec_name` | string |  |
+| `encoder_name` | string |  |
+| `capture_source` | string |  |
+| `bitrate_bps` | uint32 |  |
+| `description` | string |  |
+
+### ImageData (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `raw_capture_timestamp_ns` | int64 | In the clock named by the stream tag raw_time_clock. |
+| `arrival_timestamp_ns` | int64 |  |
+| `write_timestamp_ns` | int64 |  |
+| `frame_number` | uint64 |  |
+| `exposure_duration_s` | float64 |  |
+| `gain` | float64 |  |
+| `image_key_frame_timestamp` | float64 |  |
+| `image_key_frame_index` | uint32 |  |
+| `encoder_pts_us` | int64 |  |
+| `intrinsics_valid` | bool |  |
+| `intrinsics_image_size_px` | float32[2] |  |
+| `focal_length_px` | float32[2] |  |
+| `principal_point_px` | float32[2] |  |
+| `field_of_view_deg` | float32 |  |
+| `distortion_k1_k2_p1_p2_k3` | float32[5] |  |
+| `pose_valid` | bool |  |
+| `T_mlworld_camera_txyz_m` | float32[3] |  |
+| `T_mlworld_camera_qxyzw` | float32[4] |  |
+
+### EyeGazeConfig (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `source` | string |  |
+| `nominal_rate_hz` | float64 |  |
+| `eye_width_max` | float32 |  |
+| `eye_height_max` | float32 |  |
+
+### EyeSide (per-eye group in EyeGaze)
+
+| Field | Type | Notes |
+|---|---|---|
+| `pose_valid` | bool |  |
+| `confidence` | uint8 | 0 low, 1 medium, 2 high |
+| `pose_timestamp_ns` | int64 |  |
+| `origin_in_head_m` | float32[3] |  |
+| `direction_in_head` | float32[3] |  |
+| `qxyzw_in_head` | float32[4] |  |
+| `geometric_valid` | bool |  |
+| `geometric_timestamp_ns` | int64 |  |
+| `openness` | float32 |  |
+| `eye_in_skull_xy` | float32[2] |  |
+| `pupil_valid` | bool |  |
+| `pupil_timestamp_ns` | int64 |  |
+| `pupil_diameter` | float32 | unit not documented by the SDK |
+
+### EyeGaze (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `tracker_timestamp_ns` | int64 | The tracker's sample time (the gaze pose's time), and when the poses were queried. |
+| `tracker_xr_time_ns` | int64 |  |
+| `query_timestamp_ns` | int64 |  |
+| `query_xr_time_ns` | int64 |  |
+| `write_timestamp_ns` | int64 |  |
+| `gaze_valid` | bool | The combined gaze. |
+| `gaze_confidence` | uint8 |  |
+| `gaze_origin_in_head_m` | float32[3] |  |
+| `gaze_direction_in_head` | float32[3] |  |
+| `gaze_qxyzw_in_head` | float32[4] |  |
+| `left/*` | EyeSide | every EyeSide field, prefixed with `left/` |
+| `right/*` | EyeSide | every EyeSide field, prefixed with `right/` |
+| `fixation_valid` | bool |  |
+| `fixation_confidence` | uint8 |  |
+| `fixation_point_in_head_m` | float32[3] |  |
+| `gaze_at_sample_time_valid` | bool | The combined gaze located again at the tracker's own sample time (pose-timing check). |
+| `gaze_origin_at_sample_time_in_head_m` | float32[3] |  |
+| `gaze_direction_at_sample_time_in_head` | float32[3] |  |
+| `gaze_in_world_valid` | bool | The combined gaze in the app space at the query time. |
+| `gaze_origin_in_world_m` | float32[3] |  |
+| `gaze_direction_in_world` | float32[3] |  |
+| `poses_xr_result` | int32 |  |
+| `geometric_xr_result` | int32 |  |
+| `pupil_xr_result` | int32 |  |
+
+### GazeBehavior (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `xr_time_ns` | int64 |  |
+| `valid` | bool |  |
+| `behavior_type` | uint8 | ML GazeBehaviorType |
+| `onset_timestamp_ns` | int64 |  |
+| `duration_s` | float64 |  |
+| `meta_valid` | bool |  |
+| `amplitude` | float32 | Units are not documented by the SDK; the stream tag says so until M0 measures them. |
+| `direction` | float32 |  |
+| `velocity` | float32 |  |
+| `xr_result` | int32 |  |
+
+### HeadPose (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `xr_time_ns` | int64 |  |
+| `xr_location_flags` | uint64 |  |
+| `xr_velocity_flags` | uint64 |  |
+| `T_world_head_txyz_m` | float32[3] |  |
+| `T_world_head_qxyzw` | float32[4] |  |
+| `linear_velocity_in_world_m_per_s` | float32[3] |  |
+| `angular_velocity_in_world_rad_per_s` | float32[3] |  |
+| `xr_result` | int32 |  |
+
+### TimeSyncConfig (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `domain` | string |  |
+| `sample_rate_hz` | float64 |  |
+
+### TimeSyncData (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `monotonic_timestamp_ns` | int64 |  |
+| `domain_timestamp_ns` | int64 |  |
+
+### UnityFrame (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `unity_frame_count` | int64 |  |
+| `unity_realtime_s` | float64 |  |
+| `delta_time_s` | float32 |  |
+| `predicted_display_timestamp_ns` | int64 |  |
+| `predicted_display_xr_time_ns` | int64 |  |
+| `cpu_main_thread_ms` | float32 |  |
+| `cpu_render_thread_ms` | float32 |  |
+| `gpu_frame_ms` | float32 |  |
+| `main_thread_capture_ms` | float32 |  |
+| `native_write_frame_ms` | float32 |  |
+| `gc_allocated_bytes` | int64 |  |
+
+### StatsConfig (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `stream_labels` | vector<string> |  |
+
+### Stats (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `frames_in` | vector<uint64> |  |
+| `frames_written` | vector<uint64> |  |
+| `frames_dropped` | vector<uint64> |  |
+| `bytes_written` | vector<uint64> |  |
+| `writer_queue_bytes` | uint64 |  |
+| `process_user_cpu_s` | float64 |  |
+| `process_system_cpu_s` | float64 |  |
+| `process_max_rss_kb` | int64 |  |
+
+### DummyData (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `sequence` | uint64 |  |

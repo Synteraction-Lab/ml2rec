@@ -31,8 +31,8 @@ def view(path: str, max_frames: int = 0, save: str | None = None) -> None:
         h = rec.table("head_pose")
         for t, p, q in zip(
             h["capture_timestamp_ns"],
-            h["txyz_odometry_device"],
-            h["qxyzw_odometry_device"],
+            h["T_world_head_txyz_m"],
+            h["T_world_head_qxyzw"],
             strict=False,
         ):
             set_time(t)
@@ -45,8 +45,8 @@ def view(path: str, max_frames: int = 0, save: str | None = None) -> None:
                 rr.log(
                     "world/gaze",
                     rr.Arrows3D(
-                        origins=[g["gaze_origin_in_world_meter_xyz"][i]],
-                        vectors=[g["gaze_direction_in_world_normalized_xyz"][i]],
+                        origins=[g["gaze_origin_in_world_m"][i]],
+                        vectors=[g["gaze_direction_in_world"][i]],
                     ),
                 )
             rr.log(

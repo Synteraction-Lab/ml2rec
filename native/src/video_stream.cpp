@@ -67,7 +67,7 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
                                   : "MLCamera VCam timestamp, CLOCK_MONOTONIC");
   setTag("raw_time_clock", source_ == ML2REC_SOURCE_CAMERA2 ? "camera2_sensor_timestamp"
                                                              : "mltime");
-  setTag("pose_frame", "T_world_camera from MLCVCameraGetFramePose (ML perception world)");
+  setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world)");
   setTag("intrinsics_order", "ML2 order: width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3");
   addRecordFormat(Record::Type::CONFIGURATION, layout::ImageConfig::kVersion,
                   config_.getContentBlock(), {&config_});
@@ -79,23 +79,18 @@ VideoStream::~VideoStream() { stop(); }
 
 const Record* VideoStream::createConfigurationRecord() {
   config_.deviceType.stage("MagicLeap2");
-  config_.cameraId.set(cfg_.kind == ML2REC_VIDEO_RGB_MR ? 3 : 1);
-  config_.streamType.set(cfg_.kind);
-  config_.streamIndex.set(getRecordableInstanceId());
-  config_.sensorModel.stage("magicleap2_rgb");
+  config_.camera2Id.set(cfg_.kind == ML2REC_VIDEO_RGB_MR ? 3 : 1);
   config_.nominalRateHz.set(cfg_.fps);
   config_.imageWidth.set(cfg_.width);
   config_.imageHeight.set(cfg_.height);
-  config_.imageStride.set(0);
-  config_.imageStride2.set(0);
   // The format a decoder produces for this stream.
   config_.pixelFormat.set(static_cast<uint32_t>(vrs::PixelFormat::RGB8));
-  config_.description.stage(cfg_.kind == ML2REC_VIDEO_RGB_MR ? "mixed reality composite"
-                                                             : "RGB camera, CV stream");
   config_.videoCodecName.stage(isHevc() ? "H.265" : "H.264");
   config_.encoderName.stage(encoderName_);
   config_.captureSource.stage(sourceName(source_));
   config_.bitrateBps.set(cfg_.bitrate_bps);
+  config_.description.stage(cfg_.kind == ML2REC_VIDEO_RGB_MR ? "mixed reality composite"
+                                                             : "RGB camera, CV stream");
   return createRecord(configTimeS_, Record::Type::CONFIGURATION, layout::ImageConfig::kVersion,
                       vrs::DataSource(config_));
 }
@@ -176,22 +171,15 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
   } else {
     ++keyFrameIndex_;
   }
-  data_.groupId.set(0);
-  data_.groupMask.set(0);
-  data_.streamIndexMask.set(0);
-  data_.frameNumber.set(meta.frameNumber);
-  data_.frameTag.set(0);
-  data_.exposureDuration.set(meta.exposureS);
-  data_.gain.set(meta.gain);
-  data_.readoutDuration.set(layout::kNaN);
   data_.captureTimestampNs.set(meta.captureTNs);
-  data_.captureTimestampInProcessingClockDomainNs.set(meta.captureTNs);
+  data_.rawCaptureTimestampNs.set(meta.rawTimeNs);
   data_.arrivalTimestampNs.set(meta.arrivalTNs);
-  data_.processingStartTimestampNs.set(monotonicNs());
-  data_.temperature.set(layout::kNaN);
+  data_.writeTimestampNs.set(monotonicNs());
+  data_.frameNumber.set(meta.frameNumber);
+  data_.exposureDurationS.set(meta.exposureS);
+  data_.gain.set(meta.gain);
   data_.keyFrameTimestamp.set(keyFrameTimeS_);
   data_.keyFrameIndex.set(keyFrameIndex_);
-  data_.rawCaptureTimestampNs.set(meta.rawTimeNs);
   data_.encoderPtsUs.set(ptsUs);
   data_.intrinsicsValid.set(meta.intrinsicsValid);
   data_.intrinsicsImageSizePx.set(vrs::Point2Df(meta.intrinsics[0], meta.intrinsics[1]));
@@ -200,10 +188,10 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
   data_.fieldOfViewDeg.set(meta.intrinsics[6]);
   data_.distortionK1K2P1P2K3.set(&meta.intrinsics[7], 5);
   data_.poseValid.set(meta.poseValid);
-  data_.tWorldCameraTxyz.set(
+  data_.tMlworldCameraTxyz.set(
       vrs::Point3Df(meta.position.x, meta.position.y, meta.position.z));
-  data_.tWorldCameraQxyzw.set(vrs::Point4Df(meta.orientation.x, meta.orientation.y,
-                                            meta.orientation.z, meta.orientation.w));
+  data_.tMlworldCameraQxyzw.set(vrs::Point4Df(meta.orientation.x, meta.orientation.y,
+                                              meta.orientation.z, meta.orientation.w));
   if (keyframe && !codecConfig_.empty() && !startsWithParameterSets(data, size)) {
     createRecord(tS, Record::Type::DATA, layout::ImageData::kVersion,
                  vrs::DataSource(data_, vrs::DataSourceChunk(codecConfig_.data(), codecConfig_.size()),

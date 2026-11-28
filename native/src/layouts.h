@@ -1,6 +1,4 @@
-// VRS DataLayouts. Where Aria has a layout, ours is a superset of it: the same labels and types,
-// plus ML2 fields after them. VRS matches fields by type and label, so Aria's readers still read
-// the shared fields. Never change an existing field; add new ones and bump the version.
+// VRS DataLayouts for every ml2rec stream.
 #pragma once
 
 #include <limits>
@@ -15,67 +13,40 @@ namespace conv = vrs::datalayout_conventions;
 constexpr float kNaNf = std::numeric_limits<float>::quiet_NaN();
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
-// projectaria_tools ImageSensorConfigRecordMetadata (v2), with the video fields always present.
+// ml2rec format v1. Field names say their units and frames: "head" is the OpenXR VIEW space,
+// "world" is the OpenXR app space, "mlworld" is Magic Leap's perception world. Image, codec and
+// key-frame fields use VRS's own DataLayout conventions, which VRS's video handling relies on.
+// Never change an existing field; add new ones and bump the layout's version. docs/format.md is
+// the specification.
+
 struct ImageConfig : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 2;
+  static constexpr uint32_t kVersion = 1;
   vrs::DataPieceString deviceType{"device_type"};
-  vrs::DataPieceString deviceVersion{"device_version"};
-  vrs::DataPieceString deviceSerial{"device_serial"};
-  vrs::DataPieceValue<uint32_t> cameraId{"camera_id"};
-  vrs::DataPieceValue<uint32_t> streamType{"stream_type"};
-  vrs::DataPieceValue<uint32_t> streamIndex{"stream_index"};
-  vrs::DataPieceString sensorModel{"sensor_model"};
-  vrs::DataPieceString sensorSerial{"sensor_serial"};
-  vrs::DataPieceValue<double> nominalRateHz{"nominal_rate"};
+  vrs::DataPieceValue<uint32_t> camera2Id{"camera2_id"};
+  vrs::DataPieceValue<double> nominalRateHz{"nominal_rate_hz"};
   vrs::DataPieceValue<conv::ImageSpecType> imageWidth{conv::kImageWidth};
   vrs::DataPieceValue<conv::ImageSpecType> imageHeight{conv::kImageHeight};
-  vrs::DataPieceValue<conv::ImageSpecType> imageStride{conv::kImageStride};
-  vrs::DataPieceValue<conv::ImageSpecType> imageStride2{conv::kImageStride2};
   vrs::DataPieceValue<conv::ImageSpecType> pixelFormat{conv::kImagePixelFormat};
-  vrs::DataPieceValue<uint32_t> imagePlane2OffsetRows{"image_plane_2_offset_rows"};
-  vrs::DataPieceValue<uint32_t> imagePlane3OffsetRows{"image_plane_3_offset_rows"};
-  vrs::DataPieceValue<uint32_t> imageOrientation{"image_orientation"};
-  vrs::DataPieceValue<uint32_t> shutterDirection{"shutter_direction"};
-  vrs::DataPieceValue<double> exposureDurationMin{"exposure_duration.min"};
-  vrs::DataPieceValue<double> exposureDurationMax{"exposure_duration.max"};
-  vrs::DataPieceValue<double> gainMin{"gain.min"};
-  vrs::DataPieceValue<double> gainMax{"gain.max"};
-  vrs::DataPieceValue<double> gammaFactor{"gamma_factor"};
-  vrs::DataPieceString factoryCalibration{"factory_calibration"};
-  vrs::DataPieceString onlineCalibration{"online_calibration"};
-  vrs::DataPieceString description{"description"};
-  vrs::DataPieceString cameraMuxModeName{"camera_mux_mode_name"};
   vrs::DataPieceString videoCodecName{conv::kImageCodecName};
-  // ML2 fields.
   vrs::DataPieceString encoderName{"encoder_name"};
   vrs::DataPieceString captureSource{"capture_source"};
   vrs::DataPieceValue<uint32_t> bitrateBps{"bitrate_bps"};
+  vrs::DataPieceString description{"description"};
   vrs::AutoDataLayoutEnd end;
 };
 
-// projectaria_tools ImageSensorDataRecordMetadata (v2) with the video fields, plus ML2 fields.
 struct ImageData : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 2;
-  vrs::DataPieceValue<uint64_t> groupId{"group_id"};
-  vrs::DataPieceValue<uint64_t> groupMask{"group_mask"};
-  vrs::DataPieceValue<uint64_t> streamIndexMask{"stream_index_mask"};
-  vrs::DataPieceValue<uint64_t> frameNumber{"frame_number"};
-  vrs::DataPieceValue<uint32_t> frameTag{"frame_tag"};
-  vrs::DataPieceValue<double> exposureDuration{"exposure_duration_s"};
-  vrs::DataPieceValue<double> gain{"gain"};
-  vrs::DataPieceValue<double> readoutDuration{"readout_duration_s"};
+  static constexpr uint32_t kVersion = 1;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
-  vrs::DataPieceValue<int64_t> captureTimestampInProcessingClockDomainNs{
-      "capture_timestamp_in_processing_clock_domain_ns"};
+  // In the clock named by the stream tag raw_time_clock.
+  vrs::DataPieceValue<int64_t> rawCaptureTimestampNs{"raw_capture_timestamp_ns"};
   vrs::DataPieceValue<int64_t> arrivalTimestampNs{"arrival_timestamp_ns"};
-  vrs::DataPieceValue<int64_t> processingStartTimestampNs{"processing_start_timestamp_ns"};
-  vrs::DataPieceValue<double> temperature{"temperature_deg_c"};
-  vrs::DataPieceVector<uint8_t> imageMetadata{"image_metadata"};
+  vrs::DataPieceValue<int64_t> writeTimestampNs{"write_timestamp_ns"};
+  vrs::DataPieceValue<uint64_t> frameNumber{"frame_number"};
+  vrs::DataPieceValue<double> exposureDurationS{"exposure_duration_s"};
+  vrs::DataPieceValue<double> gain{"gain"};
   vrs::DataPieceValue<double> keyFrameTimestamp{conv::kImageKeyFrameTimeStamp};
   vrs::DataPieceValue<conv::ImageSpecType> keyFrameIndex{conv::kImageKeyFrameIndex};
-  vrs::DataPieceValue<double> focusDistanceMm{"focus_distance_mm", -1.0};
-  // ML2 fields. raw_capture_timestamp_ns is in the clock named by the stream tag raw_time_clock.
-  vrs::DataPieceValue<int64_t> rawCaptureTimestampNs{"raw_capture_timestamp_ns"};
   vrs::DataPieceValue<int64_t> encoderPtsUs{"encoder_pts_us"};
   vrs::DataPieceValue<vrs::Bool> intrinsicsValid{"intrinsics_valid"};
   vrs::DataPieceValue<vrs::Point2Df> intrinsicsImageSizePx{"intrinsics_image_size_px"};
@@ -84,108 +55,70 @@ struct ImageData : public vrs::AutoDataLayout {
   vrs::DataPieceValue<float> fieldOfViewDeg{"field_of_view_deg"};
   vrs::DataPieceArray<float> distortionK1K2P1P2K3{"distortion_k1_k2_p1_p2_k3", 5};
   vrs::DataPieceValue<vrs::Bool> poseValid{"pose_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> tWorldCameraTxyz{"T_world_camera_txyz"};
-  vrs::DataPieceValue<vrs::Point4Df> tWorldCameraQxyzw{"T_world_camera_qxyzw"};
+  vrs::DataPieceValue<vrs::Point3Df> tMlworldCameraTxyz{"T_mlworld_camera_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tMlworldCameraQxyzw{"T_mlworld_camera_qxyzw"};
   vrs::AutoDataLayoutEnd end;
 };
 
-// projectaria_tools EyeGazeConfigurationLayout (v2), plus ML2 fields.
 struct EyeGazeConfig : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 2;
-  vrs::DataPieceValue<uint32_t> streamId{"stream_id"};
-  vrs::DataPieceString algorithmVersion{"algorithm_version"};
-  vrs::DataPieceString algorithmName{"algorithm_name"};
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceString source{"source"};
   vrs::DataPieceValue<double> nominalRateHz{"nominal_rate_hz"};
-  vrs::DataPieceValue<vrs::Bool> userCalibrated{"user_calibrated"};
-  vrs::DataPieceValue<float> userCalibrationError{"user_calibration_error"};
-  vrs::DataPieceString userCalibrationParamsJson{"user_calibration_params_json"};
-  vrs::DataPieceValue<uint32_t> fieldProvenanceSingle{"field_provenance_single"};
-  vrs::DataPieceValue<uint32_t> fieldProvenanceCombined{"field_provenance_combined"};
-  // ML2 fields.
   vrs::DataPieceValue<float> eyeWidthMax{"eye_width_max"};
   vrs::DataPieceValue<float> eyeHeightMax{"eye_height_max"};
   vrs::AutoDataLayoutEnd end;
 };
 
-struct SingleEyeGaze : public vrs::DataLayoutStruct {
-  DATA_LAYOUT_STRUCT(SingleEyeGaze)
-  vrs::DataPieceValue<vrs::Bool> gazeOriginValid{"gaze_origin_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeOriginInDeviceMeterXyz{"gaze_origin_in_device_meter_xyz"};
-  vrs::DataPieceValue<vrs::Bool> gazeDirectionValid{"gaze_direction_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInDeviceNormalizedXyz{
-      "gaze_direction_in_device_normalized_xyz"};
-  vrs::DataPieceValue<vrs::Bool> entrancePupilPositionValid{"entrance_pupil_position_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> entrancePupilPositionInDeviceMeterXyz{
-      "entrance_pupil_position_in_device_meter_xyz"};
-  vrs::DataPieceValue<vrs::Bool> pupilDiameterValid{"pupil_diameter_valid"};
-  vrs::DataPieceValue<float> pupilDiameterMeter{"pupil_diameter_meter"};
-  vrs::DataPieceValue<vrs::Bool> blinkValid{"blink_valid"};
-  vrs::DataPieceValue<vrs::Bool> blink{"blink"};
-  vrs::DataPieceValue<float> validScore{"valid_score", kNaNf};
-};
-
-// ML2 per-eye fields that Aria has no place for.
-struct SingleEyeMl2 : public vrs::DataLayoutStruct {
-  DATA_LAYOUT_STRUCT(SingleEyeMl2)
+// One eye. Directions are unit vectors; the pose's -Z axis, as OpenXR looks down -Z.
+struct EyeSide : public vrs::DataLayoutStruct {
+  DATA_LAYOUT_STRUCT(EyeSide)
+  vrs::DataPieceValue<vrs::Bool> poseValid{"pose_valid"};
   vrs::DataPieceValue<uint8_t> confidence{"confidence"};  // 0 low, 1 medium, 2 high
   vrs::DataPieceValue<int64_t> poseTimestampNs{"pose_timestamp_ns"};
-  vrs::DataPieceValue<vrs::Point4Df> poseInDeviceQxyzw{"pose_in_device_qxyzw"};
+  vrs::DataPieceValue<vrs::Point3Df> originInHeadM{"origin_in_head_m"};
+  vrs::DataPieceValue<vrs::Point3Df> directionInHead{"direction_in_head"};
+  vrs::DataPieceValue<vrs::Point4Df> qxyzwInHead{"qxyzw_in_head"};
   vrs::DataPieceValue<vrs::Bool> geometricValid{"geometric_valid"};
   vrs::DataPieceValue<int64_t> geometricTimestampNs{"geometric_timestamp_ns"};
   vrs::DataPieceValue<float> openness{"openness"};
-  vrs::DataPieceValue<vrs::Point2Df> eyeInSkullPosition{"eye_in_skull_position"};
+  vrs::DataPieceValue<vrs::Point2Df> eyeInSkullXy{"eye_in_skull_xy"};
+  vrs::DataPieceValue<vrs::Bool> pupilValid{"pupil_valid"};
   vrs::DataPieceValue<int64_t> pupilTimestampNs{"pupil_timestamp_ns"};
+  vrs::DataPieceValue<float> pupilDiameter{"pupil_diameter"};  // unit not documented by the SDK
 };
 
-// projectaria_tools EyeGazeLayout (v2), plus ML2 fields. "device" is the OpenXR VIEW space.
 struct EyeGaze : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 2;
+  static constexpr uint32_t kVersion = 1;
+  // The tracker's sample time (the gaze pose's time), and when the poses were queried.
   vrs::DataPieceValue<int64_t> trackerTimestampNs{"tracker_timestamp_ns"};
-  vrs::DataPieceValue<int64_t> systemTimestampNs{"system_timestamp_ns"};
-  SingleEyeGaze leftEye{"left_eye"};
-  SingleEyeGaze rightEye{"right_eye"};
-  vrs::DataPieceValue<vrs::Bool> gazeOriginCombinedInDeviceValid{
-      "gaze_origin_combined_in_device_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeOriginCombinedInDeviceMeterXyz{
-      "gaze_origin_combined_in_device_meter_xyz"};
-  vrs::DataPieceValue<vrs::Bool> gazeDirectionCombinedInDeviceValid{
-      "gaze_direction_combined_in_device_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionCombinedInDeviceNormalizedXyz{
-      "gaze_direction_combined_in_device_normalized_xyz"};
-  vrs::DataPieceValue<vrs::Bool> convergenceDistanceValid{"convergence_distance_valid"};
-  vrs::DataPieceValue<float> convergenceDistanceMeter{"convergence_distance_meter"};
-  vrs::DataPieceValue<vrs::Bool> interocularDistanceValid{"interocular_distance_valid"};
-  vrs::DataPieceValue<float> interocularDistanceMeter{"interocular_distance_meter"};
-  vrs::DataPieceValue<vrs::Bool> foveatedGazeEnabled{"foveated_gaze_enabled"};
-  vrs::DataPieceValue<uint8_t> foveatedGazeTrackingStateType{"foveated_gaze_tracking_state_type"};
-  vrs::DataPieceValue<vrs::Point3Df> foveatedGazeDirectionCombinedInDeviceNormalizedXyz{
-      "foveated_gaze_direction_combined_in_device_normalized_xyz"};
-  vrs::DataPieceValue<vrs::Bool> spatialGazePointValid{"spatial_gaze_point_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> spatialGazePointInDeviceMeterXyz{
-      "spatial_gaze_point_in_device_meter_xyz"};
-  // ML2 fields.
-  SingleEyeMl2 leftEyeMl2{"left_eye_ml2"};
-  SingleEyeMl2 rightEyeMl2{"right_eye_ml2"};
-  vrs::DataPieceValue<uint8_t> gazeConfidence{"gaze_confidence"};
-  vrs::DataPieceValue<vrs::Point4Df> gazePoseInDeviceQxyzw{"gaze_pose_in_device_qxyzw"};
-  vrs::DataPieceValue<uint8_t> fixationConfidence{"fixation_confidence"};
-  vrs::DataPieceValue<int64_t> posesQueryTimestampNs{"poses_query_timestamp_ns"};
-  vrs::DataPieceValue<int64_t> posesQueryXrTimeNs{"poses_query_xr_time_ns"};
   vrs::DataPieceValue<int64_t> trackerXrTimeNs{"tracker_xr_time_ns"};
+  vrs::DataPieceValue<int64_t> queryTimestampNs{"query_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> queryXrTimeNs{"query_xr_time_ns"};
+  vrs::DataPieceValue<int64_t> writeTimestampNs{"write_timestamp_ns"};
+  // The combined gaze.
+  vrs::DataPieceValue<vrs::Bool> gazeValid{"gaze_valid"};
+  vrs::DataPieceValue<uint8_t> gazeConfidence{"gaze_confidence"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeOriginInHeadM{"gaze_origin_in_head_m"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInHead{"gaze_direction_in_head"};
+  vrs::DataPieceValue<vrs::Point4Df> gazeQxyzwInHead{"gaze_qxyzw_in_head"};
+  EyeSide left{"left"};
+  EyeSide right{"right"};
+  vrs::DataPieceValue<vrs::Bool> fixationValid{"fixation_valid"};
+  vrs::DataPieceValue<uint8_t> fixationConfidence{"fixation_confidence"};
+  vrs::DataPieceValue<vrs::Point3Df> fixationPointInHeadM{"fixation_point_in_head_m"};
   // The combined gaze located again at the tracker's own sample time (pose-timing check).
   vrs::DataPieceValue<vrs::Bool> gazeAtSampleTimeValid{"gaze_at_sample_time_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeOriginAtSampleTimeInDeviceMeterXyz{
-      "gaze_origin_at_sample_time_in_device_meter_xyz"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionAtSampleTimeInDeviceNormalizedXyz{
-      "gaze_direction_at_sample_time_in_device_normalized_xyz"};
-  // The combined gaze in the app (world) space at the query time.
+  vrs::DataPieceValue<vrs::Point3Df> gazeOriginAtSampleTimeInHeadM{
+      "gaze_origin_at_sample_time_in_head_m"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionAtSampleTimeInHead{
+      "gaze_direction_at_sample_time_in_head"};
+  // The combined gaze in the app space at the query time.
   vrs::DataPieceValue<vrs::Bool> gazeInWorldValid{"gaze_in_world_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeOriginInWorldMeterXyz{"gaze_origin_in_world_meter_xyz"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInWorldNormalizedXyz{
-      "gaze_direction_in_world_normalized_xyz"};
-  vrs::DataPieceValue<int32_t> posesResult{"poses_xr_result"};
-  vrs::DataPieceValue<int32_t> geometricResult{"geometric_xr_result"};
-  vrs::DataPieceValue<int32_t> pupilResult{"pupil_xr_result"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeOriginInWorldM{"gaze_origin_in_world_m"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInWorld{"gaze_direction_in_world"};
+  vrs::DataPieceValue<int32_t> posesXrResult{"poses_xr_result"};
+  vrs::DataPieceValue<int32_t> geometricXrResult{"geometric_xr_result"};
+  vrs::DataPieceValue<int32_t> pupilXrResult{"pupil_xr_result"};
   vrs::AutoDataLayoutEnd end;
 };
 
@@ -206,35 +139,33 @@ struct GazeBehavior : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
-// Head pose: field names follow Aria's VIO layout; the flavor is our own (magicleap2/head).
+// T_world_head: the OpenXR VIEW space located in the app space. Velocities are in the app space.
 struct HeadPose : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
   vrs::DataPieceValue<int64_t> xrTimeNs{"xr_time_ns"};
   vrs::DataPieceValue<uint64_t> locationFlags{"xr_location_flags"};
   vrs::DataPieceValue<uint64_t> velocityFlags{"xr_velocity_flags"};
-  vrs::DataPieceValue<vrs::Point3Df> txyzOdometryDevice{"txyz_odometry_device"};
-  vrs::DataPieceValue<vrs::Point4Df> qxyzwOdometryDevice{"qxyzw_odometry_device"};
-  vrs::DataPieceValue<vrs::Point3Df> deviceLinearVelocityOdometry{"device_linear_velocity_odometry"};
-  vrs::DataPieceValue<vrs::Point3Df> angularVelocityDevice{"angular_velocity_device"};
+  vrs::DataPieceValue<vrs::Point3Df> tWorldHeadTxyz{"T_world_head_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tWorldHeadQxyzw{"T_world_head_qxyzw"};
+  vrs::DataPieceValue<vrs::Point3Df> linearVelocityInWorld{"linear_velocity_in_world_m_per_s"};
+  vrs::DataPieceValue<vrs::Point3Df> angularVelocityInWorld{"angular_velocity_in_world_rad_per_s"};
   vrs::DataPieceValue<int32_t> xrResult{"xr_result"};
   vrs::AutoDataLayoutEnd end;
 };
 
-// projectaria_tools TimeSyncConfigRecordMetadata / TimeSyncDataRecordMetadata (v1).
+// One stream per clock domain: the same instant on CLOCK_MONOTONIC and in the domain.
 struct TimeSyncConfig : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
-  vrs::DataPieceValue<uint32_t> streamId{"stream_id"};
+  vrs::DataPieceString domain{"domain"};
   vrs::DataPieceValue<double> sampleRateHz{"sample_rate_hz"};
-  vrs::DataPieceString mode{"mode"};
   vrs::AutoDataLayoutEnd end;
 };
 
 struct TimeSyncData : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
   vrs::DataPieceValue<int64_t> monotonicTimestampNs{"monotonic_timestamp_ns"};
-  vrs::DataPieceValue<int64_t> realTimestampNs{"real_timestamp_ns"};
-  vrs::DataPieceValue<uint32_t> broadcasterId{"broadcaster_id"};
+  vrs::DataPieceValue<int64_t> domainTimestampNs{"domain_timestamp_ns"};
   vrs::AutoDataLayoutEnd end;
 };
 
