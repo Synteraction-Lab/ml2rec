@@ -137,13 +137,9 @@ int Session::start(const std::string& path) {
     writer_.setTag(key, value);
   }
   writer_.trackBackgroundThreadQueueByteSize();
-  const int status = writer_.createFileAsync(path);
-  if (status != 0) {
-    state_ = State::kStopped;
-    return ML2REC_ERR_IO;
-  }
-  writer_.autoWriteRecordsAsync([] { return nsToSeconds(monotonicNs()) - kWriteDelayS; }, 0.5);
 
+  // Streams start before the file exists, so what they learn on start (an encoder's name) is in
+  // their configuration records. Records made meanwhile wait in memory for the writer.
   int result = ML2REC_OK;
   for (auto& s : streams_) {
     const int st = s->start();
@@ -151,6 +147,15 @@ int Session::start(const std::string& path) {
       result = st;  // the session keeps running; the stream reports its failure in its stats
     }
   }
+  const int status = writer_.createFileAsync(path);
+  if (status != 0) {
+    for (auto& s : streams_) {
+      s->stop();
+    }
+    state_ = State::kStopped;
+    return ML2REC_ERR_IO;
+  }
+  writer_.autoWriteRecordsAsync([] { return nsToSeconds(monotonicNs()) - kWriteDelayS; }, 0.5);
   state_ = State::kRunning;
   running_ = true;
   writeClockPairs();
