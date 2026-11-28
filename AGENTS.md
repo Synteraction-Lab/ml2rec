@@ -1,0 +1,61 @@
+# Global instructions
+
+ml2rec records Magic Leap 2 sensor streams on one clock into VRS files, and ships Python tools to read, sync, check and view them. The design and every settled decision are in `docs/design.md`. Read the relevant sections before you change data formats, timing, threading or encoding.
+
+Before you edit, review or investigate files under any of the following directories, read the `AGENTS.md` at the top of each listed directory that contains them, outermost first:
+ - `unity/`
+ - `native/`
+ - `python/`
+
+## Hard requirements
+
+Performance, timing and data integrity come before features. A change that breaks one of them is wrong, even if the feature works.
+
+### Performance
+ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perception stack. The recorder must not drop app frames, starve perception, or overheat the device.
+- Pixels and audio samples never enter managed (C#) memory. They go from the SDK's native buffer to the native core with at most one copy.
+- No managed allocation per sample or per frame in steady state. That means no LINQ, boxing, string formatting, or lambdas created per sample in the capture path.
+- Low-rate streams cross into native code as packed blittable structs, in one P/Invoke per Unity frame, never one per field or per sample.
+- The Unity main thread spends at most 0.5 ms per frame on recording.
+- Sensor callbacks never block. Every stream has a bounded queue; when it is full, drop the frame and count it.
+- Video goes to the AMD hardware encoder (H.265/H.264 via NDK `AMediaCodec`) within the session budget. Never software-encode video on the device.
+- A performance claim needs a device measurement: CPU per core, main-thread ms, app fps, temperature over the run, write MB/s, drops. Put the numbers in the commit or PR.
+
+### Timing
+- Every sample carries `t_ns` (CLOCK_MONOTONIC), derived from the source's own timestamp, plus the raw source time and the name of its clock. Never stamp a sample with "now" when the source provides a time.
+- Convert XrTime/MLTime with `MagicLeapFeature.ConvertXrTimeToSystemTime`. Never use `MLTime.ConvertSystemTimeToMLTime`: SDK 2.6.0 has a nanosecond bug in it.
+- Never infer a frame's time from its position in a sequence. Encoded frames are matched to their capture metadata by presentation time. No B-frames.
+- Sync between streams happens offline, by interpolation to the target timestamps. Never pair "latest sample" with "current frame" on the device.
+
+### Data
+- Recordings are VRS files. Use Aria's DataLayouts (projectaria_tools `core/data_provider/data_layout/`) wherever a stream fits, as a superset when ML2 has extra fields. Use `ManualDataLayout` only where no Aria layout fits.
+- Never change the type, unit or meaning of an existing field. VRS matches fields by type and label, so add a new field instead.
+- Field labels are lowercase snake_case with units in the name (`t_ns`, `depth_m`, `rate_hz`). Transforms are named `T_a_b` (maps b into a). Quaternion order is part of the name (`qxyzw`).
+- Keep `device_type` = `MagicLeap2`. Never write tags or flavors that claim an Aria device.
+- Recordings, eye images, audio and any other participant data never go into git.
+
+## Code style and comments
+Keep comments to a strict minimum.
+- Write doc comments on public types and their members, and on functions whose arguments aren't self-explanatory.
+- On non-obvious code (clock conversions, SDK workarounds, codec settings), write a short comment saying *why*, and name the SDK function or file it relies on.
+- Never narrate what the code does.
+- Do not remove existing comments unless they are directly related to what you are changing.
+
+Each language's rules are in its directory's `AGENTS.md`.
+
+## Referring to code
+Commit messages, issues and docs outlive the code. Cite a function, type, field or file by name. Avoid line numbers and positional phrasing ("the block above").
+
+## Platform
+ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. They are the last releases and are frozen: do not upgrade them, and do not update test devices.
+
+## Workflow
+- Build and test commands go here once M0 sets them up.
+- Unity builds, NDK builds and device runs are slow. Redirect their output to a file in `artifacts/` (gitignored) and read that file. Never pipe it through `tail`, `grep` or `head`; that forces a rerun to see anything else.
+- Never push, tag, publish a release, or change the repository's visibility without explicit approval from the user.
+- Commits are atomic: one logical change each, and the build and tests pass at every commit. Don't mix a refactor, a format change and a feature in one commit.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
+  - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`.
+  - Scopes: `unity`, `native`, `python`, `format` (the VRS layouts and recording format), `docs`, `agents`.
+  - The subject is imperative and lowercase, with no trailing period. The body says why.
+  - A change to the recording format that breaks existing readers gets `!` after the scope and a `BREAKING CHANGE:` footer.
