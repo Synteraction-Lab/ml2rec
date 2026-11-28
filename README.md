@@ -28,9 +28,9 @@ More streams (depth, world and eye cameras, IMU, hands, audio, mesh and others) 
 | `python/` | Reader, sync, geometry, health check, viewer |
 | `docs/` | Design, decisions, data format |
 
-## Target platform
+## Tested platform
 
-Magic Leap 2 on OS 1.12.1 with Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3. These are the last releases, and the project pins them.
+Magic Leap 2 on OS 1.12.1, with Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0 and OpenXR plugin 1.14.3. Other versions may work but are untested.
 
 ## License
 

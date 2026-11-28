@@ -17,4 +17,4 @@ This directory holds the Unity package (`Packages/`) and the sample recorder app
 - Doc comments (`///`) go on public API only. Follow the root comment policy otherwise.
 
 ## Platform
-Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, IL2CPP, Android x86-64, API 29. The SDK source is in `Library/PackageCache/com.magicleap.unitysdk@*`. Read it before trusting SDK behaviour: several timing and copying details are only visible there.
+Tested on Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, IL2CPP, Android x86-64, API 29. The SDK source is in `Library/PackageCache/com.magicleap.unitysdk@*`. Read it before trusting SDK behaviour: several timing and copying details are only visible there.

@@ -52,7 +52,7 @@ Each language's rules are in its directory's `AGENTS.md`.
 Commit messages, issues and docs outlive the code. Cite a function, type, field or file by name. Avoid line numbers and positional phrasing ("the block above").
 
 ## Platform
-ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. They are the last releases and are frozen: do not upgrade them, and do not update test devices.
+Tested on ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. If you test another version, record it with the results.
 
 ## Workflow
 - Build and test commands go here once M0 sets them up.
