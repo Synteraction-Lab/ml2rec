@@ -34,6 +34,14 @@ set(ML2REC_SOURCES
   src/video_stream.cpp
   src/xr_reader.cpp
 )
+if(ANDROID)
+  list(APPEND ML2REC_SOURCES
+    src/android/video_pipeline.cpp
+    src/android/camera2_source.cpp
+    src/android/ml_perception.cpp
+    src/android/probes.cpp
+  )
+endif()
 
 add_library(ml2rec SHARED ${ML2REC_SOURCES})
 target_include_directories(ml2rec
@@ -43,12 +51,16 @@ target_compile_definitions(ml2rec PRIVATE ML2REC_BUILDING XR_USE_TIMESPEC)
 target_compile_options(ml2rec PRIVATE -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden)
 target_link_libraries(ml2rec PRIVATE vrs_core ml2rec_openxr_headers)
 if(ANDROID)
+  target_compile_definitions(ml2rec PRIVATE ML2REC_ANDROID_PIPELINE)
   target_link_libraries(ml2rec PRIVATE mediandk camera2ndk nativewindow android log dl)
   # Export only the C ABI.
   target_link_options(ml2rec PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map"
     -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
   set_target_properties(ml2rec PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map)
+
+  add_executable(ml2rec_encoder_probe tools/encoder_probe_main.cpp)
+  target_link_libraries(ml2rec_encoder_probe PRIVATE ml2rec dl)
 endif()
 
 if(ML2REC_BUILD_TESTS)
