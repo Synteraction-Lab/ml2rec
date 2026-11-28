@@ -10,6 +10,13 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+if(ANDROID AND NOT CMAKE_AR MATCHES "llvm-ar")
+  # CMake's Android support can pick the host's ar, which writes empty archives from ELF objects.
+  get_filename_component(ML2REC_NDK_BIN "${CMAKE_RANLIB}" DIRECTORY)
+  set(CMAKE_AR "${ML2REC_NDK_BIN}/llvm-ar" CACHE FILEPATH "Archiver" FORCE)
+  set(CMAKE_AR "${ML2REC_NDK_BIN}/llvm-ar")
+endif()
+
 option(ML2REC_BUILD_TESTS "Build host tests" ON)
 if(ANDROID)
   set(ML2REC_BUILD_TESTS OFF)
