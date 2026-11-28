@@ -84,6 +84,7 @@ class VideoPipeline {
   int32_t inputStride_ = 0;
   int32_t inputSliceHeight_ = 0;
   uint64_t submitted_ = 0;
+  bool loggedMicroseconds_ = false;
 
   std::mutex metaMutex_;
   std::condition_variable metaCv_;
