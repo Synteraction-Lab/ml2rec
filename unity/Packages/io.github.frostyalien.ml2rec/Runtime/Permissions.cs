@@ -35,6 +35,7 @@ namespace Ml2Rec
             }
             callbacks.PermissionGranted += p => Answer(p, true);
             callbacks.PermissionDenied += p => Answer(p, false);
+            callbacks.PermissionDeniedAndDontAskAgain += p => Answer(p, false);
             Permission.RequestUserPermissions(missing.ToArray(), callbacks);
         }
     }
