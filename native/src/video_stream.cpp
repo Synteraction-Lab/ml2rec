@@ -35,6 +35,9 @@ int firstNalType(const uint8_t* d, size_t n, bool hevc) {
   return -1;
 }
 
+// The encoder's target when the caller gives no bitrate.
+constexpr float kDefaultBitsPerPixel = 0.1f;
+
 const char* sourceName(uint32_t source) {
   switch (source) {
     case ML2REC_SOURCE_BUFFER:
@@ -60,6 +63,9 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
       backlog_(std::move(backlog)) {
   cfg_.label = nullptr;
   cfg_.twin_dir = nullptr;
+  if (cfg_.bitrate_bps == 0 && source_ != ML2REC_SOURCE_ENCODED) {
+    cfg_.bitrate_bps = static_cast<uint32_t>(cfg_.width * cfg_.height * cfg_.fps * kDefaultBitsPerPixel);
+  }
   setCompression(vrs::CompressionPreset::None);  // already compressed
   setTag("capture_source", sourceName(source_));
   setTag("timestamp_meaning", source_ == ML2REC_SOURCE_CAMERA2

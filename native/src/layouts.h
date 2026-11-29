@@ -30,6 +30,7 @@ struct ImageConfig : public vrs::AutoDataLayout {
   vrs::DataPieceString videoCodecName{conv::kImageCodecName};
   vrs::DataPieceString encoderName{"encoder_name"};
   vrs::DataPieceString captureSource{"capture_source"};
+  // The encoder's target; 0 for frames the caller encoded without giving one.
   vrs::DataPieceValue<uint32_t> bitrateBps{"bitrate_bps"};
   vrs::DataPieceString description{"description"};
   vrs::AutoDataLayoutEnd end;

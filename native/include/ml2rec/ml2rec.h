@@ -116,7 +116,7 @@ typedef struct ml2rec_video_config {
   uint32_t codec;         /* ml2rec_codec */
   uint32_t width;
   uint32_t height;
-  uint32_t bitrate_bps;   /* 0: default for the size and rate */
+  uint32_t bitrate_bps;   /* target, up to INT32_MAX; 0: default for the size and rate */
   float fps;
   uint32_t camera2_id;    /* Camera2 id: 1 = CV, 3 = mixed reality (source CAMERA2 only) */
   uint32_t mr_capture_mode; /* 0 mixed reality, 1 virtual only, 2 camera only (Camera2 id 3) */

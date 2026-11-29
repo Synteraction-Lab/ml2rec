@@ -165,16 +165,13 @@ int VideoPipeline::start() {
   }
   const bool camera2 = stream_.source() == ML2REC_SOURCE_CAMERA2;
   const float fps = cfg_.fps;
-  const uint32_t bitrate = cfg_.bitrate_bps != 0
-                               ? cfg_.bitrate_bps
-                               : static_cast<uint32_t>(cfg_.width * cfg_.height * fps * 0.1f);
   AMediaFormat* format = AMediaFormat_new();
   AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, static_cast<int32_t>(cfg_.width));
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, static_cast<int32_t>(cfg_.height));
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_COLOR_FORMAT,
                         camera2 ? kColorFormatSurface : kColorFormatYuv420SemiPlanar);
-  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BIT_RATE, static_cast<int32_t>(bitrate));
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BIT_RATE, static_cast<int32_t>(cfg_.bitrate_bps));
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BITRATE_MODE, kBitrateModeVbr);
   AMediaFormat_setFloat(format, AMEDIAFORMAT_KEY_FRAME_RATE, fps);
   const float keyIntervalS =

@@ -52,7 +52,7 @@ their `label`.
 | `image_codec_name` | string |  |
 | `encoder_name` | string |  |
 | `capture_source` | string |  |
-| `bitrate_bps` | uint32 |  |
+| `bitrate_bps` | uint32 | The encoder's target; 0 for frames the caller encoded without giving one. |
 | `description` | string |  |
 
 ### ImageData (version 1)

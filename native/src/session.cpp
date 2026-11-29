@@ -65,7 +65,8 @@ int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
   if (state_ != State::kConfiguring) {
     return ML2REC_ERR_STATE;
   }
-  if (config.width == 0 || config.height == 0 || !(config.fps > 0)) {
+  if (config.width == 0 || config.height == 0 || !(config.fps > 0) ||
+      config.bitrate_bps > INT32_MAX) {
     return ML2REC_ERR_INVALID_ARG;
   }
   auto stream = std::make_unique<VideoStream>(

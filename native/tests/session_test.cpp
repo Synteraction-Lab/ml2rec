@@ -38,6 +38,7 @@ struct Counts {
   // Record times per stream, by record type.
   std::map<vrs::StreamId, std::vector<double>> dataTimes;
   std::map<vrs::StreamId, double> configTime;
+  std::map<std::string, uint32_t> bitrateBps;  // by stream flavor
   std::vector<float> eyeWidthMax;  // one per eye configuration record
 };
 
@@ -54,6 +55,8 @@ class Collector : public vrs::RecordFormatStreamPlayer {
   }
   bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
     if (r.recordType == vrs::Record::Type::CONFIGURATION) {
+      auto* bitrate = dl.findDataPieceValue<uint32_t>("bitrate_bps");
+      if (bitrate != nullptr) c_.bitrateBps[r.fileReader->getFlavor(r.streamId)] = bitrate->get();
       auto* width = dl.findDataPieceValue<float>("eye_width_max");
       if (width != nullptr) c_.eyeWidthMax.push_back(width->get());
     }
@@ -193,6 +196,42 @@ TEST(Session, WritesEyeStaticDataThatArrivesLate) {
   ASSERT_EQ(counts.eyeWidthMax.size(), 2u);
   EXPECT_TRUE(std::isnan(counts.eyeWidthMax[0]));
   EXPECT_FLOAT_EQ(counts.eyeWidthMax[1], 0.03f);
+  std::remove(path.c_str());
+}
+
+TEST(Session, SavesTheBitrateItUses) {
+  const std::string path = tempPath("ml2rec_bitrate");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_CAMERA2;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 1440;
+  vc.height = 1080;
+  vc.fps = 30;
+  int32_t id = -1;
+  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);  // the default for 1440x1080 at 30
+  vc.kind = ML2REC_VIDEO_RGB_MR;
+  vc.bitrate_bps = 20000000;
+  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+  vc.bitrate_bps = 0x80000000u;  // what a negative C# value would become
+  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG);
+  // The host has no encoder; the session still writes the configuration records.
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_UNSUPPORTED);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  Counts counts;
+  Collector collector(counts);
+  for (auto id : reader.getStreams()) {
+    reader.setStreamPlayer(id, &collector);
+  }
+  reader.readAllRecords();
+  EXPECT_NEAR(counts.bitrateBps["magicleap2/rgb_cv"], 4665600, 1);
+  EXPECT_EQ(counts.bitrateBps["magicleap2/rgb_mr"], 20000000u);
   std::remove(path.c_str());
 }
 

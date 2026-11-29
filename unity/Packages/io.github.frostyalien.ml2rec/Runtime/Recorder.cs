@@ -15,7 +15,7 @@ namespace Ml2Rec
         public int Width;
         public int Height;
         public float Fps;
-        /// <summary>0 picks a default for the size and rate.</summary>
+        /// <summary>The encoder's target in bits per second; 0 picks a default for the size and rate.</summary>
         public int BitrateBps;
         /// <summary>Mixed reality only: 0 mixed reality, 1 virtual only, 2 camera only.</summary>
         public int MrCaptureMode;
@@ -65,6 +65,7 @@ namespace Ml2Rec
 
         public int AddVideo(in VideoOptions o)
         {
+            if (o.BitrateBps < 0) throw new ArgumentOutOfRangeException(nameof(o), o.BitrateBps, "BitrateBps must not be negative");
             IntPtr label = Marshal.StringToHGlobalAnsi(o.Label ?? "");
             IntPtr twin = o.TwinDir != null ? Marshal.StringToHGlobalAnsi(o.TwinDir) : IntPtr.Zero;
             try
