@@ -141,6 +141,8 @@ ML2REC_API int32_t ml2rec_session_add_dummy(ml2rec_session* s, const ml2rec_dumm
                                             int32_t* out_stream);
 
 /* Opens the file, writes configuration records and starts capture threads. */
+/* Opens the file and starts the streams. Cameras (source CAMERA2) open in the background: one that
+ * cannot be opened shows as ML2REC_STREAM_FAILED in its stats, not in the return value. */
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
 /* Stops capture, drains encoders and closes the file. Blocks until the file is closed. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);

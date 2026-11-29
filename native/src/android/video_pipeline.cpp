@@ -224,14 +224,17 @@ int VideoPipeline::start() {
   drainThread_ = std::thread([this] { drain(); });
   requestSync();
   if (camera2) {
-    camera_ = std::make_unique<Camera2Source>(*this, cfg_);
-    const int cs = camera_->start(inputSurface_, cfg_.twin_every_n > 0);
-    if (cs != ML2REC_OK) {
-      stop();
-      return cs;
-    }
+    // Opening a camera takes most of a second, and the caller is Unity's main thread.
+    cameraStart_ = std::thread([this] { startCamera(); });
   }
   return ML2REC_OK;
+}
+
+void VideoPipeline::startCamera() {
+  camera_ = std::make_unique<Camera2Source>(*this, cfg_);
+  if (camera_->start(inputSurface_, cfg_.twin_every_n > 0) != ML2REC_OK) {
+    stream_.counters().state = ML2REC_STREAM_FAILED;
+  }
 }
 
 void VideoPipeline::requestSync() {
@@ -242,6 +245,9 @@ void VideoPipeline::requestSync() {
 }
 
 void VideoPipeline::stop() {
+  if (cameraStart_.joinable()) {
+    cameraStart_.join();
+  }
   if (camera_) {
     camera_->stop();
     camera_.reset();

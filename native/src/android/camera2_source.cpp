@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "android/ml_perception.h"
@@ -23,6 +24,9 @@ Camera2Source::Camera2Source(VideoPipeline& pipeline, const ml2rec_video_config&
 Camera2Source::~Camera2Source() { stop(); }
 
 int Camera2Source::start(ANativeWindow* encoderSurface, bool withTap) {
+  // Cameras are opened on their own threads, one at a time.
+  static std::mutex openMutex;
+  std::lock_guard<std::mutex> openLock(openMutex);
   const std::string id = std::to_string(cfg_.camera2_id != 0 ? cfg_.camera2_id : 1);
   manager_ = ACameraManager_create();
   ACameraMetadata* chars = nullptr;
@@ -163,6 +167,8 @@ void Camera2Source::stopTap() {
 void Camera2Source::stop() {
   stopTap();
   if (session_ != nullptr) {
+    // Close at once. A wait here for frames in flight, to save the video's last frame, timed out,
+    // and one run then hung while closing the mixed reality camera.
     ACameraCaptureSession_stopRepeating(session_);
     ACameraCaptureSession_close(session_);
     session_ = nullptr;

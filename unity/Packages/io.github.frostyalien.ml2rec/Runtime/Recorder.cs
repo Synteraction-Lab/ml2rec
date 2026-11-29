@@ -105,7 +105,10 @@ namespace Ml2Rec
             return stream;
         }
 
-        /// <summary>Opens the file. Returns the first stream failure (the session still runs), or Ok.</summary>
+        /// <summary>
+        /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A Camera2
+        /// camera opens in the background: check its stream's state for StreamState.Failed.
+        /// </summary>
         public Status Start(string vrsPath)
         {
             var status = (Status)NativeMethods.ml2rec_session_start(session, vrsPath);

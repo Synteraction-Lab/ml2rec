@@ -204,8 +204,10 @@ namespace Ml2Rec.DeviceTest
                 }
             }
             string vrsPath = Path.Combine(runDir, "recording.vrs");
+            double startMs = Time.realtimeSinceStartupAsDouble * 1000;
             Status startStatus = recorder.Start(vrsPath);
-            Log($"start: {startStatus} {NativeMethods.LastError()}");
+            startMs = Time.realtimeSinceStartupAsDouble * 1000 - startMs;
+            Log($"start: {startStatus} {NativeMethods.LastError()} took {startMs:F0} ms");
             gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
             if (source == VideoSource.Buffer)
             {
@@ -262,10 +264,12 @@ namespace Ml2Rec.DeviceTest
                 sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} bytes {st.BytesWritten} state {st.State}\n");
                 if (st.State == StreamState.Failed || st.State == StreamState.NoData || st.FramesWritten == 0) problems.Add(label);
             }
+            double stopMs = Time.realtimeSinceStartupAsDouble * 1000;
             recorder.Stop();
+            stopMs = Time.realtimeSinceStartupAsDouble * 1000 - stopMs;
             recorder.Dispose();
             recorder = null;
-            Log("final stats\n" + sb);
+            Log($"stop took {stopMs:F0} ms, final stats\n" + sb);
             return string.Join(", ", problems);
         }
 

@@ -67,6 +67,7 @@ class VideoPipeline {
 
  private:
   void drain();
+  void startCamera();
   void labelFullRange(uint8_t* data, size_t size);
   void requestSync();
 
@@ -87,6 +88,7 @@ class VideoPipeline {
   std::atomic<bool> running_{false};
   std::atomic<bool> inputEnded_{false};
   std::thread drainThread_;
+  std::thread cameraStart_;
 };
 
 }  // namespace ml2rec
