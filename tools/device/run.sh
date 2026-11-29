@@ -6,6 +6,7 @@
 # NAME labels the output folder. key/value pairs become intent extras for the probe app, for
 # example: tools/device/run.sh s7 mode record rgb camera2 streams cv,mr duration 600
 # --kill-after force-stops the app after that many seconds (the kill test).
+# A run that is not done 120 s after its duration is stopped (LIMIT=seconds changes that).
 # Results land in artifacts/device/<UTC>_<NAME>/ with logcat and 1 Hz device metrics.
 set -e
 cd "$(dirname "$0")/../.."
@@ -14,8 +15,10 @@ NAME=$1
 shift
 EXTRAS=""
 KILL_AFTER=""
+DURATION=600
 while [ $# -gt 0 ]; do
   if [ "$1" = "--kill-after" ]; then KILL_AFTER=$2; shift 2; continue; fi
+  if [ "$1" = "duration" ]; then DURATION=$2; fi
   EXTRAS="$EXTRAS -e $1 $2"
   shift 2
 done
@@ -36,6 +39,7 @@ LOGCAT=$!
 trap 'kill $METRICS $LOGCAT 2>/dev/null || true' EXIT
 
 START=$(date +%s)
+LIMIT=${LIMIT:-$((${DURATION%.*} + 120))}
 RUN=""
 while true; do
   sleep 5
@@ -47,6 +51,12 @@ while true; do
     sleep 2
     break
   fi
+  if [ $(( $(date +%s) - START )) -ge "$LIMIT" ]; then
+    adb shell am force-stop "$PKG" || true
+    echo "TIMED OUT: not done after $LIMIT s, force-stopped"
+    sleep 2
+    break
+  fi
   if [ -n "$RUN" ] && adb shell ls "$DEVICE_DIR/$RUN/done.json" > /dev/null 2>&1; then break; fi
   if ! adb shell pidof "$PKG" > /dev/null 2>&1 && [ $(( $(date +%s) - START )) -gt 20 ]; then
     echo "the app is no longer running"
@@ -54,7 +64,13 @@ while true; do
   fi
 done
 if [ -n "$RUN" ]; then
-  adb pull "$DEVICE_DIR/$RUN" "$OUT/device" > /dev/null
-  echo "pulled $RUN -> $OUT/device"
+  for attempt in 1 2 3; do
+    if adb pull "$DEVICE_DIR/$RUN" "$OUT/device" > /dev/null; then
+      echo "pulled $RUN -> $OUT/device"
+      break
+    fi
+    echo "pull failed (attempt $attempt)"
+    sleep 5
+  done
 fi
 echo "$OUT"
