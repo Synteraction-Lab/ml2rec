@@ -137,7 +137,7 @@ int Session::start(const std::string& path) {
   }
   stats_->setLabels(labels);
 
-  const double t0 = nsToSeconds(monotonicNs());
+  const int64_t t0 = monotonicNs();
   for (auto& s : streams_) {
     s->setConfigTime(t0);
     writer_.addRecordable(s.get());

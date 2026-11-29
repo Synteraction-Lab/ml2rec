@@ -36,13 +36,16 @@ struct Counts {
   std::vector<uint32_t> keyIndex;
   // Record times per stream, by record type.
   std::map<vrs::StreamId, std::vector<double>> dataTimes;
+  std::map<vrs::StreamId, double> configTime;
 };
 
 class Collector : public vrs::RecordFormatStreamPlayer {
  public:
   explicit Collector(Counts& c) : c_(c) {}
   bool processRecordHeader(const vrs::CurrentRecord& r, vrs::DataReference& ref) override {
-    if (r.recordType == vrs::Record::Type::DATA) {
+    if (r.recordType == vrs::Record::Type::CONFIGURATION) {
+      c_.configTime[r.streamId] = r.timestamp;
+    } else if (r.recordType == vrs::Record::Type::DATA) {
       c_.dataTimes[r.streamId].push_back(r.timestamp);
     }
     return RecordFormatStreamPlayer::processRecordHeader(r, ref);
@@ -132,12 +135,13 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     }
     return n;
   };
-  // The loop runs for about 0.5 s of a 60 Hz tracker: every sample once, and no
-  // gap longer than 1.5 periods.
+  // The loop runs for about 0.5 s of a 60 Hz tracker: every sample once, none before the
+  // configuration record, and no gap longer than 1.5 periods.
   const int eyeRecords = count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze");
   EXPECT_GE(eyeRecords, 24);
   EXPECT_LE(eyeRecords, 36);
   for (auto& [id, times] : counts.dataTimes) {
+    EXPECT_GE(times.front(), counts.configTime[id]) << reader.getFlavor(id);
     if (reader.getFlavor(id) == "magicleap2/eye_gaze" || reader.getFlavor(id) == "magicleap2/gaze_behavior") {
       for (size_t i = 1; i < times.size(); ++i) {
         const double dt = times[i] - times[i - 1];

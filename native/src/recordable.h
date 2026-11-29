@@ -6,6 +6,7 @@
 
 #include <vrs/Recordable.h>
 
+#include "clock.h"
 #include "ml2rec/ml2rec.h"
 
 namespace ml2rec {
@@ -45,13 +46,21 @@ class StreamBase : public vrs::Recordable {
   virtual void stop() { counters_.state = 0; }
 
   // Time of the configuration record: the session start.
-  void setConfigTime(double t_s) { configTimeS_ = t_s; }
+  void setConfigTime(int64_t tNs) {
+    configTNs_ = tNs;
+    configTimeS_ = nsToSeconds(tNs);
+  }
 
  protected:
   const vrs::Record* createStateRecord() override {
     return createRecord(configTimeS_, vrs::Record::Type::STATE, 0);
   }
 
+  // A sensor sample taken before the session started would sort ahead of the configuration
+  // record, where readers cannot decode it. Such samples are not part of the recording.
+  bool beforeStart(int64_t tNs) const { return tNs < configTNs_; }
+
+  int64_t configTNs_ = 0;
   double configTimeS_ = 0;
   std::string label_;
   StreamCounters counters_;

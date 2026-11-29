@@ -58,6 +58,9 @@ void EyeGazeStream::write(const XrEyeSample& s) {
     return;
   }
   const int64_t tNs = s.gaze.tNs != 0 ? s.gaze.tNs : s.queryTNs;
+  if (tNs != 0 && beforeStart(tNs)) {
+    return;
+  }
   counters_.framesIn++;
   if (tNs == 0) {
     counters_.framesDropped++;
@@ -129,7 +132,7 @@ const Record* GazeBehaviorStream::createConfigurationRecord() {
 
 void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
   // The runtime repeats the last behaviour until a new one arrives; keep one record per sample.
-  if (s.tNs == 0 || std::llabs(s.xrTime - lastXrTime_) < kSameSampleNs) {
+  if (s.tNs == 0 || std::llabs(s.xrTime - lastXrTime_) < kSameSampleNs || beforeStart(s.tNs)) {
     return;
   }
   lastXrTime_ = s.xrTime;
@@ -165,6 +168,9 @@ const Record* HeadPoseStream::createConfigurationRecord() {
 }
 
 void HeadPoseStream::write(const XrHeadSample& s) {
+  if (s.tNs != 0 && beforeStart(s.tNs)) {
+    return;
+  }
   counters_.framesIn++;
   if (s.tNs == 0) {
     counters_.framesDropped++;
