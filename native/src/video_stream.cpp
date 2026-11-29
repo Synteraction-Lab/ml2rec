@@ -7,10 +7,14 @@
 
 #include "clock.h"
 
+#if defined(ML2REC_ANDROID_PIPELINE)
+#include "android/video_pipeline.h"
+#else
 namespace ml2rec {
 // Host builds have no encoder or camera; only pre-encoded frames are accepted.
 class VideoPipeline {};
 }  // namespace ml2rec
+#endif
 
 namespace ml2rec {
 
@@ -97,18 +101,46 @@ const Record* VideoStream::createConfigurationRecord() {
 
 int VideoStream::start() {
   StreamBase::start();
+#if defined(ML2REC_ANDROID_PIPELINE)
+  if (cfg_.source == ML2REC_SOURCE_BUFFER || cfg_.source == ML2REC_SOURCE_CAMERA2) {
+    pipeline_ = std::make_unique<VideoPipeline>(*this);
+    const int status = pipeline_->start();
+    if (status != ML2REC_OK) {
+      fail();
+      pipeline_.reset();
+      return status;
+    }
+  }
+#else
   if (cfg_.source != ML2REC_SOURCE_ENCODED) {
     fail();
     return ML2REC_ERR_UNSUPPORTED;
   }
+#endif
   return ML2REC_OK;
 }
 
 void VideoStream::stop() {
+#if defined(ML2REC_ANDROID_PIPELINE)
+  {
+    std::lock_guard<std::mutex> lock(submitMutex_);
+    if (pipeline_) {
+      pipeline_->stop();
+      pipeline_.reset();
+    }
+  }
+#endif
   StreamBase::stop();
 }
 
 int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
+#if defined(ML2REC_ANDROID_PIPELINE)
+  // Only a stop holds this: the frame is too late, and the camera thread must not wait.
+  std::unique_lock<std::mutex> lock(submitMutex_, std::try_to_lock);
+  if (lock.owns_lock() && pipeline_ && cfg_.source == ML2REC_SOURCE_BUFFER) {
+    return pipeline_->submitFrame(frame);
+  }
+#endif
   return ML2REC_ERR_STATE;
 }
 
@@ -122,6 +154,11 @@ void VideoStream::encodedFrameLost() {
     return;  // once per loss: if that keyframe is lost too, the next regular one ends the gap
   }
   syncRequested_ = true;
+#if defined(ML2REC_ANDROID_PIPELINE)
+  if (pipeline_) {
+    pipeline_->requestSync();
+  }
+#endif
 }
 
 int VideoStream::dropEncoded(int status) {
