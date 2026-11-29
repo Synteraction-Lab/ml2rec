@@ -124,6 +124,8 @@ class VideoStream:
             self.config.get("image_codec_name", "H.265"),
             self.packet,
             self.table["image_key_frame_index"],
+            self.config["image_width"],
+            self.config["image_height"],
         )
 
     def __len__(self) -> int:

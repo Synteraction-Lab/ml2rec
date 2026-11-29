@@ -14,10 +14,19 @@ class VideoDecoder:
     Sequential reads reuse the decoder, so playing a stream decodes each frame once.
     """
 
-    def __init__(self, codec_name: str, packet: Callable[[int], bytes], key_index: np.ndarray):
+    def __init__(
+        self,
+        codec_name: str,
+        packet: Callable[[int], bytes],
+        key_index: np.ndarray,
+        width: int,
+        height: int,
+    ):
         self._codec_name = {"H.265": "hevc", "H.264": "h264"}.get(codec_name, codec_name)
         self._packet = packet
         self._key_index = np.asarray(key_index)
+        self._width = width
+        self._height = height
         self._ctx: av.CodecContext | None = None
         self._next = -1  # index of the frame the decoder would produce next
 
@@ -35,7 +44,7 @@ class VideoDecoder:
         while self._next <= i:
             frames = self._ctx.decode(av.Packet(self._packet(self._next)))
             if self._next == i and frames:
-                image = frames[-1].to_ndarray(format="rgb24")
+                image = self._crop(frames[-1])
             self._next += 1
         if image is None:
             # The decoder held the picture back; flushing releases it but ends the stream.
@@ -43,5 +52,16 @@ class VideoDecoder:
             self._ctx = None
             if not frames:
                 raise RuntimeError(f"decoder produced no picture for frame {i}")
-            image = frames[-1].to_ndarray(format="rgb24")
+            image = self._crop(frames[-1])
         return image
+
+    def _crop(self, frame: av.VideoFrame) -> np.ndarray:
+        # ML2's H.265 encoder pads 1440 columns to 1472 and its stream does not mark them for
+        # cropping. The picture starts at the top left, so intrinsics need no shift.
+        if frame.width < self._width or frame.height < self._height:
+            raise ValueError(
+                f"decoded a {frame.width}x{frame.height} frame, "
+                f"smaller than the configured {self._width}x{self._height}"
+            )
+        rgb = frame.to_ndarray(format="rgb24")
+        return np.ascontiguousarray(rgb[: self._height, : self._width])

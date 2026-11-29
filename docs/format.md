@@ -46,7 +46,7 @@ their `label`.
 | `device_type` | string |  |
 | `camera2_id` | uint32 |  |
 | `nominal_rate_hz` | float64 |  |
-| `image_width` | uint32 |  |
+| `image_width` | uint32 | The picture's size. The encoder may pad its frames beyond it on the right and bottom (ML2's H.265 encoder pads 1440 to 1472): crop decoded frames to this size. |
 | `image_height` | uint32 |  |
 | `image_pixel_format` | uint32 |  |
 | `image_codec_name` | string |  |
