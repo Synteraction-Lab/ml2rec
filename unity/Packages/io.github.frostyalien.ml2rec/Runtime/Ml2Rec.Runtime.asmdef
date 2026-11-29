@@ -1,7 +1,7 @@
 {
   "name": "Ml2Rec.Runtime",
   "rootNamespace": "Ml2Rec",
-  "references": ["Unity.XR.OpenXR", "MagicLeap.SDK"],
+  "references": ["Unity.XR.OpenXR"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": true,

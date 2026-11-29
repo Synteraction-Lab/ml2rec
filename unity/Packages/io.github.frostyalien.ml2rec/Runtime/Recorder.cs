@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Threading.Tasks;
 using Ml2Rec.Native;
 using UnityEngine;
@@ -12,7 +11,6 @@ namespace Ml2Rec
     public struct VideoOptions
     {
         public VideoKind Kind;
-        public VideoSource Source;
         public int Width;
         public int Height;
         public float Fps;
@@ -21,22 +19,22 @@ namespace Ml2Rec
         /// <summary>Mixed reality only: 0 mixed reality, 1 virtual only, 2 camera only.</summary>
         public int MrCaptureMode;
         /// <summary>
-        /// Save every Nth source frame as raw NV12 into TwinDir; 0 turns it off. With Camera2, only
-        /// for a CV stream in a session without an MR stream.
+        /// Save every Nth source frame as raw NV12 into TwinDir; 0 turns it off. Only for a CV
+        /// stream in a session without an MR stream.
         /// </summary>
         public int TwinEveryN;
         public string TwinDir;
         public string Label;
 
-        public static VideoOptions Cv(VideoSource source) => new VideoOptions
+        public static VideoOptions Cv() => new VideoOptions
         {
-            Kind = VideoKind.RgbCv, Source = source,
+            Kind = VideoKind.RgbCv,
             Width = 1440, Height = 1080, Fps = 30, Label = "rgb_cv",
         };
 
-        public static VideoOptions Mr(VideoSource source) => new VideoOptions
+        public static VideoOptions Mr() => new VideoOptions
         {
-            Kind = VideoKind.RgbMr, Source = source,
+            Kind = VideoKind.RgbMr,
             Width = 1440, Height = 1080, Fps = 30, Label = "rgb_mr",
         };
     }
@@ -49,7 +47,6 @@ namespace Ml2Rec
     {
         IntPtr session;
         volatile bool running;
-        readonly object submitLock = new object();
         Task stopping;
         long lastCaptureTicks;
         readonly FrameTiming[] timings = new FrameTiming[1];
@@ -84,7 +81,7 @@ namespace Ml2Rec
                 var c = new VideoConfig
                 {
                     Kind = o.Kind,
-                    Source = o.Source,
+                    Source = VideoSource.Camera2,
                     Codec = Codec.H265,
                     Width = (uint)o.Width,
                     Height = (uint)o.Height,
@@ -113,7 +110,7 @@ namespace Ml2Rec
         }
 
         /// <summary>
-        /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A Camera2
+        /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A
         /// camera opens in the background: check its stream's state for StreamState.Failed.
         /// </summary>
         public Status Start(string vrsPath)
@@ -145,24 +142,6 @@ namespace Ml2Rec
             input.GcAllocatedBytes = GC.GetTotalMemory(false);
             if (NativeMethods.ml2rec_session_write_frame(session, &input) == (int)Status.IO) FileFailed = true;
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
-        }
-
-        /// <summary>
-        /// A raw frame for a VideoSource.Buffer stream, on the camera's thread. Frames that arrive during
-        /// or after a stop are ignored. Allocates nothing and never waits.
-        /// </summary>
-        internal void SubmitFrame(int stream, ImageFrame* frame)
-        {
-            // Dispose holds the lock while it frees the native session.
-            if (!Monitor.TryEnter(submitLock)) return;
-            try
-            {
-                if (running) NativeMethods.ml2rec_video_submit_frame(session, stream, frame);
-            }
-            finally
-            {
-                Monitor.Exit(submitLock);
-            }
         }
 
         /// <summary>Every stream of the session. The eye, head and housekeeping streams exist after Start.</summary>
@@ -210,11 +189,8 @@ namespace Ml2Rec
             }
             finally
             {
-                lock (submitLock)
-                {
-                    NativeMethods.ml2rec_session_destroy(session);
-                    session = IntPtr.Zero;
-                }
+                NativeMethods.ml2rec_session_destroy(session);
+                session = IntPtr.Zero;
             }
         }
 

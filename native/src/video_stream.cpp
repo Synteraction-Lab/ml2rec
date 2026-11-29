@@ -45,7 +45,7 @@ constexpr double kDefaultBitsPerPixel = 10e6 / (1440.0 * 1080.0 * 30.0);
 const char* sourceName(uint32_t source) {
   switch (source) {
     case ML2REC_SOURCE_BUFFER:
-      return "mlcamera_native_callback";
+      return "frames_from_caller";
     case ML2REC_SOURCE_CAMERA2:
       return "camera2_surface";
     default:
@@ -75,8 +75,7 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
   // ML2 reports the timestamp source UNKNOWN: Camera2 promises no comparable clock.
   setTag("raw_time_clock", cfg_.source == ML2REC_SOURCE_CAMERA2
                                ? "Camera2 SENSOR_TIMESTAMP, source UNKNOWN"
-                           : cfg_.source == ML2REC_SOURCE_BUFFER ? "MLTime"
-                                                             : "given by the caller");
+                               : "given by the caller");
   setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world)");
   setTag("intrinsics_order", "ML2 order: width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3");
   addLayout(Record::Type::CONFIGURATION, config_);

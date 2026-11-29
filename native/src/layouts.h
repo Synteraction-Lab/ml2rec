@@ -20,10 +20,9 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 // the specification.
 
 enum class CaptureTimeSource : uint8_t {
-  kCaller = 0,            // given with the encoded frame
+  kCaller = 0,            // given with the frame
   kCentreOfExposure = 1,  // Magic Leap's Camera2 vendor tag
   kSensorTimestamp = 2,   // Camera2's sensor timestamp, when the vendor tag is missing
-  kVCamTimestamp = 3,     // MLCamera
 };
 
 struct ImageConfig : public vrs::AutoDataLayout {

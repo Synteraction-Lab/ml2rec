@@ -46,7 +46,7 @@ class VideoStream : public StreamBase {
   void stop() override;
 
   uint32_t source() const { return cfg_.source; }
-  // Raw frames from the caller (MLCamera path). Camera thread; safe against a concurrent stop().
+  // Raw frames from the caller. Camera thread; safe against a concurrent stop().
   int submitFrame(const ml2rec_image_frame& frame);
   // One encoded frame. Called by one thread at a time (the encoder's drain thread, or the caller).
   int writeEncoded(const uint8_t* data, size_t size, bool keyframe, int64_t ptsUs,

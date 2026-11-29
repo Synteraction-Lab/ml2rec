@@ -35,27 +35,12 @@ namespace Ml2Rec.Native
 
     public enum VideoSource : uint
     {
-        Encoded = 0,
-        Buffer = 1,
         Camera2 = 2,
     }
 
     public enum Codec : uint
     {
         H265 = 1,
-    }
-
-    public enum PixelFormat : uint
-    {
-        Yuv420_888 = 1,
-        Nv12 = 2,
-    }
-
-    public enum TimeSource : uint
-    {
-        Monotonic = 0,
-        MLTime = 1,
-        Boottime = 2,
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -73,26 +58,6 @@ namespace Ml2Rec.Native
         public uint KeyframeIntervalFrames;
         public IntPtr Label;
         public IntPtr TwinDir;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public unsafe struct ImageFrame
-    {
-        public long RawCaptureTimeNs;
-        public ulong FrameNumber;
-        public IntPtr Plane0;
-        public IntPtr Plane1;
-        public IntPtr Plane2;
-        public fixed uint PlaneRowStride[3];
-        public fixed uint PlanePixelStride[3];
-        public uint Width;
-        public uint Height;
-        public PixelFormat PixelFormat;
-        public TimeSource TimeSource;
-        public uint IntrinsicsValid;
-        public fixed float Intrinsics[12];
-        public double ExposureS;
-        public double Gain;
     }
 
     [StructLayout(LayoutKind.Sequential)]

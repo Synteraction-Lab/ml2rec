@@ -102,7 +102,6 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 3. **Timestamps say what they mean** (Aria).
    - Each stream records in the manifest what its timestamp marks (for example, exposure start, middle or end) and a time offset, which defaults to 0 and is filled in by validation.
    - Image frames carry capture, callback-arrival, enqueue and write times.
-   - What `MLCamera`'s timestamp marks is unknown, so M0 measures it.
 4. **Every stream follows one contract.** A stream module declares:
    - a fixed stream name;
    - a schema with its own ID and version, and with each field's name, type and unit;
@@ -309,7 +308,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
    - `prepend-sps-pps-to-idr-frames` (API 29), so every keyframe can be decoded on its own. If the AMD codec ignores this key, prepend the stored codec-config buffer ourselves.
 3. **Feed it, one of two ways:**
    - **Buffer input:** copy each native camera frame into `AMediaCodec_getInputBuffer`. That is the one allowed copy. Grey world and eye frames become the Y plane, with the UV plane filled with 128 once.
-   - **Surface input:** `AMediaCodec_createInputSurface` gives an `ANativeWindow` that a Camera2 NDK capture session can render into directly, with zero CPU copies. This works only for the RGB camera and only on the Camera2 path. Magic Leap's Camera2 vendor tags (`ml_camera_vendor_tags.h`) list per-frame intrinsics and the CentreOfExposure time in each capture result; this is from the header and still [unverified] on the headset. M0 tests Camera2 as the first-choice RGB path, with the SDK's native-thread callback as the fallback.
+   - **Surface input:** `AMediaCodec_createInputSurface` gives an `ANativeWindow` that a Camera2 NDK capture session can render into directly, with zero CPU copies. This works only for the RGB camera and only on the Camera2 path. Magic Leap's Camera2 vendor tags (`ml_camera_vendor_tags.h`) list per-frame intrinsics and the CentreOfExposure time in each capture result; both arrive on the headset with every frame. RGB uses this path (decision 5).
 4. **Drain** on an encoder thread with `AMediaCodec_dequeueOutputBuffer`. Each output is Annex-B NAL units, a presentation time, and flags (key frame or codec config). Write each one as a VRS `data_layout + image/video` record:
    - the codec goes in the content block (`image/video/codec=H.265`);
    - the frame's own `t_ns`, keyframe timestamp and keyframe index go in the data layout, following VRS's conventions;
@@ -369,9 +368,8 @@ Tiling is allowed only for frames captured at the same instant. Each tile keeps 
   - pyvrs 1.2.2 returns `image/video` blocks as encoded bytes (checked in M0), so the Python reader decodes them with PyAV.
 - **The encoder is chosen per stream from device measurements** (M0 for the v0.1 streams, M2 and M3 for the rest). The options, in order:
   1. AMD hardware H.265 (`image/video`), within the session budget. H.264 is not recorded for now (2026-11-29): it is larger at the same quality, and its encoder leaves the colours unspecified;
-  2. MLCamera's own JPEG or H.264 output, encoded by the camera service outside our process;
-  3. libjpeg-turbo on a worker thread, for low-rate or overflow streams;
-  4. raw + zstd.
+  2. libjpeg-turbo on a worker thread, for low-rate or overflow streams;
+  3. raw + zstd.
 
   Depth always stays lossless (16-bit PNG, or raw + zstd).
 
@@ -519,11 +517,11 @@ Open decisions show the current recommendation in brackets.
 5. **Native/managed boundary.** **Settled 2026-11-29: a hybrid split.**
    - Native C++ core: the VRS writer, encoders and queues, plus every high-bandwidth stream (RGB, world, depth and eye cameras, audio, IMU). Pixels and samples never enter managed memory.
    - C#: configuration, lifecycle and control only, not data access (revised 2026-11-29). The core reads the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over: the head pose in one call per Unity frame, the eye tracker on a core thread polling every 2 ms (it keeps only its latest sample, so reading once per frame repeats some samples and misses others). The SDK's managed eye-tracker wrapper allocates on every call.
-   - For each high-bandwidth stream, a device test decides between a fully native capture path and the SDK's zero-copy native-thread callback. For RGB that test is in M0: Camera2 NDK is the first choice and the SDK callback is the fallback.
+   - For each high-bandwidth stream, a device test decides between a fully native capture path and the SDK's zero-copy native-thread callback. RGB is captured through Camera2 NDK only (2026-11-29). The SDK's `MLCamera` was tested and dropped: it cannot record MR as YUV, gives no exposure time or gain, copies every frame, and what its timestamp marks is unknown.
    - Rejected: reading the low-rate streams in C#, which costs managed copies for no gain.
 6. **Image encoding.** **Settled 2026-11-29.**
-   - **v0.1:** RGB CV and MR composite are both encoded as AMD hardware H.265 (VRS `image/video`), using two of the 1080p sessions. If M0 shows the encoder can't meet the frame-accuracy test or the session budget, both fall back to MLCamera's own JPEG output (`image/jpg`), which the camera service encodes outside our process.
-   - **Later tiers:** H.265 for world cameras (tiled) and eye cameras (tiled), within the 4 × 1080p + 1 × 4K budget (section 4.5). Overflow or low-rate streams use MLCamera JPEG or libjpeg-turbo. Depth is always lossless, and audio is Opus.
+   - **v0.1:** RGB CV and MR composite are both encoded as AMD hardware H.265 (VRS `image/video`), using two of the 1080p sessions.
+   - **Later tiers:** H.265 for world cameras (tiled) and eye cameras (tiled), within the 4 × 1080p + 1 × 4K budget (section 4.5). Overflow or low-rate streams use libjpeg-turbo. Depth is always lossless, and audio is Opus.
    - Software video encoding is never used on the device.
 7. **Live data access and camera ownership.** **Settled 2026-11-29.**
    - **The library owns only the sensors its preset records.** Everything else stays free for the app to open itself.

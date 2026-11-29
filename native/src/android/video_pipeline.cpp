@@ -293,7 +293,6 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   meta.arrivalTNs = monotonicNs();
   meta.captureTNs = toMonotonic(f.raw_capture_time_ns, f.time_source);
   if (f.time_source == ML2REC_TIME_MLTIME) {
-    meta.captureTimeSource = layout::CaptureTimeSource::kVCamTimestamp;
     meta.captureMlTimeNs = f.raw_capture_time_ns;
     meta.poseValid = MlPerception::get().rgbCameraPose(f.raw_capture_time_ns, &meta.position,
                                                        &meta.orientation);

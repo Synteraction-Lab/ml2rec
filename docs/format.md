@@ -70,7 +70,7 @@ their `label`.
 | Field | Type | Notes |
 |---|---|---|
 | `capture_timestamp_ns` | int64 |  |
-| `capture_time_source` | uint8 | What `capture_timestamp_ns` is: 0 given by the caller, 1 centre of exposure (Magic Leap's Camera2 vendor tag), 2 Camera2's sensor timestamp (used when the vendor tag is missing; on ML2 about 30 ms later than the centre of exposure), 3 MLCamera's VCam timestamp. |
+| `capture_time_source` | uint8 | What `capture_timestamp_ns` is: 0 given by the caller, 1 centre of exposure (Magic Leap's Camera2 vendor tag), 2 Camera2's sensor timestamp (used when the vendor tag is missing; on ML2 about 30 ms later than the centre of exposure). |
 | `capture_mltime_ns` | int64 | The MLTime `capture_timestamp_ns` was converted from; 0 if it was not. |
 | `raw_capture_timestamp_ns` | int64 | The camera's own timestamp, described by the stream tag raw_time_clock. |
 | `arrival_timestamp_ns` | int64 |  |

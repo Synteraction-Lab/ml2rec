@@ -5,7 +5,7 @@
 //   mode=vrs_dummy               gaze, head and a synthetic stream (write-throughput test)
 //   mode=heap                    managed allocation per frame with each part turned on in turn
 //   mode=record                  gaze, head and RGB video
-//     rgb=camera2|mlcamera|none  capture path (default camera2)
+//     rgb=camera2|none           capture path (default camera2)
 //     streams=cv,mr              which RGB streams (default cv,mr)
 //     width, height, fps, bitrate, twin (save every Nth frame), duration (s), target (0/1)
 //     text=0                     no text while recording, unless something fails
@@ -31,7 +31,6 @@ namespace Ml2Rec.DeviceTest
         Transform target;
         Camera cam;
         Recorder recorder;
-        readonly List<MLCameraFrameSource> mlSources = new List<MLCameraFrameSource>();
         readonly List<(string label, int stream)> streams = new List<(string, int)>();
         readonly StringBuilder log = new StringBuilder();
         double startedAt;
@@ -180,13 +179,12 @@ namespace Ml2Rec.DeviceTest
                 streams.Add(("dummy", recorder.AddDummy(ArgF("dummy_hz", 30), ArgI("dummy_bytes", 120000))));
             }
             string rgb = Arg("rgb", "camera2");
-            var source = rgb == "mlcamera" ? VideoSource.Buffer : VideoSource.Camera2;
             var videoOptions = new List<VideoOptions>();
             if (mode == "record" && rgb != "none")
             {
                 foreach (string s in Arg("streams", "cv,mr").Split(','))
                 {
-                    VideoOptions o = s == "mr" ? VideoOptions.Mr(source) : VideoOptions.Cv(source);
+                    VideoOptions o = s == "mr" ? VideoOptions.Mr() : VideoOptions.Cv();
                     o.Width = ArgI("width", 1440);
                     o.Height = ArgI("height", 1080);
                     o.Fps = ArgF("fps", 30);
@@ -220,16 +218,6 @@ namespace Ml2Rec.DeviceTest
             startMs = Time.realtimeSinceStartupAsDouble * 1000 - startMs;
             Log($"start: {startStatus} {NativeMethods.LastError()} took {startMs:F0} ms");
             gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
-            if (source == VideoSource.Buffer)
-            {
-                for (int i = 0; i < videoOptions.Count; ++i)
-                {
-                    var src = new MLCameraFrameSource(recorder, streams[streams.Count - videoOptions.Count + i].stream, videoOptions[i]);
-                    bool ok = src.Start();
-                    Log($"mlcamera {videoOptions[i].Label}: {(ok ? "started" : src.Error)}");
-                    mlSources.Add(src);
-                }
-            }
             startedAt = Time.realtimeSinceStartupAsDouble;
             var sb = new StringBuilder(256);
             while (Time.realtimeSinceStartupAsDouble - startedAt < duration)
@@ -259,8 +247,6 @@ namespace Ml2Rec.DeviceTest
                 Show(problem || ArgI("text", 1) != 0 ? sb.ToString() : "");
                 yield return new WaitForSeconds(0.5f);
             }
-            foreach (var s in mlSources) s.Dispose();
-            mlSources.Clear();
             string problems = FinalStats();
             double began = Time.realtimeSinceStartupAsDouble, longestMs = 0;
             Task stop = recorder.StopAsync();
@@ -302,8 +288,6 @@ namespace Ml2Rec.DeviceTest
         /// <summary>Stops the session at once, for shutdown. Returns the streams that failed or recorded nothing.</summary>
         string StopRecording()
         {
-            foreach (var s in mlSources) s.Dispose();
-            mlSources.Clear();
             if (recorder == null) return "";
             string problems = FinalStats();
             Try("dispose", recorder.Dispose);
