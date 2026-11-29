@@ -33,7 +33,8 @@ prints at the end.
 |---|---|---|---|
 | 1 | Smoke (30 s, desk) | `tools/device/run.sh smoke mode record rgb none duration 30` | `log.txt` shows `start: Ok`; gaze and head counts are above zero; `ml2rec check <run>/device/recording.vrs` opens the file |
 | 2 | Encoder and camera probe (3 min, desk) | `tools/device/run.sh probe mode probe` | `python tools/device/encoder_report.py <run>/device` lists a hardware H.265 encoder; `camera2.json` lists camera ids 1 and 3 |
-| 3 | Write throughput (2 min, desk) | `tools/device/run.sh write mode vrs_dummy duration 120` | `python tools/device/report.py <run>`: no drops; managed heap flat |
+| 3 | Write throughput (2 min, desk) | `tools/device/run.sh write mode vrs_dummy duration 120` | `python tools/device/report.py <run>`: no drops |
+| 3b | Managed allocation (1 min, desk) | `tools/device/run.sh heap mode heap` | `log.txt`: `WriteFrame` and `GetStats` allocate 0 B per call, and the control shows more than 100 B |
 | 4 | Kill during writing (1 min, desk) | `tools/device/run.sh writekill mode vrs_dummy duration 600 --kill-after 60` | the pulled file opens, and its data ends within 3 s of the kill (recording starts about 7 s after launch, so it holds about 50 s) |
 | 5 | Video, Camera2 (2 min, desk) | `tools/device/run.sh camera2 mode record rgb camera2 streams cv,mr duration 120` | both streams decode in `ml2rec view`; drops under 1 %; intrinsics and frame poses filled |
 | 6 | Video, MLCamera (2 min, desk) | `tools/device/run.sh mlcamera mode record rgb mlcamera streams cv,mr duration 120` | as test 5; compare CPU, drops and timing with it |
@@ -50,7 +51,7 @@ headset also blocks it in app-ops, which `adb shell appops set --uid io.github.f
 
 ## Options
 
-`mode probe`, `mode vrs_dummy` (gaze, head and a synthetic stream; `dummy_hz`, `dummy_bytes`) or
+`mode probe`, `mode heap` (managed allocation; `phase` seconds per step), `mode vrs_dummy` (gaze, head and a synthetic stream; `dummy_hz`, `dummy_bytes`) or
 `mode record` (gaze, head and RGB video) with:
 
 - `rgb camera2|mlcamera|none`, `streams cv`, `mr` or `cv,mr`
@@ -81,5 +82,6 @@ headset also blocks it in app-ops, which `adb shell appops set --uid io.github.f
 
 - Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not the
   OpenXR app space the gaze and head pose use. Relating the two comes later.
-- `gc_allocated_bytes` is the managed heap size, not an allocation counter; a flat line means no
-  per-frame allocation.
+- `gc_allocated_bytes` is the managed heap size, not an allocation counter. Unity and its packages
+  allocate about 1 KB per frame by themselves, so it is never flat; `mode heap` tests the recorder's
+  own calls.

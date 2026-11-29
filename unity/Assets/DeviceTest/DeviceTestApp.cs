@@ -3,6 +3,7 @@
 //
 //   mode=probe                   encoder, codec list and Camera2 reports
 //   mode=vrs_dummy               gaze, head and a synthetic stream (write-throughput test)
+//   mode=heap                    managed allocation per frame with each part turned on in turn
 //   mode=record                  gaze, head and RGB video
 //     rgb=camera2|mlcamera|none  capture path (default camera2)
 //     streams=cv,mr              which RGB streams (default cv,mr)
@@ -31,6 +32,7 @@ namespace Ml2Rec.DeviceTest
         readonly List<(string label, int stream)> streams = new List<(string, int)>();
         readonly StringBuilder log = new StringBuilder();
         double startedAt;
+        bool headTracking = true;
 
         void Awake()
         {
@@ -71,6 +73,9 @@ namespace Ml2Rec.DeviceTest
                 case "probe":
                     yield return RunProbes();
                     break;
+                case "heap":
+                    yield return RunHeap();
+                    break;
                 case "vrs_dummy":
                 case "record":
                     yield return RunRecording(mode);
@@ -93,6 +98,70 @@ namespace Ml2Rec.DeviceTest
             while (thread.IsAlive) yield return null;
             Log("encoder probe: " + result);
             Finish(result == 0 ? "DONE" : "FAIL", "probe finished");
+        }
+
+        // Managed bytes allocated per frame, with one part switched on at a time.
+        IEnumerator RunHeap()
+        {
+            float seconds = ArgF("phase", 8);
+            var report = new StringBuilder();
+            headTracking = false;
+            Show("");
+            yield return new WaitForSeconds(2f);
+            yield return Measure("nothing", seconds, report);
+            headTracking = true;
+            yield return Measure("head tracking camera", seconds, report);
+            recorder = new Recorder();
+            recorder.EnableXrStreams(XrStreams.All);
+            Log("start: " + recorder.Start(Path.Combine(runDir, "recording.vrs")));
+            yield return Measure("+ recorder, no WriteFrame", seconds, report);
+            var driver = gameObject.AddComponent<RecorderDriver>();
+            driver.Recorder = recorder;
+            yield return Measure("+ WriteFrame", seconds, report);
+            yield return Measure("+ status text", seconds, report, true);
+            driver.enabled = false;
+            // Other code allocates too, so the recorder's own calls are measured without any frame between
+            // them. The control allocates on purpose, to show that the measure sees it.
+            report.Append(CallBytes("WriteFrame", 2000, () => recorder.WriteFrame()));
+            report.Append(CallBytes("GetStats", 2000, () => recorder.GetStats(0)));
+            report.Append(CallBytes("control: new byte[100]", 2000, () => { allocated = new byte[100]; }));
+            string problems = StopRecording();
+            Log("heap bytes per frame\n" + report);
+            Finish(problems.Length > 0 ? "FAIL" : "DONE", "heap measured");
+        }
+
+        byte[] allocated;
+
+        static string CallBytes(string what, int calls, Action action)
+        {
+            action();
+            GC.Collect();
+            long before = GC.GetTotalMemory(false);
+            int collections = GC.CollectionCount(0);
+            for (int i = 0; i < calls; ++i) action();
+            long grown = GC.GetTotalMemory(false) - before;
+            return $"{what}: {(double)grown / calls:F1} B/call over {calls} calls in a row, {GC.CollectionCount(0) - collections} collections\n";
+        }
+
+        IEnumerator Measure(string what, float seconds, StringBuilder report, bool text = false)
+        {
+            long previous = GC.GetTotalMemory(false), grown = 0;
+            int frames = 0, collections = GC.CollectionCount(0), shown = 0;
+            double end = Time.realtimeSinceStartupAsDouble + seconds;
+            while (Time.realtimeSinceStartupAsDouble < end)
+            {
+                long now = GC.GetTotalMemory(false);
+                if (now > previous) grown += now - previous;
+                previous = now;
+                ++frames;
+                if (text && (int)(Time.realtimeSinceStartupAsDouble * 2) != shown)
+                {
+                    shown = (int)(Time.realtimeSinceStartupAsDouble * 2);
+                    Show("status " + shown);
+                }
+                yield return null;
+            }
+            report.Append($"{what}: {(double)grown / frames:F0} B/frame over {frames} frames, {GC.CollectionCount(0) - collections} collections\n");
         }
 
         IEnumerator RunRecording(string mode)
@@ -202,6 +271,7 @@ namespace Ml2Rec.DeviceTest
 
         void Update()
         {
+            if (!headTracking) return;
             // Head pose drives the camera, so the fixation target stays fixed in the world.
             InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
             if (head.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 p)) cam.transform.localPosition = p;
@@ -277,7 +347,7 @@ namespace Ml2Rec.DeviceTest
         static readonly string[] Keys =
         {
             "mode", "rgb", "streams", "width", "height", "fps", "bitrate", "codec", "twin",
-            "duration", "target", "dummy_hz", "dummy_bytes", "quit",
+            "duration", "phase", "target", "dummy_hz", "dummy_bytes", "quit",
         };
 
         // adb shell am start ... -e key value passes string extras.
