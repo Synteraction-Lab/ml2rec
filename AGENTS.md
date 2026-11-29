@@ -40,7 +40,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - Recordings, eye images, audio and any other participant data never go into git.
 
 ### Public content
-- Docs, comments and commit messages are public. Never name or describe earlier internal projects, their code, issues or recordings, or unpublished research. Say only that ml2rec grew from earlier internal capture code.
+- Docs, comments and commit messages are public. Never name or describe earlier internal projects, their code, issues or recordings, or unpublished research. Say only that ml2rec grew from earlier internal capture code. One exception: the README intro may say that code is part of the owner's project at Synteraction Lab, with a link to https://synteraction.org/.
 
 ## Code style and comments
 Keep comments to a strict minimum.
