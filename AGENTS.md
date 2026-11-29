@@ -55,7 +55,7 @@ Each language's rules are in its directory's `AGENTS.md`.
 Commit messages, issues and docs outlive the code. Cite a function, type, field or file by name. Avoid line numbers and positional phrasing ("the block above").
 
 ## Platform
-Tested on ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. If you test another version, record it with the results.
+Tested on ML2 OS 1.12.0, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. If you test another version, record it with the results.
 
 ## Workflow
 - Build commands are in `native/AGENTS.md` and `unity/AGENTS.md`; on-device tests are in `tools/device/README.md`.
