@@ -16,6 +16,12 @@ struct Quatf {
   float x = 0, y = 0, z = 0, w = 1;
 };
 
+// The pose's -Z axis: OpenXR looks down it.
+inline Vec3f forward(const Quatf& q) {
+  return {-(2 * (q.x * q.z + q.w * q.y)), -(2 * (q.y * q.z - q.w * q.x)),
+          -(1 - 2 * (q.x * q.x + q.y * q.y))};
+}
+
 struct XrPoseSample {
   bool valid = false;
   Vec3f position;

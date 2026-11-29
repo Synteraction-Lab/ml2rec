@@ -12,19 +12,6 @@ namespace ml2rec {
 using vrs::Record;
 using vrs::RecordableTypeId;
 
-namespace {
-
-vrs::Point3Df p3(const Vec3f& v) { return vrs::Point3Df(v.x, v.y, v.z); }
-vrs::Point4Df q4(const Quatf& q) { return vrs::Point4Df(q.x, q.y, q.z, q.w); }
-
-// OpenXR looks down -Z.
-Vec3f forward(const Quatf& q) {
-  const float x = q.x, y = q.y, z = q.z, w = q.w;
-  return {-(2 * (x * z + w * y)), -(2 * (y * z - w * x)), -(1 - 2 * (x * x + y * y))};
-}
-
-}  // namespace
-
 // ---- Eye gaze ---------------------------------------------------------------------------------
 
 EyeGazeStream::EyeGazeStream()

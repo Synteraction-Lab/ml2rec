@@ -39,12 +39,6 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedGetInstanceProcAddr(XrInstance instance, co
 Vec3f toVec(const XrVector3f& v) { return {v.x, v.y, v.z}; }
 Quatf toQuat(const XrQuaternionf& q) { return {q.x, q.y, q.z, q.w}; }
 
-// OpenXR looks down -Z; a gaze direction is the pose's -Z axis.
-Vec3f forward(const XrQuaternionf& q) {
-  const float x = q.x, y = q.y, z = q.z, w = q.w;
-  return {-(2 * (x * z + w * y)), -(2 * (y * z - w * x)), -(1 - 2 * (x * x + y * y))};
-}
-
 }  // namespace
 
 struct XrReader::Impl {
@@ -65,6 +59,9 @@ struct XrReader::Impl {
   PFN_xrGetEyeTrackerPupilDataML getPupilData = nullptr;
   PFN_xrGetEyeTrackerGazeBehaviorML getGazeBehavior = nullptr;
   PFN_xrGetEyeTrackerPosesML getPoses = nullptr;
+
+  XrResult poses(XrSpace space, XrTime time, XrEyeTrackerPoseFlagsML flags,
+                 XrEyeTrackerPosesML* out);
 
   template <typename F>
   void resolve(const char* name, F* out) {
@@ -184,6 +181,19 @@ int64_t XrReader::monotonicNsToXrTime(int64_t tNs) {
   return out;
 }
 
+XrResult XrReader::Impl::poses(XrSpace space, XrTime time, XrEyeTrackerPoseFlagsML flags,
+                               XrEyeTrackerPosesML* out) {
+  XrEyeTrackerPosesGetInfoML info{XR_TYPE_EYE_TRACKER_POSES_GET_INFO_ML};
+  info.baseSpace = space;
+  info.time = time;
+  info.poseFlags = flags;
+  *out = {XR_TYPE_EYE_TRACKER_POSES_ML};
+  for (auto& p : out->pose) {
+    p.type = XR_TYPE_EYE_TRACKER_POSE_ML;
+  }
+  return getPoses(eyeTracker, &info, out);
+}
+
 bool XrReader::staticData(float* eyeWidthMax, float* eyeHeightMax) {
   std::shared_lock<std::shared_mutex> lock(handles_);
   std::lock_guard<std::mutex> eyeLock(eyeMutex_);
@@ -208,15 +218,8 @@ int64_t XrReader::latestGazeXrTime(int64_t xrTime) {
   if (!eyeTrackerReady() || x.getPoses == nullptr || xrTime <= 0) {
     return 0;
   }
-  XrEyeTrackerPosesGetInfoML info{XR_TYPE_EYE_TRACKER_POSES_GET_INFO_ML};
-  info.baseSpace = x.viewSpace;
-  info.time = xrTime;
-  info.poseFlags = XR_EYE_TRACKER_POSE_GAZE_BIT_ML;
-  XrEyeTrackerPosesML poses{XR_TYPE_EYE_TRACKER_POSES_ML};
-  for (auto& p : poses.pose) {
-    p.type = XR_TYPE_EYE_TRACKER_POSE_ML;
-  }
-  if (XR_FAILED(x.getPoses(x.eyeTracker, &info, &poses))) {
+  XrEyeTrackerPosesML poses;
+  if (XR_FAILED(x.poses(x.viewSpace, xrTime, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &poses))) {
     return 0;
   }
   return poses.pose[XR_EYE_TRACKER_POSE_TYPE_GAZE_ML].time;
@@ -233,16 +236,12 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
   out->queryXrTime = xrTime;
   out->queryTNs = toMonotonicNs(xrTime);
 
-  XrEyeTrackerPosesGetInfoML info{XR_TYPE_EYE_TRACKER_POSES_GET_INFO_ML};
-  info.baseSpace = x.viewSpace;
-  info.time = xrTime;
-  info.poseFlags = XR_EYE_TRACKER_POSE_GAZE_BIT_ML | XR_EYE_TRACKER_POSE_LEFT_BIT_ML |
-                   XR_EYE_TRACKER_POSE_RIGHT_BIT_ML | XR_EYE_TRACKER_POSE_FIXATION_BIT_ML;
-  XrEyeTrackerPosesML poses{XR_TYPE_EYE_TRACKER_POSES_ML};
-  for (auto& p : poses.pose) {
-    p.type = XR_TYPE_EYE_TRACKER_POSE_ML;
-  }
-  out->posesResult = x.getPoses(x.eyeTracker, &info, &poses);
+  XrEyeTrackerPosesML poses;
+  out->posesResult =
+      x.poses(x.viewSpace, xrTime,
+              XR_EYE_TRACKER_POSE_GAZE_BIT_ML | XR_EYE_TRACKER_POSE_LEFT_BIT_ML |
+                  XR_EYE_TRACKER_POSE_RIGHT_BIT_ML | XR_EYE_TRACKER_POSE_FIXATION_BIT_ML,
+              &poses);
   if (XR_SUCCEEDED(out->posesResult)) {
     XrPoseSample* targets[4] = {&out->gaze, &out->left, &out->right, &out->fixation};
     for (int i = 0; i < 4; ++i) {
@@ -257,33 +256,22 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
     // The pose-timing check: locate the gaze again at the tracker's own sample time.
     const XrEyeTrackerPoseML& g = poses.pose[XR_EYE_TRACKER_POSE_TYPE_GAZE_ML];
     if (g.valid == XR_TRUE && g.time > 0 && g.time != xrTime) {
-      XrEyeTrackerPosesGetInfoML again = info;
-      again.time = g.time;
-      again.poseFlags = XR_EYE_TRACKER_POSE_GAZE_BIT_ML;
-      XrEyeTrackerPosesML atSample{XR_TYPE_EYE_TRACKER_POSES_ML};
-      for (auto& p : atSample.pose) {
-        p.type = XR_TYPE_EYE_TRACKER_POSE_ML;
-      }
-      if (XR_SUCCEEDED(x.getPoses(x.eyeTracker, &again, &atSample)) &&
+      XrEyeTrackerPosesML atSample;
+      if (XR_SUCCEEDED(
+              x.poses(x.viewSpace, g.time, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &atSample)) &&
           atSample.pose[0].valid == XR_TRUE) {
         out->atSampleTimeValid = true;
         out->atSampleTimeOrigin = toVec(atSample.pose[0].pose.position);
-        out->atSampleTimeDirection = forward(atSample.pose[0].pose.orientation);
+        out->atSampleTimeDirection = forward(toQuat(atSample.pose[0].pose.orientation));
       }
     }
     if (x.appSpace != XR_NULL_HANDLE) {
-      XrEyeTrackerPosesGetInfoML world = info;
-      world.baseSpace = x.appSpace;
-      world.poseFlags = XR_EYE_TRACKER_POSE_GAZE_BIT_ML;
-      XrEyeTrackerPosesML inWorld{XR_TYPE_EYE_TRACKER_POSES_ML};
-      for (auto& p : inWorld.pose) {
-        p.type = XR_TYPE_EYE_TRACKER_POSE_ML;
-      }
-      if (XR_SUCCEEDED(x.getPoses(x.eyeTracker, &world, &inWorld)) &&
+      XrEyeTrackerPosesML inWorld;
+      if (XR_SUCCEEDED(x.poses(x.appSpace, xrTime, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &inWorld)) &&
           inWorld.pose[0].valid == XR_TRUE) {
         out->worldValid = true;
         out->worldOrigin = toVec(inWorld.pose[0].pose.position);
-        out->worldDirection = forward(inWorld.pose[0].pose.orientation);
+        out->worldDirection = forward(toQuat(inWorld.pose[0].pose.orientation));
       }
     }
   }

@@ -5,12 +5,17 @@
 #include <string>
 
 #include <vrs/DataLayout.h>
+#include <vrs/DataPieces.h>
 #include <vrs/Recordable.h>
 
 #include "clock.h"
 #include "ml2rec/ml2rec.h"
+#include "xr_reader.h"
 
 namespace ml2rec {
+
+inline vrs::Point3Df p3(const Vec3f& v) { return vrs::Point3Df(v.x, v.y, v.z); }
+inline vrs::Point4Df q4(const Quatf& q) { return vrs::Point4Df(q.x, q.y, q.z, q.w); }
 
 // Counters every stream keeps. Written by the stream's producer thread, read by anyone.
 struct StreamCounters {

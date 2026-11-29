@@ -215,10 +215,8 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
   data_.fieldOfViewDeg.set(meta.intrinsics[6]);
   data_.distortionK1K2P1P2K3.set(&meta.intrinsics[7], 5);
   data_.poseValid.set(meta.poseValid);
-  data_.tMlworldCameraTxyz.set(
-      vrs::Point3Df(meta.position.x, meta.position.y, meta.position.z));
-  data_.tMlworldCameraQxyzw.set(vrs::Point4Df(meta.orientation.x, meta.orientation.y,
-                                              meta.orientation.z, meta.orientation.w));
+  data_.tMlworldCameraTxyz.set(p3(meta.position));
+  data_.tMlworldCameraQxyzw.set(q4(meta.orientation));
   const vrs::DataSourceChunk picture(data, size);
   if (keyframe && !codecConfig_.empty() && !startsWithParameterSets(data, size)) {
     writeData(meta.captureTNs, data_, vrs::DataSourceChunk(codecConfig_), picture);
