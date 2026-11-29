@@ -56,8 +56,9 @@ class VideoDecoder:
         return image
 
     def _crop(self, frame: av.VideoFrame) -> np.ndarray:
-        # ML2's H.265 encoder pads 1440 columns to 1472 and its stream does not mark them for
-        # cropping. The picture starts at the top left, so intrinsics need no shift.
+        # The recorder marks the encoder's padding for cropping, so decoded frames already have the
+        # configured size. This covers frames that another encoder padded; the picture starts at the
+        # top left, so intrinsics need no shift.
         if frame.width < self._width or frame.height < self._height:
             raise ValueError(
                 f"decoded a {frame.width}x{frame.height} frame, "

@@ -68,7 +68,7 @@ class VideoPipeline {
  private:
   void drain();
   void startCamera();
-  void labelFullRange(uint8_t* data, size_t size);
+  const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
   void requestSync();
 
   VideoStream& stream_;
@@ -81,7 +81,8 @@ class VideoPipeline {
   int32_t inputSliceHeight_ = 0;
   uint64_t submitted_ = 0;
   bool loggedMicroseconds_ = false;
-  bool rangeWarned_ = false;
+  bool fixWarned_ = false;
+  std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 
   FrameMatcher matcher_;
 

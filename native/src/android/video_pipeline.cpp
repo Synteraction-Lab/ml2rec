@@ -353,15 +353,21 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
 
 void VideoPipeline::onCaptureLost() { matcher_.lost(); }
 
-// Camera frames use the full 0-255 range, but ML2's encoder labels its streams limited (16-235)
-// even when asked for full, so players would stretch the contrast.
-void VideoPipeline::labelFullRange(uint8_t* data, size_t size) {
-  const bool unsupported =
-      !stream_.isHevc() || setHevcFullRange(data, size) == HevcRange::kUnsupported;
-  if (unsupported && !rangeWarned_) {
-    rangeWarned_ = true;
-    LOGW("%s: the stream keeps its own colour range label", stream_.label().c_str());
+// ML2's encoder writes parameter sets that players misread: frames padded to 1472 columns without a
+// crop, and a limited colour range with no standard.
+const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size) {
+  const HevcFix fix = stream_.isHevc()
+                          ? fixHevcSps(data, *size, cfg_.width, cfg_.height, fixedData_)
+                          : HevcFix::kUnsupported;
+  if (fix == HevcFix::kUnsupported && !fixWarned_) {
+    fixWarned_ = true;
+    LOGW("%s: the stream keeps its own size and colour labels", stream_.label().c_str());
   }
+  if (fix != HevcFix::kFixed) {
+    return data;
+  }
+  *size = fixedData_.size();
+  return fixedData_.data();
 }
 
 void VideoPipeline::drain() {
@@ -392,17 +398,18 @@ void VideoPipeline::drain() {
     }
     size_t size = 0;
     uint8_t* buf = AMediaCodec_getOutputBuffer(codec_, idx, &size);
-    uint8_t* data = buf != nullptr ? buf + info.offset : nullptr;
-    if (data != nullptr && info.size > 0 &&
+    const uint8_t* data = buf != nullptr ? buf + info.offset : nullptr;
+    size_t dataSize = info.size > 0 ? static_cast<size_t>(info.size) : 0;
+    if (data != nullptr && dataSize > 0 &&
         (info.flags & (AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG | kBufferFlagKeyFrame)) != 0) {
-      labelFullRange(data, static_cast<size_t>(info.size));
+      data = fixParameterSets(data, &dataSize);
     }
     if (info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) {
-      if (data != nullptr && info.size > 0) stream_.setCodecConfig(data, info.size);
-    } else if (info.size > 0 && data != nullptr) {
+      if (data != nullptr && dataSize > 0) stream_.setCodecConfig(data, dataSize);
+    } else if (dataSize > 0 && data != nullptr) {
       FrameMeta meta;
       if (matcher_.take(info.presentationTimeUs, &meta, metaWait)) {
-        stream_.writeEncoded(data, info.size, (info.flags & kBufferFlagKeyFrame) != 0,
+        stream_.writeEncoded(data, dataSize, (info.flags & kBufferFlagKeyFrame) != 0,
                              info.presentationTimeUs, meta);
       } else {
         LOGW("%s: no capture metadata for pts %lld", stream_.label().c_str(),
