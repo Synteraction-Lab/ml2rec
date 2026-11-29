@@ -22,7 +22,11 @@ def cmd_info(args) -> int:
 
 def cmd_check(args) -> int:
     thresholds = check_mod.load_thresholds(args.thresholds)
-    result = check_mod.check(args.path, thresholds)
+    try:
+        result = check_mod.check(args.path, thresholds)
+    except Exception as e:  # a file that cannot be read fails; it must not look like a warning
+        print(f"FAIL  {args.path}\n  FAIL: cannot be read: {e}")
+        return check_mod.LEVELS.index("FAIL")
     print(check_mod.format_result(result))
     if args.json:
         with open(args.json, "w") as f:
