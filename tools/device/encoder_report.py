@@ -26,7 +26,7 @@ def decode(path: Path) -> list[int]:
     ctx = av.CodecContext.create(codec, "r")
     data = path.read_bytes()
     out = []
-    for packet in ctx.parse(data):
+    for packet in [*ctx.parse(data), *ctx.parse(None)]:  # None flushes the last frame
         for frame in ctx.decode(packet):
             out.append(read_index(frame.to_ndarray(format="gray")))
     for frame in ctx.decode(None):
