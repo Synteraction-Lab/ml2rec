@@ -1,0 +1,120 @@
+/* ml2rec native core: the C ABI that the Unity package calls.
+ *
+ * Every function returns ML2REC_OK or a negative status, and never lets a C++ exception escape.
+ * Structs are plain data, mirrored field by field in C# (unity/.../Native/NativeTypes.cs);
+ * ml2rec_struct_size() lets both sides check the layout at start-up.
+ *
+ * Times are int64 nanoseconds on CLOCK_MONOTONIC ("t_ns") unless a name says otherwise.
+ */
+#ifndef ML2REC_ML2REC_H_
+#define ML2REC_ML2REC_H_
+
+#include <stdint.h>
+
+#if defined(ML2REC_BUILDING)
+#define ML2REC_API __attribute__((visibility("default")))
+#else
+#define ML2REC_API
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define ML2REC_ABI_VERSION 1
+
+typedef enum ml2rec_status {
+  ML2REC_OK = 0,
+  ML2REC_ERR_INVALID_ARG = -1,
+  ML2REC_ERR_STATE = -2,
+  ML2REC_ERR_IO = -3,
+  ML2REC_ERR_UNSUPPORTED = -4,
+  ML2REC_ERR_DEVICE = -5,
+  ML2REC_ERR_INTERNAL = -6,
+} ml2rec_status;
+
+typedef struct ml2rec_session ml2rec_session;
+
+/* ---- Library ---------------------------------------------------------------------------- */
+
+ML2REC_API uint32_t ml2rec_abi_version(void);
+ML2REC_API const char* ml2rec_version_string(void);
+/* Message for the last error on the calling thread; valid until the next call on that thread. */
+ML2REC_API const char* ml2rec_last_error(void);
+
+enum ml2rec_struct_id {
+  ML2REC_STRUCT_FRAME_INPUT = 4,
+  ML2REC_STRUCT_STREAM_STATS = 5,
+};
+ML2REC_API uint32_t ml2rec_struct_size(uint32_t struct_id);
+
+ML2REC_API int64_t ml2rec_clock_monotonic_ns(void);
+ML2REC_API int64_t ml2rec_clock_boottime_ns(void);
+ML2REC_API int64_t ml2rec_clock_realtime_ns(void);
+
+/* ---- Session ------------------------------------------------------------------------------ */
+
+ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out_session);
+/* Stops the session first, or waits for a stop on another thread. No other call may be running or
+ * follow. */
+ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
+/* File tags. Set before start. */
+ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
+
+/* Opens the file and starts the streams. ERR_INVALID_ARG, with no file, if two streams share a
+ * label. */
+ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
+/* Stops the streams and closes the file. May run on any thread: stop calling write_frame first;
+ * get_stats stays valid until destroy. */
+ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
+
+/* ---- Per-frame input (one call per Unity frame) ------------------------------------------ */
+
+typedef struct ml2rec_frame_input {
+  int64_t unity_frame_count;
+  double unity_realtime_s;      /* Time.realtimeSinceStartupAsDouble */
+  float unity_delta_time_s;
+  float cpu_main_thread_ms;     /* from FrameTimingManager, NaN if unknown */
+  float cpu_render_thread_ms;
+  float gpu_frame_ms;
+  float main_thread_capture_ms; /* time spent in the capture code on the main thread last frame */
+  uint32_t reserved0;
+  int64_t gc_allocated_bytes;   /* managed allocation counter, for the zero-allocation check */
+} ml2rec_frame_input;
+
+/* Writes the Unity frame record. Main thread. ML2REC_ERR_IO once a write to the file has failed
+ * (checked once a second): every stream is then FAILED, and nothing more is recorded. */
+ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);
+
+/* ---- Health ------------------------------------------------------------------------------ */
+
+typedef enum ml2rec_stream_state {
+  ML2REC_STREAM_IDLE = 0,     /* not started, or stopped without a problem */
+  ML2REC_STREAM_RUNNING = 1,
+  ML2REC_STREAM_FAILED = 2,   /* did not start, or its camera or encoder failed; stays so */
+  ML2REC_STREAM_NO_DATA = 3,  /* started, but nothing was written for about 2 s or more */
+} ml2rec_stream_state;
+
+typedef struct ml2rec_stream_stats {
+  uint64_t frames_in;         /* frames offered by the source */
+  uint64_t frames_written;    /* records handed to the file's writer, which writes about 2 s later */
+  uint64_t frames_dropped;    /* dropped anywhere (no input buffer, unmatched output, backlog) */
+  uint64_t bytes_written;     /* the records' contents, before compression */
+  int64_t last_t_ns;
+  uint32_t state;             /* ml2rec_stream_state */
+  uint32_t reserved0;
+} ml2rec_stream_stats;
+
+/* Every stream of the session, indexed 0 to count - 1. They exist once the session has started. */
+ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s);
+/* Writes the stream's label and a terminating zero. ERR_INVALID_ARG if it does not fit. */
+ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,
+                                               uint32_t capacity);
+ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
+                                            ml2rec_stream_stats* out_stats);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ML2REC_ML2REC_H_ */

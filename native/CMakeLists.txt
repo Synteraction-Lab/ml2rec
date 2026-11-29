@@ -14,3 +14,32 @@ option(ML2REC_BUILD_TESTS "Build host tests" ON)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
 include(VrsCore)
+
+set(ML2REC_SOURCES
+  src/capi.cpp
+  src/clock.cpp
+  src/session.cpp
+  src/streams.cpp
+)
+
+add_library(ml2rec SHARED ${ML2REC_SOURCES})
+target_include_directories(ml2rec
+  PUBLIC include
+  PRIVATE src)
+target_compile_definitions(ml2rec PRIVATE ML2REC_BUILDING)
+target_compile_options(ml2rec PRIVATE -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden)
+target_link_libraries(ml2rec PRIVATE vrs_core)
+
+if(ML2REC_BUILD_TESTS)
+  enable_testing()
+  include(GoogleTest)
+  add_executable(ml2rec_tests
+    tests/session_test.cpp
+    tests/abi_test.cpp)
+  target_include_directories(ml2rec_tests PRIVATE src)
+  target_link_libraries(ml2rec_tests PRIVATE ml2rec vrs_core GTest::gtest_main)
+  gtest_discover_tests(ml2rec_tests DISCOVERY_TIMEOUT 30)
+
+  add_executable(ml2rec_write_synthetic tools/write_synthetic_main.cpp)
+  target_link_libraries(ml2rec_write_synthetic PRIVATE ml2rec)
+endif()

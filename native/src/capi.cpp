@@ -1,0 +1,109 @@
+// The C ABI. Every entry point catches everything: no exception crosses into C#.
+#include <exception>
+#include <stdexcept>
+#include <string>
+
+#include "clock.h"
+#include "ml2rec/ml2rec.h"
+#include "session.h"
+
+struct ml2rec_session {
+  ml2rec::Session impl;
+};
+
+namespace {
+
+thread_local std::string gLastError;
+
+template <typename F>
+int32_t guarded(const char* what, F&& f) {
+  try {
+    return f();
+  } catch (const std::invalid_argument& e) {
+    gLastError = std::string(what) + ": " + e.what();
+    return ML2REC_ERR_INVALID_ARG;
+  } catch (const std::exception& e) {
+    gLastError = std::string(what) + ": " + e.what();
+  } catch (...) {
+    gLastError = std::string(what) + ": unknown exception";
+  }
+  return ML2REC_ERR_INTERNAL;
+}
+
+}  // namespace
+
+extern "C" {
+
+ML2REC_API uint32_t ml2rec_abi_version(void) { return ML2REC_ABI_VERSION; }
+ML2REC_API const char* ml2rec_version_string(void) { return "0.0.1-dev"; }
+ML2REC_API const char* ml2rec_last_error(void) { return gLastError.c_str(); }
+
+ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
+  switch (id) {
+    case ML2REC_STRUCT_FRAME_INPUT:
+      return sizeof(ml2rec_frame_input);
+    case ML2REC_STRUCT_STREAM_STATS:
+      return sizeof(ml2rec_stream_stats);
+    default:
+      return 0;
+  }
+}
+
+ML2REC_API int64_t ml2rec_clock_monotonic_ns(void) { return ml2rec::monotonicNs(); }
+ML2REC_API int64_t ml2rec_clock_boottime_ns(void) { return ml2rec::boottimeNs(); }
+ML2REC_API int64_t ml2rec_clock_realtime_ns(void) { return ml2rec::realtimeNs(); }
+
+ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out) {
+  if (out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_create", [&] {
+    *out = new ml2rec_session();
+    return ML2REC_OK;
+  });
+}
+
+ML2REC_API void ml2rec_session_destroy(ml2rec_session* s) {
+  try {
+    delete s;
+  } catch (...) {
+  }
+}
+
+ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value) {
+  if (s == nullptr || key == nullptr || value == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_set_tag", [&] { return s->impl.setTag(key, value); });
+}
+
+ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* path) {
+  if (s == nullptr || path == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_start", [&] { return s->impl.start(path); });
+}
+
+ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_stop", [&] { return s->impl.stop(); });
+}
+
+ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* in) {
+  if (s == nullptr || in == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_write_frame", [&] { return s->impl.writeFrame(*in); });
+}
+
+ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s) {
+  if (s == nullptr) return 0;
+  return s->impl.streamCount();
+}
+
+ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,
+                                               uint32_t capacity) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_stream_label",
+                 [&] { return s->impl.streamLabel(stream, out, capacity); });
+}
+
+ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
+                                            ml2rec_stream_stats* out) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_get_stats", [&] { return s->impl.stats(stream, out); });
+}
+
+}  // extern "C"
