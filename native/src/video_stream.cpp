@@ -181,7 +181,8 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
     return ML2REC_OK;
   }
   // A frame older than the last one would reorder the stream.
-  if (ptsUs <= lastPtsUs_ || (backlog_ && backlog_() > kMaxWriterBacklogBytes)) {
+  if (beforeStart(meta.captureTNs) || ptsUs <= lastPtsUs_ ||
+      (backlog_ && backlog_() > kMaxWriterBacklogBytes)) {
     return dropEncoded(ML2REC_OK);
   }
   lastPtsUs_ = ptsUs;

@@ -72,5 +72,13 @@ TEST_F(VideoStreamTest, AFrameOutOfOrderEndsTheGroupToo) {
   EXPECT_TRUE(offer(4, true));
 }
 
+TEST_F(VideoStreamTest, FramesCapturedBeforeTheSessionAreNotWritten) {
+  EXPECT_FALSE(offer(0, true, -60000000));
+  EXPECT_FALSE(offer(1, false, -60000000));
+  EXPECT_FALSE(offer(2, false));  // its keyframe was not written
+  EXPECT_TRUE(offer(3, true));
+  EXPECT_EQ(stream_.counters().framesDropped, 3u);
+}
+
 }  // namespace
 }  // namespace ml2rec
