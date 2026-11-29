@@ -37,6 +37,8 @@ def main() -> None:
     package, path = sys.argv[1], sys.argv[2]
     clk_tck = 100
     previous, prev_proc, prev_t = None, None, None
+    fieldnames: list[str] = []
+    rows: list[dict] = []
     with open(path, "w", newline="") as f:
         writer = None
         tick = 0
@@ -66,12 +68,19 @@ def main() -> None:
             for name, value in temps.items():
                 row[f"temp_{name}"] = value
             previous, prev_t = now, t
-            if writer is None and previous and len(row) > 4:
-                writer = csv.DictWriter(f, fieldnames=sorted(row), extrasaction="ignore")
+            rows.append(row)
+            # CPU use and the app's columns need earlier samples, so columns appear over time.
+            # A new column rewrites the file under the wider header.
+            if writer is None or set(row) - set(fieldnames):
+                fieldnames = sorted(set(fieldnames) | set(row))
+                f.seek(0)
+                f.truncate()
+                writer = csv.DictWriter(f, fieldnames=fieldnames, restval="")
                 writer.writeheader()
-            if writer:
+                writer.writerows(rows)
+            else:
                 writer.writerow(row)
-                f.flush()
+            f.flush()
             tick += 1
             time.sleep(max(0.0, 1.0 - (time.time() - t)))
 
