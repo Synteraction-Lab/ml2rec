@@ -3,8 +3,8 @@
 A recording that was not stopped cleanly fails: its end is missing, whatever the rest looks like.
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
-A stream that recorded nothing, misses the start or the end of the recording, or holds only blank
-pictures fails.
+A stream that recorded nothing, misses the start or the end of the recording, or holds mostly blank
+pictures or invalid samples fails, and so does one whose times are far from when the core got them.
 Thresholds live in versioned JSON files; results are PASS, WARN or FAIL (exit codes 0, 1, 2).
 """
 
@@ -91,6 +91,63 @@ def _native_drops(rec: Recording) -> dict[str, tuple[int, int]]:
     return {lab: (int(d), int(n)) for lab, d, n in zip(labels, dropped, offered, strict=False)}
 
 
+# XrSpaceLocationFlags: orientation and position valid, then tracked.
+HEAD_VALID_AND_TRACKED = 0xF
+# capture_time_source values (docs/format.md).
+TIME_FROM_CALLER, TIME_FROM_SENSOR = 0, 2
+
+
+def _valid_masks(rec: Recording, label: str) -> dict[str, tuple[np.ndarray, str]]:
+    """What makes each sample usable: threshold name -> (mask, what the samples lack)."""
+    t = {k: np.asarray(v) for k, v in rec.table(label).items()}
+    if label == "eye_gaze":
+        # An unworn headset reports valid gaze of low confidence.
+        ok = t["gaze_valid"] & (t["poses_xr_result"] >= 0) & (t["gaze_confidence"] > 0)
+        return {"gaze": (ok, "usable gaze (valid, above low confidence): was the headset worn?")}
+    if label == "head_pose":
+        ok = (t["xr_result"] >= 0) & (
+            (t["xr_location_flags"] & HEAD_VALID_AND_TRACKED) == HEAD_VALID_AND_TRACKED
+        )
+        return {"head_pose": (ok, "a tracked head pose")}
+    if "intrinsics_valid" in t and np.any(t["capture_time_source"] != TIME_FROM_CALLER):
+        return {
+            "intrinsics": (t["intrinsics_valid"], "intrinsics"),
+            "camera_pose": (t["pose_valid"], "a camera pose"),
+        }
+    return {}
+
+
+def _check_validity(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
+    for name, (ok, what) in _valid_masks(rec, label).items():
+        limits = thresholds["valid_fraction"][name]
+        fraction = float(np.mean(ok))
+        if fraction < limits["fail"] or fraction == 0:
+            r.flag("FAIL", f"only {fraction:.1%} of the samples have {what}")
+        elif fraction < limits["warn"]:
+            r.flag("WARN", f"only {fraction:.1%} of the samples have {what}")
+
+
+def _check_lag(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
+    t = rec.table(label)
+    source = t.get("capture_time_source")
+    if "query_timestamp_ns" in t:
+        lag = np.asarray(t["query_timestamp_ns"]) - np.asarray(t["tracker_timestamp_ns"])
+    elif source is not None and np.any(np.asarray(source) != TIME_FROM_CALLER):
+        lag = np.asarray(t["arrival_timestamp_ns"]) - np.asarray(t["capture_timestamp_ns"])
+        fallen_back = float(np.mean(np.asarray(source) == TIME_FROM_SENSOR))
+        if fallen_back:
+            r.flag("WARN", f"{fallen_back:.1%} of the frames have only the sensor's timestamp")
+    else:
+        return
+    outside = np.mean((lag < 0) | (lag > thresholds["max_lag_s"] * 1e9))
+    if outside > thresholds["drop_fraction_fail"]:
+        r.flag(
+            "FAIL",
+            f"{outside:.1%} of the samples arrived before they were taken or more than "
+            f"{thresholds['max_lag_s']} s later",
+        )
+
+
 def _check_pictures(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
     video = rec.video(label)
     keys = np.flatnonzero(np.asarray(video.table["image_key_frame_index"]) == 0)
@@ -104,8 +161,12 @@ def _check_pictures(rec: Recording, label: str, r: StreamResult, thresholds: dic
     except Exception as e:  # any decoder error means the video cannot be used
         r.flag("FAIL", f"video does not decode: {e}")
         return
-    if max(contrast) < thresholds["blank_contrast"]:
-        r.flag("FAIL", f"video is blank: {len(contrast)} of {len(contrast)} sampled pictures")
+    blank = sum(c < thresholds["blank_contrast"] for c in contrast)
+    message = f"video is blank: {blank} of {len(contrast)} sampled pictures"
+    if blank / len(contrast) > thresholds["blank_fraction_fail"]:
+        r.flag("FAIL", message)
+    elif blank > 1 and blank / len(contrast) > thresholds["blank_fraction_warn"]:
+        r.flag("WARN", message)
 
 
 def check_stream(
@@ -164,10 +225,17 @@ def check_stream(
         r.native_dropped = dropped
         if dropped:
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
+    _check_validity(rec, label, r, thresholds)
+    _check_lag(rec, label, r, thresholds)
     if s.stream_id.startswith("214-"):
         key = rec.table(label).get("image_key_frame_index")
         if key is not None and len(key) and int(key[0]) != 0:
             r.flag("FAIL", "first video record is not a keyframe")
+        if key is not None:
+            key = np.asarray(key)
+            broken = int(np.sum((key[1:] != 0) & (key[1:] != key[:-1] + 1)))
+            if broken:
+                r.flag("FAIL", f"{broken} video records do not follow the one before")
         _check_pictures(rec, label, r, thresholds)
     return r
 

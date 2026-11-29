@@ -88,6 +88,83 @@ def test_blank_video_fails(synthetic, monkeypatch, colour):
     assert any("blank" in m for m in r.messages)
 
 
+def test_video_that_is_blank_after_the_start_fails(synthetic, monkeypatch):
+    original = VideoStream.frame
+    black = np.zeros((480, 640, 3), np.uint8)
+    monkeypatch.setattr(
+        VideoStream, "frame", lambda self, i: black if i >= 15 else original(self, i)
+    )
+    assert result(synthetic, "rgb_cv").status == "FAIL"
+
+
+def changed(table, **columns):
+    n = len(table["record_timestamp_s"])
+    return {**table, **{k: np.resize(v, n) for k, v in columns.items()}}
+
+
+@pytest.mark.parametrize(
+    "label,columns",
+    [
+        ("eye_gaze", {"gaze_valid": False}),
+        ("eye_gaze", {"gaze_confidence": 0}),
+        ("eye_gaze", {"poses_xr_result": -1}),
+        ("head_pose", {"xr_location_flags": 0}),
+        ("head_pose", {"xr_location_flags": 3}),
+        ("head_pose", {"xr_result": -1}),
+        ("rgb_cv", {"capture_time_source": 1, "intrinsics_valid": False, "pose_valid": True}),
+        ("rgb_cv", {"capture_time_source": 1, "intrinsics_valid": True, "pose_valid": False}),
+    ],
+)
+def test_a_stream_without_valid_samples_fails(synthetic, monkeypatch, label, columns):
+    with_table(monkeypatch, label, lambda t: changed(t, **columns))
+    r = result(synthetic, label)
+    assert r.status == "FAIL"
+    assert any("0.0% of the samples have" in m for m in r.messages)
+
+
+def test_some_invalid_samples_are_a_warning(synthetic, monkeypatch):
+    with_table(monkeypatch, "eye_gaze", lambda t: changed(t, gaze_valid=[True, False]))
+    r = result(synthetic, "eye_gaze")
+    assert r.status == "WARN"
+
+
+@pytest.mark.parametrize("label,column", [("rgb_cv", "arrival"), ("eye_gaze", "query")])
+@pytest.mark.parametrize("seconds", [-1.5, 1.5])
+def test_times_far_from_the_arrival_fail(synthetic, monkeypatch, label, column, seconds):
+    key = f"{column}_timestamp_ns"
+    with_table(
+        monkeypatch,
+        label,
+        lambda t: {
+            **changed(t, capture_time_source=1, intrinsics_valid=True, pose_valid=True),
+            key: np.asarray(t["record_timestamp_s"] * 1e9 + seconds * 1e9, np.int64),
+        },
+    )
+    r = result(synthetic, label)
+    assert r.status == "FAIL"
+    assert any("arrived before" in m for m in r.messages)
+
+
+def test_frames_with_only_the_sensor_timestamp_are_a_warning(synthetic, monkeypatch):
+    with_table(
+        monkeypatch,
+        "rgb_cv",
+        lambda t: {
+            **changed(t, capture_time_source=[1, 2], intrinsics_valid=True, pose_valid=True),
+            "arrival_timestamp_ns": t["capture_timestamp_ns"] + 30_000_000,
+        },
+    )
+    r = result(synthetic, "rgb_cv")
+    assert r.status == "WARN"
+    assert any("sensor's timestamp" in m for m in r.messages)
+
+
+def test_a_video_record_that_does_not_follow_the_one_before_fails(synthetic, monkeypatch):
+    mask = np.arange(90) != 40
+    with_table(monkeypatch, "rgb_cv", lambda t: keep(t, mask))
+    assert any("do not follow" in m for m in result(synthetic, "rgb_cv").messages)
+
+
 def test_one_dark_picture_is_not_blank_video(synthetic, monkeypatch):
     original = VideoStream.frame
     monkeypatch.setattr(

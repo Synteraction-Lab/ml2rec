@@ -7,6 +7,15 @@
   "edge_missing_s": 3.0,
   "blank_contrast": 2.0,
   "blank_samples": 8,
+  "blank_fraction_warn": 0.25,
+  "blank_fraction_fail": 0.5,
+  "max_lag_s": 0.5,
+  "valid_fraction": {
+    "gaze": { "warn": 0.8, "fail": 0.2 },
+    "head_pose": { "warn": 0.95, "fail": 0.5 },
+    "intrinsics": { "warn": 0.99, "fail": 0.0 },
+    "camera_pose": { "warn": 0.9, "fail": 0.0 }
+  },
   "nominal_rate_hz": {
     "eye_gaze": 60.0,
     "head_pose": 60.0,
