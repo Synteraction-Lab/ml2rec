@@ -13,6 +13,16 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 - **Frames.** `head` is OpenXR's VIEW space and `world` the OpenXR app space, both right-handed, in
   metres. `mlworld` is Magic Leap's perception world. `T_a_b` maps b into a and is stored as
   `T_a_b_txyz_m` plus `T_a_b_qxyzw`. Directions are unit vectors along the pose's -Z axis.
+- **Axes are OpenXR's, not Unity's.** In `head` and `world`, x is right, y is up and z points
+  backwards. Unity is left-handed, with z forwards; nothing is stored in its axes. To convert, in
+  either direction:
+  - positions, directions and linear velocities: (x, y, z) to (x, y, -z);
+  - quaternions: (x, y, z, w) to (-x, -y, z, w);
+  - angular velocities: (x, y, z) to (-x, -y, z).
+
+  The result is in Unity's tracking space. Unity world coordinates also need the XR Origin's
+  transform (with its camera offset), which is not recorded. Anything an app logs in Unity
+  coordinates says so in its name, for example `target_position_unity_m`.
 - **Names** are snake_case with units (`_ns`, `_s`, `_m`, `_px`, `_deg`, `_m_per_s`, `_rad_per_s`).
   Fields named after VRS's DataLayout conventions (`image_*`) keep VRS's names.
 - **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, and what the app
