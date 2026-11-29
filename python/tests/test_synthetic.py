@@ -37,9 +37,15 @@ def test_gaze_fields(synthetic):
     assert np.all(g["left/confidence"] == 2)
     np.testing.assert_allclose(g["left/origin_in_head_m"][:, 0], -0.032, atol=1e-6)
     np.testing.assert_allclose(g["fixation_point_in_head_m"][:, 2], -1.0, atol=1e-6)
-    # The fake tracker samples 20 ms before the display time the poses were queried at.
+    # The fake tracker's samples become available 50 ms after they are taken (give or take its
+    # microsecond of jitter), and the core polls every 2 ms.
     lag = g["query_timestamp_ns"] - g["tracker_timestamp_ns"]
-    np.testing.assert_allclose(lag, 20e6, atol=1e3)
+    assert lag.min() >= 50e6 - 2e3
+    assert np.median(lag) < 55e6
+    # Every sample once: no repeats, no skips.
+    dt = np.diff(g["tracker_timestamp_ns"])
+    assert dt.min() > 8e6
+    assert dt.max() < 25e6
 
 
 def test_xr_time_pairs_convert_back(synthetic):

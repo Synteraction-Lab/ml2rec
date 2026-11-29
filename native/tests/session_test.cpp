@@ -34,11 +34,19 @@ struct Counts {
   std::map<vrs::StreamId, int> data;
   std::vector<double> videoTimes;
   std::vector<uint32_t> keyIndex;
+  // Record times per stream, by record type.
+  std::map<vrs::StreamId, std::vector<double>> dataTimes;
 };
 
 class Collector : public vrs::RecordFormatStreamPlayer {
  public:
   explicit Collector(Counts& c) : c_(c) {}
+  bool processRecordHeader(const vrs::CurrentRecord& r, vrs::DataReference& ref) override {
+    if (r.recordType == vrs::Record::Type::DATA) {
+      c_.dataTimes[r.streamId].push_back(r.timestamp);
+    }
+    return RecordFormatStreamPlayer::processRecordHeader(r, ref);
+  }
   bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
     if (r.recordType == vrs::Record::Type::DATA &&
         r.streamId.getTypeId() == vrs::RecordableTypeId::RgbCameraRecordableClass) {
@@ -91,7 +99,7 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     f.size = static_cast<uint32_t>(d.size());
     f.is_keyframe = i % 10 == 0;
     ASSERT_EQ(ml2rec_video_write_encoded(s, video, &f), ML2REC_OK);
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }
   // A frame older than the last one must be dropped, not written out of order.
   ml2rec_encoded_frame late{};
@@ -124,7 +132,20 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     }
     return n;
   };
-  EXPECT_EQ(count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze"), 30);
+  // The loop runs for about 0.5 s of a 60 Hz tracker: every sample once, and no
+  // gap longer than 1.5 periods.
+  const int eyeRecords = count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze");
+  EXPECT_GE(eyeRecords, 24);
+  EXPECT_LE(eyeRecords, 36);
+  for (auto& [id, times] : counts.dataTimes) {
+    if (reader.getFlavor(id) == "magicleap2/eye_gaze" || reader.getFlavor(id) == "magicleap2/gaze_behavior") {
+      for (size_t i = 1; i < times.size(); ++i) {
+        const double dt = times[i] - times[i - 1];
+        EXPECT_GT(dt, 0.5 / 60) << reader.getFlavor(id) << " repeats a sample";
+        EXPECT_LT(dt, 1.5 / 60) << reader.getFlavor(id) << " skips a sample";
+      }
+    }
+  }
   EXPECT_GE(count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/gaze_behavior"), 1);
   EXPECT_EQ(count(vrs::RecordableTypeId::PoseRecordableClass, "magicleap2/head"), 30);
   EXPECT_EQ(count(vrs::RecordableTypeId::RgbCameraRecordableClass, "magicleap2/rgb_cv"), 30);

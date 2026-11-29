@@ -184,6 +184,26 @@ bool XrReader::staticData(float* eyeWidthMax, float* eyeHeightMax) {
   return true;
 }
 
+int64_t XrReader::latestGazeXrTime(int64_t xrTime) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  Impl& x = *impl();
+  if (!ensureReady() || x.eyeTracker == XR_NULL_HANDLE || x.getPoses == nullptr || xrTime <= 0) {
+    return 0;
+  }
+  XrEyeTrackerPosesGetInfoML info{XR_TYPE_EYE_TRACKER_POSES_GET_INFO_ML};
+  info.baseSpace = x.viewSpace;
+  info.time = xrTime;
+  info.poseFlags = XR_EYE_TRACKER_POSE_GAZE_BIT_ML;
+  XrEyeTrackerPosesML poses{XR_TYPE_EYE_TRACKER_POSES_ML};
+  for (auto& p : poses.pose) {
+    p.type = XR_TYPE_EYE_TRACKER_POSE_ML;
+  }
+  if (XR_FAILED(x.getPoses(x.eyeTracker, &info, &poses))) {
+    return 0;
+  }
+  return poses.pose[XR_EYE_TRACKER_POSE_TYPE_GAZE_ML].time;
+}
+
 bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
   std::lock_guard<std::mutex> lock(mutex_);
   Impl& x = *impl();

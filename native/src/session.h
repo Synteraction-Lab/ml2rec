@@ -1,4 +1,4 @@
-// A recording session: one VRS file, its streams, and the housekeeping thread.
+// A recording session: one VRS file, its streams, the housekeeping thread and the eye poll thread.
 #pragma once
 
 #include <atomic>
@@ -39,6 +39,7 @@ class Session {
 
   int32_t addStream(std::unique_ptr<StreamBase> stream);
   void housekeeping();
+  void pollEye();
   void writeClockPairs();
 
   std::mutex mutex_;
@@ -63,6 +64,7 @@ class Session {
   vrs::RecordFileWriter writer_;
   std::atomic<bool> running_{false};
   std::thread housekeeping_;
+  std::thread eyePoll_;
   std::mutex wakeMutex_;
   std::condition_variable wake_;
 };

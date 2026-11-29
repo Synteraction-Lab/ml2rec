@@ -89,7 +89,8 @@ struct EyeSide : public vrs::DataLayoutStruct {
 
 struct EyeGaze : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
-  // The tracker's sample time (the gaze pose's time), and when the poses were queried.
+  // The tracker's sample time (the gaze pose's time), and the time the poses were queried for
+  // (the moment of the poll; world-frame poses use it).
   vrs::DataPieceValue<int64_t> trackerTimestampNs{"tracker_timestamp_ns"};
   vrs::DataPieceValue<int64_t> trackerXrTimeNs{"tracker_xr_time_ns"};
   vrs::DataPieceValue<int64_t> queryTimestampNs{"query_timestamp_ns"};

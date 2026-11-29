@@ -110,7 +110,7 @@ their `label`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `tracker_timestamp_ns` | int64 | The tracker's sample time (the gaze pose's time), and when the poses were queried. |
+| `tracker_timestamp_ns` | int64 | The tracker's sample time (the gaze pose's time), and the time the poses were queried for (the moment of the poll; world-frame poses use it). |
 | `tracker_xr_time_ns` | int64 |  |
 | `query_timestamp_ns` | int64 |  |
 | `query_xr_time_ns` | int64 |  |

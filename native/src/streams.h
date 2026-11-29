@@ -12,6 +12,10 @@
 
 namespace ml2rec {
 
+// The runtime reports one tracker sample's time a few microseconds differently on each call, so
+// times closer than this are the same sample.
+constexpr int64_t kSameSampleNs = 1000000;
+
 class EyeGazeStream : public StreamBase {
  public:
   EyeGazeStream();
@@ -24,6 +28,7 @@ class EyeGazeStream : public StreamBase {
  private:
   layout::EyeGazeConfig config_;
   layout::EyeGaze data_;
+  int64_t lastXrTime_ = 0;
 };
 
 class GazeBehaviorStream : public StreamBase {
@@ -36,7 +41,7 @@ class GazeBehaviorStream : public StreamBase {
 
  private:
   layout::GazeBehavior data_;
-  int64_t lastXrTime_ = -1;
+  int64_t lastXrTime_ = 0;
 };
 
 class HeadPoseStream : public StreamBase {

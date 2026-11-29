@@ -1,5 +1,9 @@
 // A fake OpenXR runtime for host tests: just enough of the API for XrReader, with a gaze that
 // sweeps sideways and a head that turns slowly. XrTime is CLOCK_MONOTONIC + kXrOffsetNs.
+//
+// The eye tracker behaves like ML2's: it keeps only its latest 60 Hz sample, which becomes
+// available kTrackerLatencyNs after it was taken, and each call reports that sample's time with a
+// microsecond of jitter.
 #pragma once
 
 #include <time.h>
@@ -16,7 +20,19 @@
 namespace fake_xr {
 
 constexpr int64_t kXrOffsetNs = 5000000000LL;
+constexpr int64_t kTrackerPeriodNs = 16666667;
+constexpr int64_t kTrackerLatencyNs = 50000000;
 inline XrTime gDisplayTime = 0;
+inline int64_t gTrackerCalls = 0;
+
+// The time of the latest tracker sample available now, as this call reports it.
+inline XrTime trackerSampleTime() {
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  const int64_t now = static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+  const int64_t sample = (now - kTrackerLatencyNs) / kTrackerPeriodNs * kTrackerPeriodNs;
+  return sample + kXrOffsetNs + (gTrackerCalls++ % 2) * 1000;
+}
 
 inline XrQuaternionf yaw(float rad) { return {0, std::sin(rad / 2), 0, std::cos(rad / 2)}; }
 inline float gazeYaw(XrTime t) { return 0.3f * std::sin(static_cast<float>(t) * 1e-9f); }
@@ -72,7 +88,7 @@ inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometric
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
-    d[i].time = gDisplayTime - 20000000;
+    d[i].time = trackerSampleTime();
     d[i].valid = XR_TRUE;
     d[i].eyeOpenness = 0.9f;
     d[i].eyeInSkullPosition = {0.1f, -0.1f};
@@ -85,7 +101,7 @@ inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetI
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
-    d[i].time = gDisplayTime - 20000000;
+    d[i].time = trackerSampleTime();
     d[i].valid = XR_TRUE;
     d[i].pupilDiameter = 0.004f;
   }
@@ -94,24 +110,24 @@ inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetI
 
 inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehaviorGetInfoML*,
                                     XrEyeTrackerGazeBehaviorML* b) {
-  b->time = gDisplayTime - 20000000;
+  b->time = trackerSampleTime();
   b->valid = XR_TRUE;
   b->gazeBehaviourType = XR_EYE_TRACKER_GAZE_BEHAVIOR_TYPE_FIXATION_ML;
-  b->onsetTime = gDisplayTime - 100000000;
+  b->onsetTime = b->time - 80000000;
   b->duration = 80000000;
   return XR_SUCCESS;
 }
 
 inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoML* info,
                                  XrEyeTrackerPosesML* out) {
-  const XrTime sampleTime = gDisplayTime - 20000000;  // the tracker is 20 ms behind display
+  const XrTime sampleTime = trackerSampleTime();
   const float offsets[4] = {0, -0.032f, 0.032f, 0};
   for (int i = 0; i < 4; ++i) {
     XrEyeTrackerPoseML& p = out->pose[i];
     p.valid = XR_TRUE;
     p.time = sampleTime;
     p.confidence = XR_EYE_TRACKER_CONFIDENCE_HIGH_ML;
-    p.pose.orientation = yaw(gazeYaw(info->time));
+    p.pose.orientation = yaw(gazeYaw(sampleTime));
     p.pose.position = {offsets[i], 0, i == 3 ? -1.0f : 0.0f};
   }
   return XR_SUCCESS;

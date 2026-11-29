@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 
 #include "clock.h"
 
@@ -12,6 +13,14 @@ namespace {
 // Records stay in memory this long before the writer thread takes them, so late frames (the
 // encoder's delay) still land in time order.
 constexpr double kWriteDelayS = 2.0;
+
+// The eye tracker keeps only its latest sample, and when that sample becomes available jitters
+// by several milliseconds. Polling at the tracker's own rate (once per Unity frame) reads some
+// samples twice and misses the next, so a core thread polls well above the fastest tracker rate.
+constexpr auto kEyePollPeriod = std::chrono::milliseconds(2);
+// While the tracker gives no sample time (not ready, or an error), write its state at about this
+// rate so the stream still shows it.
+constexpr int64_t kEyeFallbackPeriodNs = 16666667;
 
 }  // namespace
 
@@ -160,6 +169,9 @@ int Session::start(const std::string& path) {
   running_ = true;
   writeClockPairs();
   housekeeping_ = std::thread([this] { housekeeping(); });
+  if (eye_ != nullptr || gazeBehavior_ != nullptr) {
+    eyePoll_ = std::thread([this] { pollEye(); });
+  }
   return result;
 }
 
@@ -175,6 +187,9 @@ int Session::stop() {
   wake_.notify_all();
   if (housekeeping_.joinable()) {
     housekeeping_.join();
+  }
+  if (eyePoll_.joinable()) {
+    eyePoll_.join();
   }
   for (auto& s : streams_) {
     s->stop();
@@ -217,6 +232,44 @@ void Session::housekeeping() {
   }
 }
 
+void Session::pollEye() {
+  XrReader& xr = XrReader::get();
+  int64_t lastGazeXrTime = 0;
+  int64_t lastFallbackNs = 0;
+  while (running_) {
+    const int64_t now = monotonicNs();
+    const int64_t xrNow = xr.monotonicNsToXrTime(now);
+    if (xrNow > 0 && eye_ != nullptr) {
+      const int64_t gazeXrTime = xr.latestGazeXrTime(xrNow);
+      const bool fresh = gazeXrTime != 0
+                             ? std::llabs(gazeXrTime - lastGazeXrTime) >= kSameSampleNs
+                             : now - lastFallbackNs >= kEyeFallbackPeriodNs;
+      if (fresh) {
+        XrEyeSample eye;
+        if (xr.readEye(xrNow, &eye)) {
+          if (!eyeStaticDataWritten_) {
+            float w = 0, h = 0;
+            if (xr.staticData(&w, &h)) {
+              eye_->setStaticData(w, h);
+              eyeStaticDataWritten_ = true;
+            }
+          }
+          eye_->write(eye);
+        }
+        lastGazeXrTime = gazeXrTime;
+        lastFallbackNs = now;
+      }
+    }
+    if (xrNow > 0 && gazeBehavior_ != nullptr) {
+      XrGazeBehaviorSample behavior;
+      if (xr.readGazeBehavior(&behavior)) {
+        gazeBehavior_->write(behavior);
+      }
+    }
+    std::this_thread::sleep_for(kEyePollPeriod);
+  }
+}
+
 int Session::writeFrame(const ml2rec_frame_input& in) {
   if (state_ != State::kRunning) {
     return ML2REC_ERR_STATE;
@@ -226,25 +279,7 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   const int64_t displayXr = xr.predictedDisplayXrTime();
   const int64_t displayTNs = displayXr > 0 ? xr.xrTimeToMonotonicNs(displayXr) : 0;
 
-  if (eye_ != nullptr) {
-    XrEyeSample eye;
-    if (xr.readEye(displayXr, &eye)) {
-      if (!eyeStaticDataWritten_) {
-        float w = 0, h = 0;
-        if (xr.staticData(&w, &h)) {
-          eye_->setStaticData(w, h);
-          eyeStaticDataWritten_ = true;
-        }
-      }
-      eye_->write(eye);
-    }
-  }
-  if (gazeBehavior_ != nullptr) {
-    XrGazeBehaviorSample behavior;
-    if (xr.readGazeBehavior(&behavior)) {
-      gazeBehavior_->write(behavior);
-    }
-  }
+  // The eye streams are read by pollEye(); the head pose is read here, at the time Unity renders.
   if (head_ != nullptr) {
     XrHeadSample head;
     if (xr.readHead(displayXr, &head)) {

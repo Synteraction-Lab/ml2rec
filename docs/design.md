@@ -279,7 +279,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 1. **Pixels and audio samples never enter managed memory.** They go from the SDK's native buffer to a native encoder or the VRS writer, with at most one copy, inside the callback.
 2. **The native core does the heavy work.** The native core is C++ in the same `.so` as the VRS writer. It owns encoding, per-stream queues and writing, on its own threads. C# owns configuration, lifecycle and control, not data access. The core reads the low-rate OpenXR streams itself through the runtime handles an OpenXR feature hands over: one P/Invoke per Unity frame, not one per field.
 3. **No managed allocation per sample in steady state.** That means preallocated buffers and structs, and no strings, boxing or LINQ per sample. A test reads the GC allocation counters over a minute of recording and fails if the capture path allocates anything.
-4. **The main thread does only what must happen there:** the OpenXR polls at display time. Budget: ≤0.5 ms per frame, measured.
+4. **The main thread does only what must happen there:** the head-pose poll at display time. Budget: ≤0.5 ms per frame, measured.
 5. **Go native where the wrapper can't avoid copies:**
    - the ML C camera API or Camera2 NDK, which also gives the CentreOfExposure timestamp tag;
    - OpenXR extensions called from native code through `xrGetInstanceProcAddr`, handed over by a C# `OpenXRFeature` hook;
@@ -514,7 +514,7 @@ Open decisions show the current recommendation in brackets.
    - **Rejected:** our own CSV + frame-container format as the main format (it stays as the fallback), and MCAP (no C# writer either, and no Aria tooling).
 5. **Native/managed boundary.** **Settled 2026-11-29: a hybrid split.**
    - Native C++ core: the VRS writer, encoders and queues, plus every high-bandwidth stream (RGB, world, depth and eye cameras, audio, IMU). Pixels and samples never enter managed memory.
-   - C#: configuration, lifecycle and control only, not data access (revised 2026-11-29). One call per Unity frame makes the core read the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over; the SDK's managed eye-tracker wrapper allocates on every call.
+   - C#: configuration, lifecycle and control only, not data access (revised 2026-11-29). The core reads the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over: the head pose in one call per Unity frame, the eye tracker on a core thread polling every 2 ms (it keeps only its latest sample, so reading once per frame repeats some samples and misses others). The SDK's managed eye-tracker wrapper allocates on every call.
    - For each high-bandwidth stream, a device test decides between a fully native capture path and the SDK's zero-copy native-thread callback. For RGB that test is in M0: Camera2 NDK is the first choice and the SDK callback is the fallback.
    - Rejected: reading the low-rate streams in C#, which costs managed copies for no gain.
 6. **Image encoding.** **Settled 2026-11-29.**

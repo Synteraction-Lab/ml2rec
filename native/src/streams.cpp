@@ -3,6 +3,7 @@
 #include <sys/resource.h>
 
 #include <chrono>
+#include <cstdlib>
 
 #include "clock.h"
 
@@ -52,11 +53,18 @@ const Record* EyeGazeStream::createConfigurationRecord() {
 }
 
 void EyeGazeStream::write(const XrEyeSample& s) {
-  counters_.framesIn++;
+  // Polling is faster than the tracker, so most reads return the sample already written.
+  if (s.gaze.xrTime != 0 && lastXrTime_ != 0 && std::llabs(s.gaze.xrTime - lastXrTime_) < kSameSampleNs) {
+    return;
+  }
   const int64_t tNs = s.gaze.tNs != 0 ? s.gaze.tNs : s.queryTNs;
+  counters_.framesIn++;
   if (tNs == 0) {
     counters_.framesDropped++;
     return;
+  }
+  if (s.gaze.xrTime != 0) {
+    lastXrTime_ = s.gaze.xrTime;
   }
   data_.trackerTimestampNs.set(tNs);
   data_.trackerXrTimeNs.set(s.gaze.xrTime);
@@ -121,7 +129,7 @@ const Record* GazeBehaviorStream::createConfigurationRecord() {
 
 void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
   // The runtime repeats the last behaviour until a new one arrives; keep one record per sample.
-  if (s.xrTime == lastXrTime_ || s.tNs == 0) {
+  if (s.tNs == 0 || std::llabs(s.xrTime - lastXrTime_) < kSameSampleNs) {
     return;
   }
   lastXrTime_ = s.xrTime;

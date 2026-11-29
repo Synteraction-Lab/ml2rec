@@ -81,7 +81,8 @@ ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
 /* File tags. Set before start. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
 
-/* Low-rate streams read natively from OpenXR on each ml2rec_session_write_frame call. */
+/* Low-rate streams the core reads from OpenXR itself: the head pose on each
+ * ml2rec_session_write_frame call, the eye tracker on a polling thread. */
 enum ml2rec_xr_stream_flags {
   ML2REC_XR_EYE_GAZE = 1u << 0,
   ML2REC_XR_GAZE_BEHAVIOR = 1u << 1,
@@ -157,7 +158,7 @@ typedef struct ml2rec_frame_input {
   int64_t gc_allocated_bytes;   /* managed allocation counter, for the zero-allocation check */
 } ml2rec_frame_input;
 
-/* Reads the OpenXR streams, writes them and the Unity frame record. Main thread. */
+/* Reads and writes the head pose, and writes the Unity frame record. Main thread. */
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);
 
 /* ---- Video input ------------------------------------------------------------------------- */

@@ -82,6 +82,8 @@ class XrReader {
   int64_t xrTimeToMonotonicNs(int64_t xrTime);
   int64_t monotonicNsToXrTime(int64_t tNs);
 
+  // The XrTime of the tracker's latest gaze sample, from one cheap call; 0 when there is none.
+  int64_t latestGazeXrTime(int64_t xrTime);
   // Each returns false when OpenXR or the eye tracker is not ready yet.
   bool readEye(int64_t xrTime, XrEyeSample* out);
   bool readGazeBehavior(XrGazeBehaviorSample* out);
