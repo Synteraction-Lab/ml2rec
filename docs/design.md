@@ -113,7 +113,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
    - nominal rate and estimated bytes per second;
    - its configuration options.
 
-   It implements start, stop, sampling and health counters. Adding a sensor means adding one class, with no change to the core. Schemas only grow: readers match fields by name, tolerate added fields, and fail loudly on a type change (Aria's DataLayout rule).
+   It implements start, stop, sampling and health counters. Adding a sensor means adding one class and its registry entry (section 4.6), with no change to the core or to the C interface. Schemas only grow: readers match fields by name, tolerate added fields, and fail loudly on a type change (Aria's DataLayout rule).
 5. **Every stream is optional; presets are tested starting points** (Aria's recording profiles). A recording records only the streams its config enables (section 4.6).
    - The library ships named JSON presets built from the M0 measurements; each records which streams run, at what rate, resolution and encoding.
    - Any other combination is allowed. It goes through the dependency resolver, the budget check and the conflict check, and is marked as untested until a device run measures it.
@@ -187,7 +187,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 
 | ML2 stream | VRS stream class (ID), flavor | Record format | Layout |
 |---|---|---|---|
-| RGB CV | `RgbCameraRecordableClass` (214-1), `magicleap2/rgb_cv` | data_layout + image/video (H.265) | `ImageConfig`, `ImageData`: capture, raw and arrival times, exposure, key frame, per-frame intrinsics and distortion, `T_mlworld_camera` |
+| RGB CV | `RgbCameraRecordableClass` (214-1), `magicleap2/rgb_cv` | data_layout + image/video (H.265) | `ImageConfig`, `ImageData`: capture, raw and arrival times, exposure, key frame, per-frame intrinsics and distortion, `T_mlworld_camera`; planned: the head pose in `world` and in `mlworld` at the exposure time (decision 18) |
 | MR composite | `RgbCameraRecordableClass` (214-2), `magicleap2/rgb_mr` | same | same |
 | World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/video or image/raw grey8 | image layouts plus exposure stream index (M3) |
 | Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | image layouts (M3) |
@@ -290,7 +290,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 6. **Never block a sensor callback.** Each stream has a bounded queue; when it is full, the frame is dropped and counted, and the count feeds the health check.
 7. **Every preset is measured on the device.**
    - Measured: CPU per core, main-thread time, app frame rate, temperature over 30 min, write MB/s, queue depth, drops.
-   - A preset ships only if it holds 60 fps with no drops for 30 min.
+   - Before a release, the default preset (`cv_mr`, the heaviest in v0.1) must hold its frame rate with no recorder drops for 30 min. The other presets ship on their shorter runs. Each preset file says what was measured, and for how long (decision 19).
 
 **Background recording: proposed direction** (2026-11-30; not implemented, to be rethought before it is). The recorder runs behind the main app, so it aims for few wakeups, few copies and no runtime calls on the main thread, without lowering its own quality.
 
@@ -423,13 +423,17 @@ Every stream is optional, and a recording contains only what its config enables.
 - **A code builder:** `RecordingConfig.FromPreset("cv_mr").Disable(Stream.Mr).Enable(Stream.Imu)`.
 - **A JSON file** with the same schema, for adb-driven runs and presets.
 
+**One config document reaches the core.** All three ways produce the same JSON document. After the resolver has run, C# hands the resolved config to the native core in a single call, and each stream class reads its own part. Adding a stream therefore adds no function to the C interface. The same document is stored in the file tags. The core names the key when a value is wrong (decision 17).
+
 The Inspector shows, live:
 - the resolved stream list;
 - the outputs this config supports;
 - missing requirements and conflicts;
 - the budget: encoder sessions, MB/s, GB/h, and the measured CPU cost if the combination has been tested.
 
-**Three kinds of dependency**, declared in one shared registry file that both the Unity package and the Python package read, so the two sides can't disagree:
+**The registry** is one hand-written JSON file at the repository root (decision 17). It describes every stream (name, VRS class and flavor, whether it is sensitive, permissions, OpenXR extensions, nominal rate, estimated bytes per second, encoder sessions, source clock, options) and every output. Each package ships a copy; tests fail if a copy differs from the source, or if a native stream class disagrees with its entry.
+
+**Three kinds of dependency**, declared in that registry, which both the Unity package and the Python package read, so the two sides can't disagree:
 1. **Stream requirements** (capture time): a stream can't be recorded correctly without something else. RGB frame pose needs Perception Snapshots and the Unbounded tracking origin. Gaze in world coordinates needs head pose. MR composite needs Main owned by the library (decision 7).
 2. **Output needs** (offline): a derived product needs certain streams and fields.
 3. **Enhancers:** optional streams that improve an output. Mesh or depth gives a true projection depth for gaze in RGB; without them the vergence point is used within ~1 m, and farther samples are flagged.
@@ -441,13 +445,13 @@ The Inspector shows, live:
 | Output | Needs | Improves with | Capture-time items |
 |---|---|---|---|
 | Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time; Unbounded origin |
-| Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame |
+| Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame; the head pose in `world` and in `mlworld` at the exposure time, which links the camera pose to the frame gaze uses (decision 18) |
 | Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | MR reuses the CV pose call, which returns a valid pose for MR frames; it is not checked against a real target |
 | Fixations and saccades (offline, head-compensated) | eye poses, head pose | IMU (later tier) for fast head motion | — |
 | Live frame leases | RGB CV recorded by the library, MR not recorded (decision 7) | — | — |
 | Health check | whatever was recorded | — | — |
 
-**The resolver** runs in the Inspector, at session start and in Python.
+**The resolver** runs in the Inspector, at session start and in Python. It is one small function over the registry, written once in C# and once in Python. One shared file of cases (a config in; the resolved config or an error out) runs in both test suites, so the two cannot drift apart (decision 17).
 - **Adds non-sensitive requirements automatically** and says why, for example "head pose added: needed by gaze ray in world". This covers settings and metadata such as frame pose, intrinsics and clock anchors.
 - **Never auto-enables a sensitive stream** (RGB or MR video, eye images, audio). The config fails with a fix hint instead, so turning on a camera or microphone is always explicit (decision 15).
 - **Fails on conflicts,** such as MR requested while the app owns Main, or RGB marker tracking requested while CV is held.
@@ -606,3 +610,13 @@ Open decisions show the current recommendation in brackets.
    - Performance and low resource use come first; quality is never lowered. No numeric CPU budget yet.
    - Every sensor is in the architecture and is built and tested class by class; compute pack sensors stay off.
    - Current choices: head pose off the main thread at 60 Hz by default, IMU at 1024 Hz, rendered pose optional and off by default, headset sleep ends the recording, no collector thread.
+17. **Registry, config and resolver.** **Settled 2026-11-30** (section 4.6).
+   - **Registry:** one hand-written JSON file at the repository root is the source of every stream's description and every output's needs. Each package ships a copy, and tests check the copies and the native stream classes against it. Rejected: generating it from the native classes, which adds a build step and still leaves outputs and conflicts in a hand-written file.
+   - **Config:** the resolved config reaches the native core as one JSON document in a single call, and each stream class reads its own part. Rejected: one C struct and function per stream kind, which grows the C interface, the C# mirrors and the size tests with every sensor.
+   - **Resolver:** written twice, in C# and in Python, and held together by one shared file of cases. The dependency data stays single; only the small function over it exists twice. Rejected: one C++ resolver, which would need a macOS build for the Editor and a native Python wheel.
+18. **The camera pose in the frame gaze uses.** **Settled 2026-11-30;** to be confirmed on the headset before it is built.
+   - Gaze and head pose are in `world`; frame poses are in `mlworld`. The two differ by a turn and a shift that change per session.
+   - Every video frame also records the head pose in both frames at its exposure time, so the link is known per frame and survives a recentre or a tracking jump.
+   - Fallback, if Magic Leap's pose call does not answer for past times: one link per second as its own small stream.
+   - Rejected: solving the link offline from head motion, which fails when the wearer sits still.
+19. **Which presets get the long run.** **Settled 2026-11-30:** only the default preset needs the 30-minute run before a release (section 4.5, rule 7). v0.1 ships four presets: `cv_mr` (default), `cv_only`, `cv_only_live` (if live frames ship) and `gaze_only`.
