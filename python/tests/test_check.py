@@ -80,6 +80,26 @@ def test_a_stream_that_misses_the_start_or_the_end_fails(synthetic, monkeypatch,
     assert any(("starts" if part == "start" else "ends") in m for m in r.messages)
 
 
+@pytest.mark.parametrize(
+    ("label", "missing", "warns"),
+    [("head_pose", 5, False), ("head_pose", 6, True), ("eye_gaze", 1, True)],
+)
+def test_head_pose_may_miss_half_a_percent(synthetic, monkeypatch, label, missing, warns):
+    def edit(t):
+        rows = np.arange(1000) % len(t["record_timestamp_s"])
+        t = {k: [v[i] for i in rows] if isinstance(v, list) else v[rows] for k, v in t.items()}
+        times = int(1e12) + (np.arange(1000) * (1e9 / 60)).astype(np.int64)
+        t["tracker_timestamp_ns" if label == "eye_gaze" else "capture_timestamp_ns"] = times
+        mask = np.ones(1000, bool)
+        mask[100 : 100 + 10 * missing : 10] = False
+        return keep(t, mask)
+
+    with_table(monkeypatch, label, edit)
+    r = result(synthetic, label)
+    assert r.gap_drops == missing
+    assert any("samples missing" in m for m in r.messages) == warns
+
+
 def test_a_complete_stream_has_no_edge_message(synthetic):
     assert not any(
         "starts" in m or "ends" in m for r in check(synthetic).streams for m in r.messages

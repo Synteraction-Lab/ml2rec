@@ -200,7 +200,9 @@ def check_stream(
         fraction = r.gap_drops / max(expected, 1)
         if fraction > thresholds["drop_fraction_fail"]:
             r.flag("FAIL", f"{r.gap_drops} samples missing ({fraction:.1%})")
-        elif fraction > thresholds["drop_fraction_warn"]:
+        elif fraction > thresholds["drop_fraction_warn_by_stream"].get(
+            label, thresholds["drop_fraction_warn"]
+        ):
             r.flag("WARN", f"{r.gap_drops} samples missing ({fraction:.1%})")
         median = float(np.median(gaps))
         error = abs(median - period) / period
