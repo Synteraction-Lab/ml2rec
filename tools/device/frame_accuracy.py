@@ -5,7 +5,8 @@ Pass if all hold:
  2. outputs = inputs - counted drops;
  3. every saved twin frame matches its decoded frame (same markers, PSNR >= 30 dB);
  4. the decoded timecode agrees with capture time within one display frame (residual of a
-    linear fit of marker count against capture time).
+    linear fit of marker count against capture time) and does not step. Frames whose code is far off the line are
+    misread markers: they are counted, and more than MISREAD_LIMIT of the readable ones fail.
 
 usage: python tools/device/frame_accuracy.py artifacts/device/<run> [--label rgb_cv]
 """
@@ -22,13 +23,17 @@ from av.video.reformatter import ColorRange
 from ml2rec.reader import Recording
 
 DISPLAY_FRAME_MS = 1000 / 60
+MISREAD_MS = 100  # a code further than this off the line is a misread marker
+MISREAD_LIMIT = 0.10
+MIN_FRAMES = 60
+STEP_LIMIT_MS = 10  # the running median of the residual may wander this much
 
 
 def read_timecode(rgb: np.ndarray):
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_1000))
     corners, ids, _ = detector.detectMarkers(gray)
-    if ids is None or len(ids) < 2:
+    if ids is None or len(ids) != 2:
         return None
     pts = sorted(zip([c[0][:, 0].mean() for c in corners], ids.flatten().tolist()))
     low, high = pts[0][1], pts[-1][1]  # left marker = n % 1000, right = n // 1000
@@ -46,6 +51,32 @@ def nv12_to_rgb(path: Path) -> np.ndarray:
 def psnr(a: np.ndarray, b: np.ndarray) -> float:
     mse = np.mean((a.astype(float) - b.astype(float)) ** 2)
     return 99.0 if mse == 0 else 10 * np.log10(255**2 / mse)
+
+
+def fit_timecode(codes: np.ndarray, t_s: np.ndarray) -> dict:
+    """Fits codes = rate * t + offset, ignoring misread markers. Residuals are in milliseconds."""
+    rate, offset = 60.0, float(np.median(codes - 60.0 * t_s))
+    good = np.ones(len(codes), bool)
+    for _ in range(3):  # the first pass assumes 60 per second; the next ones refine it
+        residual_ms = (codes - (rate * t_s + offset)) / rate * 1e3
+        good = np.abs(residual_ms) < MISREAD_MS
+        if good.sum() < 2:
+            break
+        rate, offset = np.polyfit(t_s[good], codes[good], 1)
+    residual_ms = (codes - (rate * t_s + offset)) / rate * 1e3
+    good = np.abs(residual_ms) < MISREAD_MS
+    # A line fit tilts to hide a step, so the step is looked for against the page's own 60 per second.
+    at_60 = (codes[good] - 60.0 * t_s[good]) / 60.0 * 1e3
+    window = min(31, len(at_60))
+    starts = range(len(at_60) - window + 1) if window else []
+    medians = [np.median(at_60[i : i + window]) for i in starts]
+    return {
+        "step_ms": float(np.ptp(medians)) if len(medians) else float("inf"),
+        "rate_hz": float(rate),
+        "good": int(good.sum()),
+        "misread": int((~good).sum()),
+        "worst_ms": float(np.max(np.abs(residual_ms[good]))) if good.any() else float("inf"),
+    }
 
 
 def main() -> int:
@@ -96,16 +127,17 @@ def main() -> int:
         if code is not None:
             codes.append(code)
             times.append(int(t["capture_timestamp_ns"][j]))
-    if len(codes) < 10:
-        print(f"4. only {len(codes)} frames with a readable timecode")
+    fit = fit_timecode(np.array(codes, float), (np.array(times) - times[0]) * 1e-9) if codes else None
+    if fit is None or fit["good"] < MIN_FRAMES:
+        print(f"4. only {fit['good'] if fit else 0} frames with a readable timecode (need {MIN_FRAMES})")
         return 2
-    c, ts = np.array(codes, float), (np.array(times) - times[0]) * 1e-9
-    slope, offset = np.polyfit(ts, c, 1)
-    residual_ms = (c - (slope * ts + offset)) / slope * 1e3
-    worst = float(np.max(np.abs(residual_ms)))
-    print(f"4. timecode read on {len(codes)}/{len(video)} frames; display rate {slope:.2f} Hz; "
-          f"max residual {worst:.1f} ms (limit {DISPLAY_FRAME_MS:.1f})")
-    ok &= worst <= DISPLAY_FRAME_MS
+    misread = fit["misread"] / (fit["good"] + fit["misread"])
+    print(f"4. timecode read on {fit['good']}/{len(video)} frames, {fit['misread']} misread "
+          f"({misread:.1%}, limit {MISREAD_LIMIT:.0%}); display rate {fit['rate_hz']:.3f} Hz; "
+          f"max residual {fit['worst_ms']:.1f} ms (limit {DISPLAY_FRAME_MS:.1f}); "
+          f"largest step {fit['step_ms']:.1f} ms (limit {STEP_LIMIT_MS})")
+    ok &= (fit["worst_ms"] <= DISPLAY_FRAME_MS and misread <= MISREAD_LIMIT
+           and fit["step_ms"] <= STEP_LIMIT_MS)
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
