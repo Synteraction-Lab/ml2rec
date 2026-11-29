@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using Ml2Rec.Native;
 using UnityEngine;
 using UnityEngine.XR;
@@ -242,19 +243,33 @@ namespace Ml2Rec.DeviceTest
                 Show(sb.ToString());
                 yield return new WaitForSeconds(0.5f);
             }
-            string problems = StopRecording();
+            foreach (var s in mlSources) s.Dispose();
+            mlSources.Clear();
+            string problems = FinalStats();
+            double began = Time.realtimeSinceStartupAsDouble, longestMs = 0;
+            Task stop = recorder.StopAsync();
+            while (!stop.IsCompleted)
+            {
+                yield return null;
+                longestMs = Math.Max(longestMs, Time.unscaledDeltaTime * 1000);
+            }
+            Log($"stop took {(Time.realtimeSinceStartupAsDouble - began) * 1000:F0} ms, longest Unity frame {longestMs:F0} ms");
+            if (stop.IsFaulted)
+            {
+                Log("stop failed: " + stop.Exception.GetBaseException().Message);
+                problems += " stop";
+            }
+            recorder.Dispose();
+            recorder = null;
             if (problems.Length > 0) Finish("FAIL", "streams without data: " + problems);
             else Finish("DONE", "recording finished");
         }
 
         static bool IsDataStream(string label) => !label.StartsWith("time_") && label != "stats" && label != "unity_frame";
 
-        /// <summary>Stops the session. Returns the streams that failed or recorded nothing.</summary>
-        string StopRecording()
+        /// <summary>Logs every stream's counts. Returns the streams that failed or recorded nothing.</summary>
+        string FinalStats()
         {
-            foreach (var s in mlSources) s.Dispose();
-            mlSources.Clear();
-            if (recorder == null) return "";
             var sb = new StringBuilder();
             var problems = new List<string>();
             for (int i = 0; i < recorder.StreamCount; ++i)
@@ -264,13 +279,20 @@ namespace Ml2Rec.DeviceTest
                 sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} bytes {st.BytesWritten} state {st.State}\n");
                 if (st.State == StreamState.Failed || st.State == StreamState.NoData || st.FramesWritten == 0) problems.Add(label);
             }
-            double stopMs = Time.realtimeSinceStartupAsDouble * 1000;
-            recorder.Stop();
-            stopMs = Time.realtimeSinceStartupAsDouble * 1000 - stopMs;
+            Log("final stats\n" + sb);
+            return string.Join(", ", problems);
+        }
+
+        /// <summary>Stops the session at once, for shutdown. Returns the streams that failed or recorded nothing.</summary>
+        string StopRecording()
+        {
+            foreach (var s in mlSources) s.Dispose();
+            mlSources.Clear();
+            if (recorder == null) return "";
+            string problems = FinalStats();
             recorder.Dispose();
             recorder = null;
-            Log($"stop took {stopMs:F0} ms, final stats\n" + sb);
-            return string.Join(", ", problems);
+            return problems;
         }
 
         void Update()

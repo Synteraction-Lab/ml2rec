@@ -222,6 +222,8 @@ int Session::stop() {
   if (eyePoll_.joinable()) {
     eyePoll_.join();
   }
+  // Stopping the cameras takes about a second, and the pairs are due once a second.
+  writeClockPairs();
   for (auto& s : streams_) {
     s->stop();
   }

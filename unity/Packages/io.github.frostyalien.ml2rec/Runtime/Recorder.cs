@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Ml2Rec.Native;
 using UnityEngine;
 
@@ -48,6 +49,7 @@ namespace Ml2Rec
     {
         IntPtr session;
         bool running;
+        Task stopping;
         long lastCaptureTicks;
         readonly FrameTiming[] timings = new FrameTiming[1];
 
@@ -155,20 +157,39 @@ namespace Ml2Rec
             return s;
         }
 
-        /// <summary>Stops capture and closes the file. Stop any MLCameraFrameSource first.</summary>
+        /// <summary>
+        /// Stops capture and closes the file, blocking for most of a second when cameras run. Stop any
+        /// MLCameraFrameSource first.
+        /// </summary>
         public void Stop()
         {
-            if (!running) return;
+            StopAsync().GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// Like Stop, but on a background thread. The task completes when the file is closed. GetStats and
+        /// GetLabel stay usable; WriteFrame does nothing from here on.
+        /// </summary>
+        public Task StopAsync()
+        {
+            if (!running) return stopping ?? Task.CompletedTask;
             running = false;
-            Check(NativeMethods.ml2rec_session_stop(session), "stop");
+            stopping = Task.Run(() => Check(NativeMethods.ml2rec_session_stop(session), "stop"));
+            return stopping;
         }
 
         public void Dispose()
         {
             if (session == IntPtr.Zero) return;
-            if (running) Stop();
-            NativeMethods.ml2rec_session_destroy(session);
-            session = IntPtr.Zero;
+            try
+            {
+                Stop();
+            }
+            finally
+            {
+                NativeMethods.ml2rec_session_destroy(session);
+                session = IntPtr.Zero;
+            }
         }
 
         static void Check(int status, string what)

@@ -2,6 +2,7 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -327,6 +328,34 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
   EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_RUNNING);
   ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
   ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
+TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
+  fake_xr::install();
+  const std::string path = tempPath("ml2rec_stop");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  std::atomic<int> result{1};
+  std::thread stopper([&] { result = ml2rec_session_stop(s); });
+  ml2rec_stream_stats st{};
+  ml2rec_frame_input in{};
+  while (result == 1) {
+    for (int32_t i = 0; i < ml2rec_session_stream_count(s); ++i) {
+      EXPECT_EQ(ml2rec_session_get_stats(s, i, &st), ML2REC_OK);
+    }
+  }
+  stopper.join();
+  EXPECT_EQ(result.load(), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_ERR_STATE);
+  ml2rec_session_destroy(s);
+
+  vrs::RecordFileReader reader;
+  EXPECT_EQ(reader.openFile(path), 0);
+  EXPECT_FALSE(reader.getIndex().empty());
   std::remove(path.c_str());
 }
 

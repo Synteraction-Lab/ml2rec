@@ -45,7 +45,7 @@ class Session {
   void writeClockPairs();
 
   std::mutex mutex_;
-  State state_ = State::kConfiguring;
+  std::atomic<State> state_{State::kConfiguring};  // written under mutex_, read by any thread
   std::map<std::string, std::string> tags_;
   uint32_t xrFlags_ = 0;
   std::vector<std::unique_ptr<StreamBase>> streams_;
