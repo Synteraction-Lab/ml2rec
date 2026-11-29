@@ -36,6 +36,35 @@ def angle_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.degrees(np.arccos(np.clip(dot, -1, 1)))
 
 
+def target_in_app_space(rec: Recording) -> np.ndarray | None:
+    tag = rec.file_tags.get("target_position_unity_m")
+    if tag is None:
+        return None
+    x, y, z = map(float, tag.split(","))
+    return np.array([x, y, -z])  # Unity is left-handed, OpenXR right-handed
+
+
+def eye_test_parts(rec: Recording, g: dict, target: np.ndarray) -> None:
+    """The three cues of `cues 1`: hold still, turn, nod, a third of the recording each."""
+    h = rec.table("head_pose")
+    speed = np.degrees(np.linalg.norm(h["angular_velocity_in_world_rad_per_s"], axis=1))
+    t = g["tracker_timestamp_ns"]
+    third = (t - t[0]) / (t[-1] - t[0] + 1) * 3
+    to_target = target - g["gaze_origin_in_world_m"]
+    error = angle_deg(g["gaze_direction_in_world"], to_target)
+    diff = angle_deg(g["gaze_direction_in_head"], g["gaze_direction_at_sample_time_in_head"])
+    valid = np.asarray(g["gaze_in_world_valid"], bool) & np.asarray(g["gaze_at_sample_time_valid"], bool)
+    print("\n| part | head speed (median, deg/s) | gaze to dot (median, p90, deg) | "
+          "query vs sample (median, p95, deg) |\n|---|---|---|---|")
+    for i, name in enumerate(("hold still", "turn", "nod")):
+        k = valid & (third >= i) & (third < i + 1)
+        if not k.any():
+            continue
+        s = np.interp(t[k], h["capture_timestamp_ns"], speed)
+        print(f"| {name} | {np.median(s):.1f} | {np.median(error[k]):.2f}, "
+              f"{np.percentile(error[k], 90):.2f} | {np.median(diff[k]):.2f}, {np.percentile(diff[k], 95):.2f} |")
+
+
 def main() -> None:
     rec = Recording(sys.argv[1])
     g = rec.table("eye_gaze")
@@ -69,6 +98,9 @@ def main() -> None:
                       "differs with head speed, the runtime re-locates eye poses at the query time.")
     else:
         print("\nno sample-time poses: the runtime returned the same time for query and sample")
+    target = target_in_app_space(rec)
+    if target is not None and rec.has("head_pose"):
+        eye_test_parts(rec, g, target)
     if rec.has("gaze_behavior"):
         b = rec.table("gaze_behavior")
         types, counts = np.unique(b["behavior_type"], return_counts=True)

@@ -8,6 +8,7 @@
 //     rgb=camera2|mlcamera|none  capture path (default camera2)
 //     streams=cv,mr              which RGB streams (default cv,mr)
 //     width, height, fps, bitrate, twin (save every Nth frame), duration (s), target (0/1)
+//     cues=1                     eye test: hold still, turn, nod, a third of the duration each
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -204,6 +205,15 @@ namespace Ml2Rec.DeviceTest
                     }
                 }
             }
+            if (ArgI("target", 1) != 0)
+            {
+                // At eye level, 1.5 m ahead of where the head faces now.
+                Vector3 ahead = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+                target.position = cam.transform.position + ahead * 1.5f;
+                target.gameObject.SetActive(true);
+                Vector3 p = target.position;
+                recorder.SetTag("target_position_unity_m", string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4}", p.x, p.y, p.z));
+            }
             string vrsPath = Path.Combine(runDir, "recording.vrs");
             double startMs = Time.realtimeSinceStartupAsDouble * 1000;
             Status startStatus = recorder.Start(vrsPath);
@@ -220,12 +230,17 @@ namespace Ml2Rec.DeviceTest
                     mlSources.Add(src);
                 }
             }
-            target.gameObject.SetActive(ArgI("target", 1) != 0);
             startedAt = Time.realtimeSinceStartupAsDouble;
             var sb = new StringBuilder(256);
             while (Time.realtimeSinceStartupAsDouble - startedAt < duration)
             {
                 sb.Clear();
+                double elapsed = Time.realtimeSinceStartupAsDouble - startedAt;
+                if (ArgI("cues", 0) != 0)
+                {
+                    string[] cues = { "LOOK AT THE DOT, HOLD STILL", "LOOK AT THE DOT, TURN YOUR HEAD SLOWLY LEFT AND RIGHT", "LOOK AT THE DOT, NOD SLOWLY" };
+                    sb.Append(cues[Math.Min(2, (int)(elapsed / duration * 3))]).Append("\n\n");
+                }
                 sb.Append(mode).Append("  ").Append((int)(Time.realtimeSinceStartupAsDouble - startedAt)).Append(" / ").Append((int)duration).Append(" s\n");
                 bool problem = false;
                 for (int i = 0; i < recorder.StreamCount; ++i)
@@ -330,8 +345,13 @@ namespace Ml2Rec.DeviceTest
             target = GameObject.CreatePrimitive(PrimitiveType.Sphere).transform;
             target.name = "FixationTarget";
             Destroy(target.GetComponent<Collider>());
+            // The default material's shader is not in the build and draws pink; the text shader is.
+            target.GetComponent<MeshRenderer>().sharedMaterial = new Material(status.font.material.shader)
+            {
+                mainTexture = Texture2D.whiteTexture,
+                color = Color.white,
+            };
             target.localScale = Vector3.one * 0.02f;
-            target.position = new Vector3(0, 0, 1.5f);
             target.gameObject.SetActive(false);
         }
 
@@ -373,7 +393,7 @@ namespace Ml2Rec.DeviceTest
         static readonly string[] Keys =
         {
             "mode", "rgb", "streams", "width", "height", "fps", "bitrate", "codec", "twin",
-            "duration", "phase", "target", "dummy_hz", "dummy_bytes", "quit",
+            "duration", "phase", "target", "cues", "dummy_hz", "dummy_bytes", "quit",
         };
 
         // adb shell am start ... -e key value passes string extras.
