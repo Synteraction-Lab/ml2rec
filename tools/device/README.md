@@ -62,8 +62,8 @@ headset also blocks it in app-ops, which `adb shell appops set --uid io.github.f
 - `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default 10 Mb/s at 1440x1080)
 - `twin N` saves every Nth CV frame as raw NV12 next to the video. With `rgb camera2` it needs
   `streams cv`: the raw frames come from a second camera that the MR camera evicts
-- `duration` in seconds (default 600), `target 0` hides the fixation dot, `quit 0` keeps the app
-  open after the run
+- `duration` in seconds (default 600), `target 0` hides the fixation dot, `text 0` hides the
+  text while recording unless something fails, `quit 0` keeps the app open after the run
 
 ## What the tests measure
 

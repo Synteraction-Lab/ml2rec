@@ -8,6 +8,7 @@
 //     rgb=camera2|mlcamera|none  capture path (default camera2)
 //     streams=cv,mr              which RGB streams (default cv,mr)
 //     width, height, fps, bitrate, twin (save every Nth frame), duration (s), target (0/1)
+//     text=0                     no text while recording, unless something fails
 //     cues=1                     eye test: hold still, turn, nod, a third of the duration each
 using System;
 using System.Collections;
@@ -255,7 +256,7 @@ namespace Ml2Rec.DeviceTest
                     sb.Append('\n');
                 }
                 status.color = problem ? Color.red : Color.white;
-                Show(sb.ToString());
+                Show(problem || ArgI("text", 1) != 0 ? sb.ToString() : "");
                 yield return new WaitForSeconds(0.5f);
             }
             foreach (var s in mlSources) s.Dispose();
@@ -393,7 +394,7 @@ namespace Ml2Rec.DeviceTest
         static readonly string[] Keys =
         {
             "mode", "rgb", "streams", "width", "height", "fps", "bitrate", "twin",
-            "duration", "phase", "target", "cues", "dummy_hz", "dummy_bytes", "quit",
+            "duration", "phase", "target", "text", "cues", "dummy_hz", "dummy_bytes", "quit",
         };
 
         // adb shell am start ... -e key value passes string extras.
