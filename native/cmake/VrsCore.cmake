@@ -18,3 +18,6 @@ find_package(Threads REQUIRED)
 target_link_libraries(vrs_core
   PUBLIC fmt::fmt ml2rec_rapidjson Threads::Threads
   PRIVATE ml2rec_lz4 ml2rec_zstd ml2rec_xxhash Boost::uuid)
+if(ANDROID)
+  target_link_libraries(vrs_core PUBLIC log)
+endif()

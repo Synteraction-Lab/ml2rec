@@ -10,7 +10,17 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+if(ANDROID AND NOT CMAKE_AR MATCHES "llvm-ar")
+  # CMake's Android support can pick the host's ar, which writes empty archives from ELF objects.
+  get_filename_component(ML2REC_NDK_BIN "${CMAKE_RANLIB}" DIRECTORY)
+  set(CMAKE_AR "${ML2REC_NDK_BIN}/llvm-ar" CACHE FILEPATH "Archiver" FORCE)
+  set(CMAKE_AR "${ML2REC_NDK_BIN}/llvm-ar")
+endif()
+
 option(ML2REC_BUILD_TESTS "Build host tests" ON)
+if(ANDROID)
+  set(ML2REC_BUILD_TESTS OFF)
+endif()
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
 include(VrsCore)
@@ -33,6 +43,15 @@ target_include_directories(ml2rec
 target_compile_definitions(ml2rec PRIVATE ML2REC_BUILDING XR_USE_TIMESPEC)
 target_compile_options(ml2rec PRIVATE -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden)
 target_link_libraries(ml2rec PRIVATE vrs_core ml2rec_openxr_headers)
+
+if(ANDROID)
+  target_link_libraries(ml2rec PRIVATE android log dl)
+  # Export only the C ABI.
+  target_link_options(ml2rec PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map"
+    -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+  set_target_properties(ml2rec PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map)
+endif()
 
 if(ML2REC_BUILD_TESTS)
   enable_testing()
