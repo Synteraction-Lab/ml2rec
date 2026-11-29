@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from synthetic_clips import read_code
 
 from ml2rec.reader import Recording
 
@@ -64,6 +65,17 @@ def test_xr_time_pairs_convert_back(synthetic):
     g = rec.table("eye_gaze")
     mono = rec.to_monotonic("XR_TIME", g["tracker_xr_time_ns"])
     np.testing.assert_allclose(mono, g["tracker_timestamp_ns"], atol=1e4)
+
+
+@pytest.mark.parametrize("label", ["rgb_cv", "rgb_mr"])
+def test_video_random_access_matches_sequential(synthetic, label):
+    video = Recording(synthetic).video(label)
+    assert len(video) == 90
+    for i in [0, 1, 14, 15, 29, 30, 31, 89, 45, 2]:
+        assert read_code(video.frame(i)) == i
+    keys = video.table["image_key_frame_index"]
+    assert keys[0] == 0
+    assert np.all(np.diff(video.timestamps_ns) > 0)
 
 
 def test_head_pose_follows_the_fake_head(synthetic):

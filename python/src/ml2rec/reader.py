@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 import pyvrs
 
-from .timequery import interpolate_pairs
+from .timequery import TimeQuery, index_at, interpolate_pairs
+from .video import VideoDecoder
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,10 @@ class StreamInfo:
     flavor: str
     label: str
     tags: dict
+
+    @property
+    def is_video(self) -> bool:
+        return self.stream_id.startswith("214-")
 
 
 def _column(values: list):
@@ -120,3 +125,41 @@ class Recording:
     def from_monotonic(self, domain: str, t_ns) -> np.ndarray:
         mono, other = self.time_pairs(domain)
         return interpolate_pairs(mono, other, np.atleast_1d(t_ns))
+
+    # ---- Video ------------------------------------------------------------------------------
+
+    def video(self, label: str) -> VideoStream:
+        return VideoStream(self, label)
+
+
+class VideoStream:
+    def __init__(self, rec: Recording, label: str):
+        self._rec = rec
+        self.label = label
+        self.config = rec.configuration(label)
+        self._records = rec._records(label)
+        self.table = rec.table(label)
+        self.timestamps_ns = self.table["capture_timestamp_ns"]
+        self._decoder = VideoDecoder(
+            self.config.get("image_codec_name", "H.265"),
+            self.packet,
+            self.table["image_key_frame_index"],
+            self.config["image_width"],
+            self.config["image_height"],
+        )
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    def packet(self, i: int) -> bytes:
+        return np.asarray(self._records[i].image_blocks[0]).tobytes()
+
+    def frame(self, i: int) -> np.ndarray:
+        return self._decoder.frame(i)
+
+    def index_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST) -> int:
+        return index_at(self.timestamps_ns, t_ns, query)
+
+    def frame_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST):
+        i = self.index_at(t_ns, query)
+        return (None, -1) if i < 0 else (self.frame(i), i)
