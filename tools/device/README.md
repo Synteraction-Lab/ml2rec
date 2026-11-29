@@ -34,13 +34,13 @@ prints at the end.
 | 1 | Smoke (30 s, desk) | `tools/device/run.sh smoke mode record rgb none duration 30` | `log.txt` shows `start: Ok`; gaze and head counts are above zero; `ml2rec check <run>/device/recording.vrs` opens the file |
 | 2 | Encoder and camera probe (3 min, desk) | `tools/device/run.sh probe mode probe` | `python tools/device/encoder_report.py <run>/device` lists a hardware H.265 encoder; `camera2.json` lists camera ids 1 and 3 |
 | 3 | Write throughput (2 min, desk) | `tools/device/run.sh write mode vrs_dummy duration 120` | `python tools/device/report.py <run>`: no drops; managed heap flat |
-| 4 | Kill during writing (1 min, desk) | `tools/device/run.sh writekill mode vrs_dummy duration 600 --kill-after 60` | the pulled file opens and holds about 57 s |
+| 4 | Kill during writing (1 min, desk) | `tools/device/run.sh writekill mode vrs_dummy duration 600 --kill-after 60` | the pulled file opens, and its data ends within 3 s of the kill (recording starts about 7 s after launch, so it holds about 50 s) |
 | 5 | Video, Camera2 (2 min, desk) | `tools/device/run.sh camera2 mode record rgb camera2 streams cv,mr duration 120` | both streams decode in `ml2rec view`; drops under 1 %; intrinsics and frame poses filled |
 | 6 | Video, MLCamera (2 min, desk) | `tools/device/run.sh mlcamera mode record rgb mlcamera streams cv,mr duration 120` | as test 5; compare CPU, drops and timing with it |
 | 7 | Eye data (3 min, on head) | `tools/device/run.sh eye mode record rgb none duration 180` | fixate the white dot, turn the head slowly left-right, then nod; `python tools/device/field_table.py <run>/device/recording.vrs` shows the filled fields and unique samples per second |
 | 8 | Frame accuracy (2 min, desk) | `python tools/device/timecode_page.py timecode.html`, open it full screen at 60 Hz, aim the headset at it, then `tools/device/run.sh frames mode record rgb camera2 streams cv twin 10 duration 120` | `python tools/device/frame_accuracy.py <run>` prints PASS for all four conditions |
 | 9 | Full recording (3 min, on head) | `tools/device/run.sh full mode record rgb camera2 streams cv,mr duration 180` | `ml2rec check` gives PASS or WARN; temperatures in `metrics.csv` stay stable |
-| 10 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record rgb camera2 streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes up to the kill (about 42 s) |
+| 10 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record rgb camera2 streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes to within 3 s of the kill (about 35 s of data) |
 | 11 | Permission prompt (1 min) | `adb shell pm reset-permissions -p io.github.frostyalien.ml2rec.sample`, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
 
 If Camera2 fails in test 5, run tests 8–10 with `rgb mlcamera`. Test 9 is too short to show heat
