@@ -30,6 +30,6 @@ This directory builds `libml2rec.so` for Android x86-64 (API 29). It contains:
 - Dependencies are fetched at pinned versions with SHA-256 hashes into `native/.deps-cache/`. A version bump is one `build` commit that changes the URL and the hash.
 
 ## Style
-- Format with clang-format; the config file is added at M0.
+- Format with clang-format (`native/.clang-format`).
 - Names say their units (`t_ns`, `exposure_s`).
 - Follow the root comment policy. Every codec or SDK workaround gets a one-line *why*.

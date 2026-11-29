@@ -1,7 +1,7 @@
 """Samples device metrics over adb once a second until killed: CPU per core, the app's CPU and
 threads, memory, and temperatures. Writes one CSV row per sample.
 
-usage: python3 tools/m0/metrics.py PACKAGE out.csv
+usage: python3 tools/device/metrics.py PACKAGE out.csv
 """
 
 import csv

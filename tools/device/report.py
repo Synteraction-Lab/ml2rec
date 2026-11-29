@@ -1,8 +1,8 @@
-"""Summarises one M0 run: the health check, frame and main-thread timing, writer throughput,
-drops, video timing, and the device metrics sampled over adb. Prints Markdown for
+"""Summarises one device test run: the health check, frame and main-thread timing, writer
+throughput, drops, video timing, and the device metrics sampled over adb. Prints Markdown for
 docs/measurements/.
 
-usage: python tools/m0/report.py artifacts/m0/<run>
+usage: python tools/device/report.py artifacts/device/<run>
 """
 
 import csv
@@ -22,7 +22,7 @@ def pct(a, q) -> float:
 def main() -> None:
     run = Path(sys.argv[1])
     vrs = run / "device" / "recording.vrs"
-    print(f"# M0 run {run.name}\n")
+    print(f"# Device test run {run.name}\n")
     log = run / "device" / "log.txt"
     if log.exists():
         print("## App log\n\n```\n" + log.read_text()[-3000:] + "\n```\n")

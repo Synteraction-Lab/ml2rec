@@ -131,7 +131,7 @@ struct GazeBehavior : public vrs::AutoDataLayout {
   vrs::DataPieceValue<int64_t> onsetTimestampNs{"onset_timestamp_ns"};
   vrs::DataPieceValue<double> durationS{"duration_s"};
   vrs::DataPieceValue<vrs::Bool> metaValid{"meta_valid"};
-  // Units are not documented by the SDK; the stream tag says so until M0 measures them.
+  // Units are not documented by the SDK; the stream tag says so until they are measured on the device.
   vrs::DataPieceValue<float> amplitude{"amplitude"};
   vrs::DataPieceValue<float> direction{"direction"};
   vrs::DataPieceValue<float> velocity{"velocity"};

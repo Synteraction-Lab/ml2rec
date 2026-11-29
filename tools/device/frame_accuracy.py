@@ -1,4 +1,4 @@
-"""S6: the frame-accuracy test for one recording of the timecode page (design section 4.5).
+"""The frame-accuracy test for one recording of the timecode page (design section 4.5).
 
 Pass if all hold:
  1. every output frame's presentation time matches its capture time exactly;
@@ -7,7 +7,7 @@ Pass if all hold:
  4. the decoded timecode agrees with capture time within one display frame (residual of a
     linear fit of marker count against capture time).
 
-usage: python tools/m0/frame_accuracy.py artifacts/m0/<run> [--label rgb_cv]
+usage: python tools/device/frame_accuracy.py artifacts/device/<run> [--label rgb_cv]
 """
 
 import argparse

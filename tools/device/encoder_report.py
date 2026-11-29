@@ -1,7 +1,7 @@
-"""S3: summarises encoder_probe.json and decodes the sample streams the probe wrote, checking
+"""Summarises encoder_probe.json and decodes the sample streams the probe wrote, checking
 that every decoded frame carries the index the probe drew into it, in order.
 
-usage: python tools/m0/encoder_report.py RUN_DIR/device
+usage: python tools/device/encoder_report.py RUN_DIR/device
 """
 
 import json

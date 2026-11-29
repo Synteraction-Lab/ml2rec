@@ -1,10 +1,10 @@
-"""S5: what the eye tracker actually fills, and how eye poses behave in time.
+"""What the eye tracker actually fills, and how eye poses behave in time.
 
 Prints, for every eye-gaze field: how often it is valid or non-zero, its range, whether it is
 constant, and the unique sample rate. Then the pose-timing check: the angle between the gaze
 located at the query (display) time and at the tracker's own sample time, against head speed.
 
-usage: python tools/m0/field_table.py RUN_DIR/device/recording.vrs
+usage: python tools/device/field_table.py RUN_DIR/device/recording.vrs
 """
 
 import sys

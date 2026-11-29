@@ -1,8 +1,8 @@
 """A minimal Rerun view: RGB video, gaze and head pose on one timeline (t_ns, MONOTONIC).
 
 Gaze is drawn as a ray from the head in the app (world) space. Drawing the gaze point on the RGB
-frames needs the camera's pose in that same space, which M0 is still measuring; the full viewer is
-M1 work.
+frames needs the camera's pose in that same space, which is not measured yet; the full viewer
+comes later.
 """
 
 from __future__ import annotations

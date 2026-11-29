@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Ml2Rec
 {
-    /// <summary>M0 probes: encoders, codec capabilities and Camera2 characteristics, as JSON.</summary>
+    /// <summary>Device probes: encoders, codec capabilities and Camera2 characteristics, as JSON.</summary>
     public static class Probes
     {
         public static int Encoders(string outDir) => NativeMethods.ml2rec_probe_encoders(outDir);

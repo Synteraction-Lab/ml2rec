@@ -222,7 +222,7 @@ typedef struct ml2rec_stream_stats {
 ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out_stats);
 
-/* ---- Probes (M0) ------------------------------------------------------------------------- */
+/* ---- Device probes ----------------------------------------------------------------------- */
 
 /* Runs the AMD encoder probe and writes a JSON report plus sample streams into out_dir. */
 ML2REC_API int32_t ml2rec_probe_encoders(const char* out_dir);

@@ -1,8 +1,8 @@
-"""S6: writes timecode.html, a page that shows a 60 Hz frame counter as two ArUco markers
+"""Writes timecode.html, a page that shows a 60 Hz frame counter as two ArUco markers
 (DICT_4X4_1000: low = n % 1000, high = n // 1000) plus the number in text. Open it full screen
 on a 60 Hz display and point the RGB camera at it.
 
-usage: python tools/m0/timecode_page.py out.html
+usage: python tools/device/timecode_page.py out.html
 """
 
 import json

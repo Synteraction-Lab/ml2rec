@@ -1,5 +1,5 @@
-// M0 spike app: runs one probe or recording per launch, chosen by intent extras, writes its
-// results under persistentDataPath/m0/<run>/ and quits. Driven by tools/m0/run.sh over adb.
+// Device test app: runs one probe or recording per launch, chosen by intent extras, writes its
+// results under persistentDataPath/runs/<run>/ and quits. Driven by tools/device/run.sh over adb.
 //
 //   mode=probe                   encoder, codec list and Camera2 reports
 //   mode=vrs_dummy               gaze, head and a synthetic stream (write-throughput test)
@@ -17,9 +17,9 @@ using Ml2Rec.Native;
 using UnityEngine;
 using UnityEngine.XR;
 
-namespace Ml2Rec.M0Probe
+namespace Ml2Rec.DeviceTest
 {
-    public sealed class M0ProbeApp : MonoBehaviour
+    public sealed class DeviceTestApp : MonoBehaviour
     {
         Dictionary<string, string> args;
         string runDir;
@@ -45,7 +45,7 @@ namespace Ml2Rec.M0Probe
             args = ReadIntentExtras();
             string mode = Arg("mode", "record");
             string run = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + "_" + mode;
-            runDir = Path.Combine(Application.persistentDataPath, "m0", run);
+            runDir = Path.Combine(Application.persistentDataPath, "runs", run);
             Directory.CreateDirectory(runDir);
             Log($"run {run} args {string.Join(" ", args)}");
             if (!NativeMethods.Available)
@@ -99,9 +99,9 @@ namespace Ml2Rec.M0Probe
         {
             float duration = ArgF("duration", 600);
             recorder = new Recorder();
-            recorder.SetTag("app", "ml2rec_m0_probe");
-            recorder.SetTag("m0_mode", mode);
-            recorder.SetTag("m0_args", string.Join(" ", args));
+            recorder.SetTag("app", "ml2rec_device_test");
+            recorder.SetTag("test_mode", mode);
+            recorder.SetTag("test_args", string.Join(" ", args));
             recorder.EnableXrStreams(XrStreams.All);
             if (mode == "vrs_dummy")
             {

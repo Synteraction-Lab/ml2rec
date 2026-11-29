@@ -58,7 +58,7 @@ Commit messages, issues and docs outlive the code. Cite a function, type, field 
 Tested on ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. If you test another version, record it with the results.
 
 ## Workflow
-- Build and test commands go here once M0 sets them up.
+- Build commands are in `native/AGENTS.md` and `unity/AGENTS.md`; on-device tests are in `tools/device/README.md`.
 - Unity builds, NDK builds and device runs are slow. Redirect their output to a file in `artifacts/` (gitignored) and read that file. Never pipe it through `tail`, `grep` or `head`; that forces a rerun to see anything else.
 - Never push, tag, publish a release, or change the repository's visibility without explicit approval from the user.
 
@@ -68,7 +68,7 @@ Tested on ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR p
 - Keep refactors, formatting, dependency changes and features in separate commits. Code and its tests go together.
 - A recording-format change (layout, writer, reader, spec) lands in one commit.
 - Vendored code (VRS, libopus) gets its own `build` commit with its version; our patches to it are separate.
-- M0 spike code stays on `spike/*` branches. Only findings (`docs/measurements/`) and production code reach `main`.
+- Spike code stays on `spike/*` branches. Only findings (`docs/measurements/`) and production code reach `main`.
 - Messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
   - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`.
   - Scopes: `unity`, `native`, `python`, `format`, `docs`, `agents`.

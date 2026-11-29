@@ -1,4 +1,4 @@
-// Configures this project for Magic Leap 2 and builds the M0 probe APK, from the menu or in
+// Configures this project for Magic Leap 2 and builds the device test APK, from the menu or in
 // batch mode:
 //   Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.Configure
 //   Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildApk
@@ -20,8 +20,8 @@ namespace Ml2Rec
 {
     public static class ProjectSetup
     {
-        const string ScenePath = "Assets/M0Probe/M0Probe.unity";
-        const string ApkPath = "Builds/ml2rec-m0-probe.apk";
+        const string ScenePath = "Assets/DeviceTest/DeviceTest.unity";
+        const string ApkPath = "Builds/ml2rec-device-test.apk";
 
         static readonly string[] Features =
         {
@@ -35,7 +35,7 @@ namespace Ml2Rec
         {
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
             PlayerSettings.companyName = "ml2rec";
-            PlayerSettings.productName = "ml2rec M0 probe";
+            PlayerSettings.productName = "ml2rec device test";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "io.github.frostyalien.ml2rec.sample");
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.X86_64;
@@ -96,12 +96,12 @@ namespace Ml2Rec
             c.clearFlags = CameraClearFlags.SolidColor;
             c.backgroundColor = new Color(0, 0, 0, 0);  // transparent on ML2's additive display
             c.nearClipPlane = 0.1f;
-            new GameObject("M0ProbeApp").AddComponent<M0Probe.M0ProbeApp>();
+            new GameObject("DeviceTestApp").AddComponent<DeviceTest.DeviceTestApp>();
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         }
 
-        [MenuItem("ml2rec/Build M0 probe APK")]
+        [MenuItem("ml2rec/Build device test APK")]
         public static void BuildApk()
         {
             string lib = "Packages/io.github.frostyalien.ml2rec/Runtime/Plugins/Android/x86_64/libml2rec.so";

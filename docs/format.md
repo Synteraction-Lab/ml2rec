@@ -146,7 +146,7 @@ their `label`.
 | `onset_timestamp_ns` | int64 |  |
 | `duration_s` | float64 |  |
 | `meta_valid` | bool |  |
-| `amplitude` | float32 | Units are not documented by the SDK; the stream tag says so until M0 measures them. |
+| `amplitude` | float32 | Units are not documented by the SDK; the stream tag says so until they are measured on the device. |
 | `direction` | float32 |  |
 | `velocity` | float32 |  |
 | `xr_result` | int32 |  |

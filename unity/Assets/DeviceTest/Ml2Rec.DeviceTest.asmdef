@@ -1,6 +1,6 @@
 {
-  "name": "Ml2Rec.M0Probe",
-  "rootNamespace": "Ml2Rec.M0Probe",
+  "name": "Ml2Rec.DeviceTest",
+  "rootNamespace": "Ml2Rec.DeviceTest",
   "references": ["Ml2Rec.Runtime", "MagicLeap.SDK"],
   "includePlatforms": [],
   "excludePlatforms": [],

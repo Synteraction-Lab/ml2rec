@@ -1,0 +1,84 @@
+# Device tests
+
+Scripts that run the device test app on a Magic Leap 2 and check what it recorded. Run them from
+the repo root with the headset on USB, `adb devices` showing it, and the Python venv active
+(`source python/.venv/bin/activate`).
+
+`tools/device/run.sh NAME [key value ...] [--kill-after SECONDS]` force-stops the app, launches
+one run with the key/value pairs as intent extras, waits for it to finish, and pulls the results
+into `artifacts/device/<UTC>_<NAME>/` (git-ignored):
+
+- `device/`: what the app wrote: `log.txt` (permissions, start status, final per-stream counts),
+  `recording.vrs` and any probe reports. Read `log.txt` first.
+- `logcat.txt`, and `metrics.csv` with CPU per core, app CPU, memory and temperatures at 1 Hz.
+
+## Setup
+
+    unity/build_native.sh                       # libml2rec.so into the Unity package
+    Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.Configure
+    Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildApk
+    adb install -r unity/Builds/ml2rec-device-test.apk
+    for p in android.permission.CAMERA com.magicleap.permission.EYE_TRACKING com.magicleap.permission.PUPIL_SIZE; do
+      adb shell pm grant io.github.frostyalien.ml2rec.sample $p; done
+
+Granting the permissions up front keeps a prompt from stalling the first runs. The last test
+checks the prompt itself.
+
+## Test plan (about 40 minutes)
+
+Run the tests in order; each assumes the ones before it passed. `<run>` is the folder `run.sh`
+prints at the end.
+
+| # | Test | Command | Pass when |
+|---|---|---|---|
+| 1 | Smoke (30 s, desk) | `tools/device/run.sh smoke mode record rgb none duration 30` | `log.txt` shows `start: Ok`; gaze and head counts are above zero; `ml2rec check <run>/device/recording.vrs` opens the file |
+| 2 | Encoder and camera probe (3 min, desk) | `tools/device/run.sh probe mode probe` | `python tools/device/encoder_report.py <run>/device` lists a hardware H.265 encoder; `camera2.json` lists camera ids 1 and 3 |
+| 3 | Write throughput (2 min, desk) | `tools/device/run.sh write mode vrs_dummy duration 120` | `python tools/device/report.py <run>`: no drops; managed heap flat |
+| 4 | Kill during writing (1 min, desk) | `tools/device/run.sh writekill mode vrs_dummy duration 600 --kill-after 60` | the pulled file opens and holds about 57 s |
+| 5 | Video, Camera2 (2 min, desk) | `tools/device/run.sh camera2 mode record rgb camera2 streams cv,mr duration 120` | both streams decode in `ml2rec view`; drops under 1 %; intrinsics and frame poses filled |
+| 6 | Video, MLCamera (2 min, desk) | `tools/device/run.sh mlcamera mode record rgb mlcamera streams cv,mr duration 120` | as test 5; compare CPU, drops and timing with it |
+| 7 | Eye data (3 min, on head) | `tools/device/run.sh eye mode record rgb none duration 180` | fixate the white dot, turn the head slowly left-right, then nod; `python tools/device/field_table.py <run>/device/recording.vrs` shows the filled fields and unique samples per second |
+| 8 | Frame accuracy (2 min, desk) | `python tools/device/timecode_page.py timecode.html`, open it full screen at 60 Hz, aim the headset at it, then `tools/device/run.sh frames mode record rgb camera2 streams cv twin 10 duration 120` | `python tools/device/frame_accuracy.py <run>` prints PASS for all four conditions |
+| 9 | Full recording (3 min, on head) | `tools/device/run.sh full mode record rgb camera2 streams cv,mr duration 180` | `ml2rec check` gives PASS or WARN; temperatures in `metrics.csv` stay stable |
+| 10 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record rgb camera2 streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes up to the kill (about 42 s) |
+| 11 | Permission prompt (1 min) | `adb shell pm reset-permissions -p io.github.frostyalien.ml2rec.sample`, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
+
+If Camera2 fails in test 5, run tests 8–10 with `rgb mlcamera`. Test 9 is too short to show heat
+build-up or slow memory growth; before long study sessions, repeat it once with `duration 600`
+(the desk is fine).
+
+## Options
+
+`mode probe`, `mode vrs_dummy` (gaze, head and a synthetic stream; `dummy_hz`, `dummy_bytes`) or
+`mode record` (gaze, head and RGB video) with:
+
+- `rgb camera2|mlcamera|none`, `streams cv`, `mr` or `cv,mr`
+- `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default about 4.7 Mb/s),
+  `codec h264`
+- `twin N` saves every Nth CV frame as raw NV12 next to the video
+- `duration` in seconds (default 600), `target 0` hides the fixation dot, `quit 0` keeps the app
+  open after the run
+
+## What the tests measure
+
+- **Probe:** codec names and whether they are hardware; presentation times exact and in order;
+  delay in frames; whether keyframes carry parameter sets; whether `request-sync` gives a
+  keyframe; CQ, VBR, CBR support; size per bitrate; how many encoders start at once; CPU per
+  encoder. The decoded sample streams must show every frame index in order.
+- **Write throughput and kill:** P/Invoke and write cost (`native write_frame`, `capture code on
+  main thread`), write MB/s, managed heap growth, and what survives a force-stop.
+- **Video:** for each capture path: CPU, drops, capture-to-metadata delay, intrinsics and frame
+  pose filled or not, and the offset between the raw and converted capture times. The logcat
+  line `VCamTimestamp is in microseconds` settles the unit of MLCamera's timestamp.
+- **Eye data:** which eye fields are filled (constants show as `constant`), unique samples per
+  second, display-minus-sample latency, and whether head-frame gaze changes with head speed when
+  re-located at the sample time.
+- **Frame accuracy:** the four pass conditions in `docs/design.md`, printed as PASS or FAIL.
+
+## Known gaps
+
+- Nothing here has run on a headset yet. Expect fixes on the first day.
+- Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not the
+  OpenXR app space the gaze and head pose use. Relating the two comes later.
+- `gc_allocated_bytes` is the managed heap size, not an allocation counter; a flat line means no
+  per-frame allocation.

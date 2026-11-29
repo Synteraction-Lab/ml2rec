@@ -1,12 +1,12 @@
 #!/bin/sh
-# Runs one M0 probe or recording on the headset and pulls its results.
+# Runs one device probe or recording on the headset and pulls its results.
 #
-#   tools/m0/run.sh NAME [key value ...] [--kill-after SECONDS]
+#   tools/device/run.sh NAME [key value ...] [--kill-after SECONDS]
 #
 # NAME labels the output folder. key/value pairs become intent extras for the probe app, for
-# example: tools/m0/run.sh s7 mode record rgb camera2 streams cv,mr duration 600
+# example: tools/device/run.sh s7 mode record rgb camera2 streams cv,mr duration 600
 # --kill-after force-stops the app after that many seconds (the kill test).
-# Results land in artifacts/m0/<UTC>_<NAME>/ with logcat and 1 Hz device metrics.
+# Results land in artifacts/device/<UTC>_<NAME>/ with logcat and 1 Hz device metrics.
 set -e
 cd "$(dirname "$0")/../.."
 PKG=io.github.frostyalien.ml2rec.sample
@@ -19,17 +19,17 @@ while [ $# -gt 0 ]; do
   EXTRAS="$EXTRAS -e $1 $2"
   shift 2
 done
-OUT="artifacts/m0/$(date -u +%Y%m%dT%H%M%SZ)_$NAME"
+OUT="artifacts/device/$(date -u +%Y%m%dT%H%M%SZ)_$NAME"
 mkdir -p "$OUT"
 ACTIVITY=$(adb shell cmd package resolve-activity --brief "$PKG" | tail -1 | tr -d '\r')
-DEVICE_DIR="/sdcard/Android/data/$PKG/files/m0"
+DEVICE_DIR="/sdcard/Android/data/$PKG/files/runs"
 BEFORE=$(adb shell ls "$DEVICE_DIR" 2>/dev/null | tr -d '\r' | sort | tail -1)
 
 adb shell am force-stop "$PKG"
 adb logcat -c
 adb shell am start -n "$ACTIVITY" $EXTRAS > /dev/null
 echo "started $ACTIVITY $EXTRAS"
-python3 tools/m0/metrics.py "$PKG" "$OUT/metrics.csv" &
+python3 tools/device/metrics.py "$PKG" "$OUT/metrics.csv" &
 METRICS=$!
 adb logcat -v threadtime > "$OUT/logcat.txt" &
 LOGCAT=$!

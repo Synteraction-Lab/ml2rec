@@ -1,4 +1,4 @@
-// M0 probes: what the hardware encoders and the cameras actually do on this device.
+// Device probes: what the hardware encoders and the cameras actually do on this device.
 #pragma once
 
 #include <string>

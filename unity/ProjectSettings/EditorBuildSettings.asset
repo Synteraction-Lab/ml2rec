@@ -6,7 +6,7 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/M0Probe/M0Probe.unity
+    path: Assets/DeviceTest/DeviceTest.unity
     guid: 5707796ae36ae45a0b6c3f5bac4b295d
   m_configObjects:
     com.unity.xr.arfoundation.simulation_settings: {fileID: 11400000, guid: cd1f5f14a131e4af5beede9720aba42b, type: 2}
