@@ -236,7 +236,7 @@ void VideoPipeline::startCamera() {
   nameThread("ml2rec-camera");
   camera_ = std::make_unique<Camera2Source>(*this, cfg_);
   if (camera_->start(inputSurface_, cfg_.twin_every_n > 0) != ML2REC_OK) {
-    stream_.counters().state = ML2REC_STREAM_FAILED;
+    stream_.fail();
   }
 }
 
@@ -355,6 +355,8 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
 }
 
 void VideoPipeline::onCaptureLost() { matcher_.lost(); }
+
+void VideoPipeline::onCameraFailed() { stream_.fail(); }
 
 // ML2's encoder writes parameter sets that players misread: frames padded to 1472 columns without a
 // crop, and a limited colour range with no standard.

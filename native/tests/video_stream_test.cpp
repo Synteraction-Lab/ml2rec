@@ -72,6 +72,30 @@ TEST_F(VideoStreamTest, AFrameOutOfOrderEndsTheGroupToo) {
   EXPECT_TRUE(offer(4, true));
 }
 
+TEST_F(VideoStreamTest, KeepsItsFailure) {
+  stream_.fail();
+  stream_.updateHealth(t0_ + 1000000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
+  offer(0, true);
+  stream_.updateHealth(t0_ + 10000000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
+  stream_.stop();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
+}
+
+TEST_F(VideoStreamTest, KeepsThatItGaveNoData) {
+  stream_.updateHealth(t0_ + 3000000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
+  stream_.stop();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
+}
+
+TEST_F(VideoStreamTest, IsIdleAfterAStopWithoutAProblem) {
+  offer(0, true);
+  stream_.stop();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_IDLE);
+}
+
 TEST_F(VideoStreamTest, FramesCapturedBeforeTheSessionAreNotWritten) {
   EXPECT_FALSE(offer(0, true, -60000000));
   EXPECT_FALSE(offer(1, false, -60000000));

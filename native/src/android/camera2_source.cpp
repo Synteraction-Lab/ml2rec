@@ -40,9 +40,13 @@ int Camera2Source::start(ANativeWindow* encoderSurface, bool withTap) {
     ACameraMetadata_free(chars);
   }
   deviceCallbacks_.context = this;
-  deviceCallbacks_.onDisconnected = [](void*, ACameraDevice*) { LOGW("camera disconnected"); };
-  deviceCallbacks_.onError = [](void*, ACameraDevice*, int error) {
+  deviceCallbacks_.onDisconnected = [](void* ctx, ACameraDevice*) {
+    LOGW("camera disconnected");
+    static_cast<Camera2Source*>(ctx)->pipeline_.onCameraFailed();
+  };
+  deviceCallbacks_.onError = [](void* ctx, ACameraDevice*, int error) {
     LOGW("camera error %d", error);
+    static_cast<Camera2Source*>(ctx)->pipeline_.onCameraFailed();
   };
   camera_status_t st = ACameraManager_openCamera(manager_, id.c_str(), &deviceCallbacks_, &device_);
   if (st != ACAMERA_OK) {

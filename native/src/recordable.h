@@ -46,7 +46,14 @@ class StreamBase : public vrs::Recordable {
 
   // Called after the file is created and before data flows; stop() before the file closes.
   virtual int start() { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
-  virtual void stop() { counters_.state = ML2REC_STREAM_IDLE; }
+  // A stream that failed or gave no data still says so afterwards.
+  virtual void stop() {
+    uint32_t running = ML2REC_STREAM_RUNNING;
+    counters_.state.compare_exchange_strong(running, ML2REC_STREAM_IDLE);
+  }
+
+  // Any thread. Final: nothing sets a failed stream running again.
+  void fail() { counters_.state = ML2REC_STREAM_FAILED; }
 
   // Called about once a second while recording, by one thread. Tells a running stream that stopped
   // writing from one that writes.
@@ -56,12 +63,11 @@ class StreamBase : public vrs::Recordable {
       healthWritten_ = written;
       healthNs_ = written > 0 ? nowNs : configTNs_;
     }
-    const uint32_t state = counters_.state.load();
-    if (state == ML2REC_STREAM_RUNNING && nowNs - healthNs_ > kNoDataNs) {
-      counters_.state = ML2REC_STREAM_NO_DATA;
-    } else if (state == ML2REC_STREAM_NO_DATA && nowNs - healthNs_ <= kNoDataNs) {
-      counters_.state = ML2REC_STREAM_RUNNING;
-    }
+    // Exchanges, so a failure on another thread is not overwritten.
+    const bool noData = nowNs - healthNs_ > kNoDataNs;
+    uint32_t from = noData ? ML2REC_STREAM_RUNNING : ML2REC_STREAM_NO_DATA;
+    counters_.state.compare_exchange_strong(
+        from, noData ? ML2REC_STREAM_NO_DATA : ML2REC_STREAM_RUNNING);
   }
 
   // Time of the configuration record: the session start.

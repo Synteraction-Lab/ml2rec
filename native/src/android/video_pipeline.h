@@ -64,6 +64,8 @@ class VideoPipeline {
   // Called by Camera2Source on its capture-result thread.
   void onCaptureResult(int64_t ptsUs, const FrameMeta& meta);
   void onCaptureLost();
+  // Called on the camera's thread when it was taken away or broke.
+  void onCameraFailed();
   TwinWriter* twin() { return twin_.get(); }
   uint32_t twinEveryN() const { return cfg_.twin_every_n; }
 

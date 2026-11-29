@@ -215,9 +215,9 @@ ML2REC_API int32_t ml2rec_video_write_encoded(ml2rec_session* s, int32_t stream,
 /* ---- Health ------------------------------------------------------------------------------ */
 
 typedef enum ml2rec_stream_state {
-  ML2REC_STREAM_IDLE = 0,
+  ML2REC_STREAM_IDLE = 0,     /* not started, or stopped without a problem */
   ML2REC_STREAM_RUNNING = 1,
-  ML2REC_STREAM_FAILED = 2,   /* did not start */
+  ML2REC_STREAM_FAILED = 2,   /* did not start, or its camera or encoder failed; stays so */
   ML2REC_STREAM_NO_DATA = 3,  /* started, but nothing was written for about 2 s or more */
 } ml2rec_stream_state;
 

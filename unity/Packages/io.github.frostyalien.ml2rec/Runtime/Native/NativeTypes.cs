@@ -123,9 +123,10 @@ namespace Ml2Rec.Native
 
     public enum StreamState : uint
     {
+        /// <summary>Not started, or stopped without a problem.</summary>
         Idle = 0,
         Running = 1,
-        /// <summary>Did not start.</summary>
+        /// <summary>Did not start, or its camera or encoder failed. Stays so.</summary>
         Failed = 2,
         /// <summary>Started, but nothing was written for about 2 s or more.</summary>
         NoData = 3,
