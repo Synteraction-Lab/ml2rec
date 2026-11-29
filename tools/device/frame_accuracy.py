@@ -106,12 +106,8 @@ def main() -> int:
     ok &= mismatch == 0
 
     # 2. Counts.
-    st = rec.table("stats")
-    labels = rec.configuration("stats")["stream_labels"]
-    i = labels.index(a.label)
-    n_in, n_out, n_drop = (
-        int(st[k][-1][i]) for k in ("frames_in", "frames_written", "frames_dropped")
-    )
+    c = rec.final_counts()[a.label]
+    n_in, n_out, n_drop = c["frames_in"], c["frames_written"], c["frames_dropped"]
     print(f"2. in {n_in} = written {n_out} + dropped {n_drop}: {n_in == n_out + n_drop}")
     ok &= n_in == n_out + n_drop
 

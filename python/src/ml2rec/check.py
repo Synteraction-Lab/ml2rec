@@ -79,18 +79,6 @@ def _nominal_rate(rec: Recording, label: str, thresholds: dict) -> float | None:
     return float(rate) if rate else None
 
 
-def _native_drops(rec: Recording) -> dict[str, tuple[int, int]]:
-    if not rec.has("stats"):
-        return {}
-    labels = rec.configuration("stats").get("stream_labels", [])
-    t = rec.table("stats")
-    if "frames_dropped" not in t or len(t["record_timestamp_s"]) == 0:
-        return {}
-    dropped = list(t["frames_dropped"][-1])
-    offered = list(t["frames_in"][-1])
-    return {lab: (int(d), int(n)) for lab, d, n in zip(labels, dropped, offered, strict=False)}
-
-
 # XrSpaceLocationFlags: orientation and position valid, then tracked.
 HEAD_VALID_AND_TRACKED = 0xF
 # capture_time_source values (docs/format.md).
@@ -173,7 +161,7 @@ def check_stream(
     rec: Recording,
     label: str,
     thresholds: dict,
-    native: dict[str, tuple[int, int]],
+    counts: dict[str, dict[str, int]],
     span_ns: tuple[int, int] | None = None,
 ) -> StreamResult:
     s = rec.stream(label)
@@ -220,14 +208,14 @@ def check_stream(
             r.flag(
                 "WARN", f"median period {median * 1e-6:.2f} ms vs nominal {period * 1e-6:.2f} ms"
             )
-    if label in native:
-        dropped, offered = native[label]
+    if label in counts:
+        dropped, offered = counts[label]["frames_dropped"], counts[label]["frames_in"]
         r.native_dropped = dropped
         if dropped:
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
     _check_validity(rec, label, r, thresholds)
     _check_lag(rec, label, r, thresholds)
-    if s.stream_id.startswith("214-"):
+    if s.is_video:
         key = rec.table(label).get("image_key_frame_index")
         if key is not None and len(key) and int(key[0]) != 0:
             r.flag("FAIL", "first video record is not a keyframe")
@@ -248,7 +236,7 @@ def check(path: str | Path, thresholds: dict | None = None) -> CheckResult:
     if rec.file_tags.get("device_type") != "MagicLeap2":
         messages.append("WARN: file tag device_type is not MagicLeap2")
         status = "WARN"
-    native = _native_drops(rec)
+    counts = rec.final_counts()
     labels = [s.label for s in rec.streams if s.label != "stats"]
     if not labels:
         messages.append("FAIL: no streams")
@@ -257,14 +245,14 @@ def check(path: str | Path, thresholds: dict | None = None) -> CheckResult:
     if not np.any(stats.get("clean_stop", False)):
         messages.append("FAIL: the recording was not stopped cleanly, so its end is missing")
         status = "FAIL"
-    if not native:
+    if not counts:
         messages.append("WARN: no drop counters")
         status = max(status, "WARN", key=LEVELS.index)
     times = [t for t in (_times(rec, lab) for lab in labels) if len(t)]
     span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None
     results = []
     for label in labels:
-        res = check_stream(rec, label, thresholds, native, span)
+        res = check_stream(rec, label, thresholds, counts, span)
         results.append(res)
         if LEVELS.index(res.status) > LEVELS.index(status):
             status = res.status

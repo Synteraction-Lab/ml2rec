@@ -60,7 +60,7 @@ def main() -> None:
             f"{gc[0] / 1e6:.1f} -> {gc[-1] / 1e6:.1f} MB.\n"
         )
     for s in rec.streams:
-        if not s.stream_id.startswith("214-"):
+        if not s.is_video:
             continue
         v = rec.table(s.label)
         t = v["capture_timestamp_ns"]
@@ -89,7 +89,6 @@ def main() -> None:
         )
     if rec.has("stats"):
         st = rec.table("stats")
-        labels = rec.configuration("stats").get("stream_labels", [])
         ts = st["capture_timestamp_ns"]
         b = np.asarray(st["bytes_written"], dtype=float).sum(axis=1)
         mbps = np.diff(b) / np.diff(ts * 1e-9) / 1e6
@@ -98,13 +97,9 @@ def main() -> None:
         cpu = np.asarray(st["process_user_cpu_s"]) + np.asarray(st["process_system_cpu_s"])
         wall = (ts[-1] - ts[0]) * 1e-9
         print(f"- process CPU: {(cpu[-1] - cpu[0]) / wall:.2f} cores average\n")
-        last = {k: st[k][-1] for k in ("frames_in", "frames_written", "frames_dropped")}
         print("| stream | in | written | dropped |\n|---|---|---|---|")
-        for i, label in enumerate(labels):
-            print(
-                f"| {label} | {last['frames_in'][i]} | {last['frames_written'][i]} | "
-                f"{last['frames_dropped'][i]} |"
-            )
+        for label, c in rec.final_counts().items():
+            print(f"| {label} | {c['frames_in']} | {c['frames_written']} | {c['frames_dropped']} |")
         print()
     metrics = run / "metrics.csv"
     if metrics.exists():

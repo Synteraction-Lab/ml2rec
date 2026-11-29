@@ -25,6 +25,10 @@ class StreamInfo:
     label: str
     tags: dict
 
+    @property
+    def is_video(self) -> bool:
+        return self.stream_id.startswith("214-")
+
 
 def _column(values: list):
     first = values[0]
@@ -98,6 +102,15 @@ class Recording:
                 table[key] = _column([row.get(key) for row in rows])
         self._tables[label] = table
         return table
+
+    def final_counts(self) -> dict[str, dict[str, int]]:
+        """The core's counters at the last stats record: stream label -> counter -> value."""
+        if not self.has("stats") or self.count("stats") == 0:
+            return {}
+        t = self.table("stats")
+        keys = ("frames_in", "frames_written", "frames_dropped", "bytes_written")
+        labels = self.configuration("stats")["stream_labels"]
+        return {label: {k: int(t[k][-1][i]) for k in keys} for i, label in enumerate(labels)}
 
     # ---- Time -------------------------------------------------------------------------------
 

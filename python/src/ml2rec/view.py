@@ -56,7 +56,7 @@ def view(path: str, max_frames: int = 0, save: str | None = None) -> None:
                 else rr.Scalar(float(g["gaze_confidence"][i])),
             )
     for s in rec.streams:
-        if not s.stream_id.startswith("214-"):
+        if not s.is_video:
             continue
         video = rec.video(s.label)
         n = len(video) if max_frames <= 0 else min(max_frames, len(video))
