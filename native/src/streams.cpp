@@ -43,7 +43,7 @@ const Record* EyeGazeStream::createConfigurationRecord() {
 }
 
 void EyeGazeStream::write(const XrEyeSample& s) {
-  // Polling is faster than the tracker, so most reads return the sample already written.
+  // The core polls faster than the tracker samples.
   if (s.gaze.xrTime != 0 && lastXrTime_ != 0 && std::llabs(s.gaze.xrTime - lastXrTime_) < kSameSampleNs) {
     return;
   }

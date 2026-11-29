@@ -1,4 +1,4 @@
-// An RGB video stream: H.265 frames as VRS image/video records with Aria's image layouts.
+// An RGB video stream: H.265 frames as VRS image/video records.
 #pragma once
 
 #include <functional>

@@ -2,7 +2,7 @@
 
 Prints, for every eye-gaze field: how often it is valid or non-zero, its range, whether it is
 constant, and the unique sample rate. Then the pose-timing check: the angle between the gaze
-located at the query (display) time and at the tracker's own sample time, against head speed.
+located at the query (poll) time and at the tracker's own sample time, against head speed.
 
 usage: python tools/device/field_table.py RUN_DIR/device/recording.vrs
 """
@@ -91,7 +91,7 @@ def main() -> None:
         print(describe(key, values))
     lag_ms = (g["query_timestamp_ns"] - t) * 1e-6
     print(
-        f"\nquery (display) time - tracker sample time: median {np.median(lag_ms):.1f} ms, "
+        f"\nquery (poll) time - tracker sample time: median {np.median(lag_ms):.1f} ms, "
         f"p5 {np.percentile(lag_ms, 5):.1f}, p95 {np.percentile(lag_ms, 95):.1f}"
     )
     ok = np.asarray(g["gaze_at_sample_time_valid"], dtype=bool)
