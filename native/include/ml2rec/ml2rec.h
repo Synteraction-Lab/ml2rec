@@ -118,12 +118,11 @@ typedef struct ml2rec_video_config {
   uint32_t bitrate_bps;   /* target, up to INT32_MAX; 0: default for the size and rate. On ML2, H.265
                              up to 40 Mb/s is exact; at 80 the encoder's rate control breaks down. */
   float fps;
-  uint32_t camera2_id;    /* Camera2 id: 1 = CV, 3 = mixed reality (source CAMERA2 only) */
-  uint32_t mr_capture_mode; /* 0 mixed reality, 1 virtual only, 2 camera only (Camera2 id 3) */
+  uint32_t mr_capture_mode; /* RGB_MR with source CAMERA2: 0 mixed reality, 1 virtual only, 2 camera
+                               only */
   uint32_t twin_every_n;  /* save every Nth source frame as raw NV12 into twin_dir; 0 = off.
                              With source CAMERA2, only for a CV stream without an MR stream. */
   uint32_t keyframe_interval_frames; /* 0: one second */
-  uint32_t reserved0;
   const char* label;      /* stream label, for example "rgb_cv" */
   const char* twin_dir;   /* directory for twin frames, or NULL */
 } ml2rec_video_config;

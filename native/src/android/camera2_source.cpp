@@ -19,7 +19,7 @@
 namespace ml2rec {
 
 Camera2Source::Camera2Source(VideoPipeline& pipeline, const ml2rec_video_config& config)
-    : pipeline_(pipeline), cfg_(config), mr_(config.camera2_id == 3) {}
+    : pipeline_(pipeline), cfg_(config), mr_(config.kind == ML2REC_VIDEO_RGB_MR) {}
 
 Camera2Source::~Camera2Source() { stop(); }
 
@@ -27,7 +27,7 @@ int Camera2Source::start(ANativeWindow* encoderSurface, bool withTap) {
   // Cameras are opened on their own threads, one at a time.
   static std::mutex openMutex;
   std::lock_guard<std::mutex> openLock(openMutex);
-  const std::string id = std::to_string(cfg_.camera2_id != 0 ? cfg_.camera2_id : 1);
+  const std::string id = std::to_string(camera2Id(cfg_.kind));
   manager_ = ACameraManager_create();
   ACameraMetadata* chars = nullptr;
   if (ACameraManager_getCameraCharacteristics(manager_, id.c_str(), &chars) == ACAMERA_OK) {
@@ -257,16 +257,15 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
           ACAMERA_OK &&
       e.count >= 12) {
     // One set of 12 per configured stream; pick the one matching our size.
-    const size_t sets = e.count / 12;
-    size_t pick = 0;
-    for (size_t i = 0; i < sets; ++i) {
-      if (std::lround(e.data.f[i * 12]) == static_cast<long>(cfg_.width) &&
-          std::lround(e.data.f[i * 12 + 1]) == static_cast<long>(cfg_.height)) {
-        pick = i;
+    for (size_t i = 0; i < e.count / 12; ++i) {
+      const float* set = e.data.f + i * 12;
+      if (std::lround(set[0]) == static_cast<long>(cfg_.width) &&
+          std::lround(set[1]) == static_cast<long>(cfg_.height)) {
+        std::memcpy(meta.intrinsics, set, sizeof(meta.intrinsics));
+        meta.intrinsicsValid = true;
+        break;
       }
     }
-    std::memcpy(meta.intrinsics, e.data.f + pick * 12, sizeof(meta.intrinsics));
-    meta.intrinsicsValid = true;
   }
   pipeline_.onCaptureResult(sensorTs / 1000, meta);
 }

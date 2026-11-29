@@ -83,7 +83,6 @@ namespace Ml2Rec
                     Height = (uint)o.Height,
                     Fps = o.Fps,
                     BitrateBps = (uint)o.BitrateBps,
-                    Camera2Id = o.Kind == VideoKind.RgbMr ? 3u : 1u,
                     MrCaptureMode = (uint)o.MrCaptureMode,
                     TwinEveryN = (uint)o.TwinEveryN,
                     Label = label,

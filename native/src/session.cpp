@@ -29,7 +29,7 @@ bool wantsCamera2Twins(const ml2rec_video_config& c) {
 }
 
 bool isCamera2MixedReality(const ml2rec_video_config& c) {
-  return c.source == ML2REC_SOURCE_CAMERA2 && (c.kind == ML2REC_VIDEO_RGB_MR || c.camera2_id == 3);
+  return c.source == ML2REC_SOURCE_CAMERA2 && c.kind == ML2REC_VIDEO_RGB_MR;
 }
 
 }  // namespace
@@ -75,7 +75,8 @@ int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
   if (state_ != State::kConfiguring) {
     return ML2REC_ERR_STATE;
   }
-  if (config.width == 0 || config.height == 0 || !(config.fps > 0) ||
+  if ((config.kind != ML2REC_VIDEO_RGB_CV && config.kind != ML2REC_VIDEO_RGB_MR) ||
+      config.width == 0 || config.height == 0 || !(config.fps > 0) ||
       config.bitrate_bps > INT32_MAX || config.codec != ML2REC_CODEC_H265) {
     return ML2REC_ERR_INVALID_ARG;
   }

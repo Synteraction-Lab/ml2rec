@@ -7,7 +7,7 @@
 #include "ml2rec/ml2rec.h"
 
 TEST(Abi, StructSizesAreStable) {
-  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_VIDEO_CONFIG), 64u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_VIDEO_CONFIG), 56u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_IMAGE_FRAME), 160u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_ENCODED_FRAME), 40u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_FRAME_INPUT), 48u);

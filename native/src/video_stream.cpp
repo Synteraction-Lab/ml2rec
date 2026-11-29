@@ -87,7 +87,7 @@ VideoStream::~VideoStream() { stop(); }
 
 const Record* VideoStream::createConfigurationRecord() {
   config_.deviceType.stage("MagicLeap2");
-  config_.camera2Id.set(cfg_.kind == ML2REC_VIDEO_RGB_MR ? 3 : 1);
+  config_.camera2Id.set(camera2Id(cfg_.kind));
   config_.nominalRateHz.set(cfg_.fps);
   config_.imageWidth.set(cfg_.width);
   config_.imageHeight.set(cfg_.height);

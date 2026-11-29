@@ -28,6 +28,9 @@ struct FrameMeta {
   Quatf orientation;
 };
 
+// ML2's Camera2 ids: 1 is the CV stream, 3 the mixed reality composite.
+constexpr uint32_t camera2Id(uint32_t kind) { return kind == ML2REC_VIDEO_RGB_MR ? 3 : 1; }
+
 class VideoPipeline;  // Android: encoder and, for Camera2, the camera.
 
 class VideoStream : public StreamBase {

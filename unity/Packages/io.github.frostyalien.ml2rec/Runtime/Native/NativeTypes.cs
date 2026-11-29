@@ -68,11 +68,9 @@ namespace Ml2Rec.Native
         public uint Height;
         public uint BitrateBps;
         public float Fps;
-        public uint Camera2Id;
         public uint MrCaptureMode;
         public uint TwinEveryN;
         public uint KeyframeIntervalFrames;
-        public uint Reserved0;
         public IntPtr Label;
         public IntPtr TwinDir;
     }
