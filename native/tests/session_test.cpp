@@ -124,6 +124,7 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
   ASSERT_EQ(ml2rec_session_get_stats(s, video, &st), ML2REC_OK);
   EXPECT_EQ(st.frames_written, 30u);
   EXPECT_EQ(st.frames_dropped, 1u);
+  const double seconds = static_cast<double>(ml2rec_clock_monotonic_ns() - t0) * 1e-9;
   ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
   ml2rec_session_destroy(s);
 
@@ -145,11 +146,11 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     }
     return n;
   };
-  // The loop runs for about 0.5 s of a 60 Hz tracker: every sample once, none before the
-  // configuration record, and no gap longer than 1.5 periods.
+  // Every sample of a 60 Hz tracker once, none before the configuration record, and no gap longer
+  // than 1.5 periods. Samples reach the core 50 ms late, so the first and last few are missing.
   const int eyeRecords = count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze");
-  EXPECT_GE(eyeRecords, 24);
-  EXPECT_LE(eyeRecords, 36);
+  EXPECT_GE(eyeRecords, 60 * seconds - 8);
+  EXPECT_LE(eyeRecords, 60 * seconds + 2);
   for (auto& [id, times] : counts.dataTimes) {
     EXPECT_GE(times.front(), counts.configTime[id]) << reader.getFlavor(id);
     if (reader.getFlavor(id) == "magicleap2/eye_gaze" || reader.getFlavor(id) == "magicleap2/gaze_behavior") {
