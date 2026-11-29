@@ -27,7 +27,7 @@ Apps do these themselves and pass anything they want recorded through the librar
 
 ## 2. What ML2 exposes (the stream catalogue)
 
-The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last release; ML2 direct sales ended 31 Mar 2026; OS 1.12.1 is the last OS) and OpenXR 1.14.3.
+The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last release; ML2 direct sales ended 31 Mar 2026; OS 1.12.1 is the last OS, 1.12.0 is the one measured) and OpenXR 1.14.3.
 
 | Stream | API (SDK 2.6.0) | Rate | Source clock | Permission |
 |---|---|---|---|---|
@@ -45,7 +45,9 @@ The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last releas
 | World cameras ×3, grey 1016×1016, fisheye intrinsics, exposure | Pixel Sensor `/pixelsensor/world/*` | 30 fps per exposure stream | XrTime | CAMERA |
 | Depth (ToF): radial depth, confidence, flags | Pixel Sensor `/pixelsensor/depth/center` | short range 60 Hz (0.2–0.9 m); long range 5 Hz (≤4.5–7.5 m) | XrTime | DEPTH_CAMERA |
 | Eye cameras ×4, IR 400×400 | Pixel Sensor `/pixelsensor/eye/*` (experimental) | 30 Hz | XrTime | EYE_CAMERA |
-| IMU and magnetometer | Android `SensorManager` (Java plugin) | ≤1 kHz / ≤100 Hz | **BOOTTIME** | — |
+| Headset IMU ×2 (accelerometer, gyro; left and right) | NDK `ASensorManager` event queue | 1024 Hz each, measured | its own clock, not BOOTTIME | — |
+| Headset magnetometers ×2 | NDK `ASensorManager` event queue | no data while the compass is uncalibrated; untested after Compass Calibration | expected as the IMU | — |
+| Headset pressure and ambient light | NDK `ASensorManager` event queue | 3.6 Hz and 4 Hz, measured | close to the IMU's, with an offset of its own | — |
 | Microphones | `MLAudioInput` / Unity `Microphone` | 16 or 48 kHz | Android audio clock | RECORD_AUDIO |
 | Scene mesh with per-vertex confidence | `MagicLeapMeshingFeature` | incremental | none | SPATIAL_MAPPING |
 | Markers (ArUco, AprilTag, QR) with 6DoF pose | `MagicLeapMarkerUnderstandingFeature` | 30 fps | XrTime | MARKER_TRACKING |
@@ -82,7 +84,7 @@ Everything raw at once is about 175 MB/s, or ~630 GB/h, against a 256 GB disk an
 **Clocks.**
 - XrTime maps to CLOCK_MONOTONIC with `MagicLeapFeature.ConvertXrTimeToSystemTime`. On the test headset the two were equal.
 - The MLTime in Camera2's vendor tags is a different clock, although the SDK calls MLTime and XrTime synonymous. On the test headset it ran about 8 s ahead of CLOCK_MONOTONIC and drifted by a rate that varied between recordings (`docs/measurements/device-feasibility.md`). Never mix it with XrTime. The core converts each frame's time when it is captured, with `MLTimeConvertMLTimeToSystemTime`. Other sources of MLTime are unmeasured.
-- Android sensors are documented as CLOCK_BOOTTIME (MONOTONIC plus time spent suspended). On ML2 the IMU's clock ran 30-37 s ahead of BOOTTIME, by a different amount after each boot, and drifted about 10-20 ppm, so it needs its own time-pair fit. Camera2 reports the timestamp source UNKNOWN.
+- Android sensors are documented as CLOCK_BOOTTIME (MONOTONIC plus time spent suspended). On ML2 the IMU's clock ran 30-37 s ahead of BOOTTIME, by a different amount after each boot, and drifted about 10-20 ppm, so it needs its own fit (section 4.5). Around one sleep its offset changed by thousands of seconds. Camera2 reports the timestamp source UNKNOWN.
 - Unity time has no documented mapping, so it is logged against MONOTONIC every frame.
 - `MLTime.ConvertSystemTimeToMLTime` in SDK 2.6.0 has a nanosecond bug, so avoid it.
 - The SDK wrapper evaluates eye poses at the *next predicted display time* in app space, not at the sample time (`MagicLeapEyeTracker.cs:166-167`).
@@ -131,7 +133,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 10. **Survive the device.**
    - VRS's background writer flushes records older than a cutoff about 2 s behind now, so late camera frames still land in order. The file is fsynced every second.
    - File tags are written at start, and a JSON sidecar is finalised at stop.
-   - Pause, focus loss and headset removal are recorded as gaps, not as the end of the session.
+   - Pause, focus loss and headset removal are recorded as gaps, not as the end of the session. Headset sleep does end it (decision 16).
    - After a crash, VRS rebuilds the missing index by scanning and reports a truncated last record. VRS's auto-chunking splits files every N GB.
    - A `Discard()` call deletes the session in progress. It is the counterpart of Aria's privacy switch.
 
@@ -144,7 +146,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 | `Streams` | Registry, start checks, conflict table, budget check, health counters |
 | `Presets` | Named JSON presets; resolving and validating custom configs |
 | `Calibration` | A manifest block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size). RGB intrinsics and pose also go per frame, because they change frame to frame |
-| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call makes the core read the low-rate OpenXR streams itself; image and audio buffers go native to native, never through C# |
+| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call records that frame and reads the head pose (section 4.5 proposes moving it); image and audio buffers go native to native, never through C# |
 | `Events` API | `Mark(name, payload)`, `BeginSpan(name, payload)` / `EndSpan`, `RegisterStream(schema)` for app-defined tables. Trials are spans the app defines; the library doesn't know what a trial is |
 | Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for RGB CV when MR is not recorded; the app may own Main instead, and then the library records CV only (decision 7) |
 | Stream modules | One per row of the section 2 table |
@@ -190,7 +192,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 | World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/video or image/raw grey8 | image layouts plus exposure stream index (M3) |
 | Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | image layouts (M3) |
 | Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | image layouts plus range mode (M3) |
-| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; BOOTTIME converted, raw time kept (M2) |
+| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; raw sensor time kept (M2) |
 | Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (M3) |
 | Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
 | Gaze behaviour | `GazeRecordableClass` (373-2), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
@@ -277,18 +279,42 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 
 **Rules:**
 1. **Pixels and audio samples never enter managed memory.** They go from the SDK's native buffer to a native encoder or the VRS writer, with at most one copy, inside the callback.
-2. **The native core does the heavy work.** The native core is C++ in the same `.so` as the VRS writer. It owns encoding, per-stream queues and writing, on its own threads. C# owns configuration, lifecycle and control, not data access. The core reads the low-rate OpenXR streams itself through the runtime handles an OpenXR feature hands over: one P/Invoke per Unity frame, not one per field.
+2. **The native core does the heavy work.** The native core is C++ in the same `.so` as the VRS writer. It owns encoding, per-stream queues and writing, on its own threads. C# owns configuration, lifecycle and control, not data access. The core reads the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over.
 3. **No managed allocation per sample in steady state.** That means preallocated buffers and structs, and no strings, boxing or LINQ per sample. A test reads the GC allocation counters over a minute of recording and fails if the capture path allocates anything.
-4. **The main thread does only what must happen there:** the head-pose poll at display time. Budget: ≤0.5 ms per frame, measured.
+4. **The main thread does only what must happen there.** Today that includes the head-pose poll at display time; the proposal below moves it to a core thread. Budget: ≤0.5 ms per frame, measured.
 5. **Go native where the wrapper can't avoid copies:**
    - the ML C camera API or Camera2 NDK, which also gives the CentreOfExposure timestamp tag;
    - OpenXR extensions called from native code through `xrGetInstanceProcAddr`, handed over by a C# `OpenXRFeature` hook;
    - AAudio for microphones;
-   - `ASensorManager` for the IMU.
+   - `ASensorManager` for the IMU and the other Android sensors.
 6. **Never block a sensor callback.** Each stream has a bounded queue; when it is full, the frame is dropped and counted, and the count feeds the health check.
 7. **Every preset is measured on the device.**
    - Measured: CPU per core, main-thread time, app frame rate, temperature over 30 min, write MB/s, queue depth, drops.
    - A preset ships only if it holds 60 fps with no drops for 30 min.
+
+**Background recording: proposed direction** (2026-11-30; not implemented, to be rethought before it is). The recorder runs behind the main app, so it aims for few wakeups, few copies and no runtime calls on the main thread, without lowering its own quality.
+
+- **Sampler thread** for polled and queryable streams (gaze, head pose): wakes when a new sample is due instead of every 2 ms.
+- **Sensor thread** for pushed sensors (headset IMU and the other Android sensors): writes batches.
+- **Drain threads** for encoded video, and their own threads for blocking image sensors and audio.
+- **No collector thread:** streams batch at the source and write to VRS directly.
+- **Time:** raw time is always kept; the IMU's own clock gets a live estimate and a final offline fit.
+
+Tested on the headset (throwaway prototype and sensor tests, one headset, runs of 25 s to 3 min):
+
+| Test | Result |
+|---|---|
+| Sampler against 2 ms polling, gaze and head | eye thread 3.66 to 2.08 % of a core, 466 to 173 wakeups/s; native `write_frame` p99 0.032 to 0.009 ms; no gaze or behaviour sample missing in either |
+| Gaze behaviour read only when new gaze arrives | loses about 8 % of its samples; reading it on every poll loses none |
+| Encoder wait of 100 ms instead of 10 ms, CV and MR | encoder threads 366 to 187 wakeups/s, no drops; the frame-accuracy test was not rerun |
+| IMU records: per batch against per sample | 0.36 against 0.53 % of a core |
+| Whole-headset CPU | no measurable change |
+| Headset IMUs, pressure and light together, 3 min | IMUs 1024 Hz with none missing; pressure 3.6 Hz; light 4 Hz |
+| Headset magnetometers | no data; the driver asks for calibration |
+| IMU clock | drifts about 9 ppm; its offset jumps around sleep |
+| Rendered pose | Unity submits exactly the `xrLocateViews` poses (1,498 frames); a hook on `xrEndFrame` can record them; a head-pose query matches their orientation, with a position difference of 0.24 mm median, 1.9 mm worst |
+
+Open: whether a Unity frame's recorded display time is one frame early; whether past head poses are real samples or interpolated; long runs, rare stalls and heat; how much warning ML2 gives before sleep.
 
 **Encoding, and whether to use VRS `image/video`.**
 - **Video codecs save a lot of space.** H.264/H.265 code each frame against its neighbours, which typically makes them several times smaller than JPEG at similar quality [to measure on ML2 frames]. Only video brings all seven image streams within the disk budget. Raw world cameras alone are 93 MB/s.
@@ -517,7 +543,7 @@ Open decisions show the current recommendation in brackets.
    - **Rejected:** our own CSV + frame-container format as the main format (it stays as the fallback), and MCAP (no C# writer either, and no Aria tooling).
 5. **Native/managed boundary.** **Settled 2026-11-29: a hybrid split.**
    - Native C++ core: the VRS writer, encoders and queues, plus every high-bandwidth stream (RGB, world, depth and eye cameras, audio, IMU). Pixels and samples never enter managed memory.
-   - C#: configuration, lifecycle and control only, not data access (revised 2026-11-29). The core reads the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over: the head pose in one call per Unity frame, the eye tracker on a core thread polling every 2 ms (it keeps only its latest sample, so reading once per frame repeats some samples and misses others). The SDK's managed eye-tracker wrapper allocates on every call.
+   - C#: configuration, lifecycle and control only, not data access (revised 2026-11-29). The core reads the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over, with a sampler thread proposed (section 4.5). The eye tracker keeps only its latest sample, so reading once per frame repeats some samples and misses others. The SDK's managed eye-tracker wrapper allocates on every call.
    - For each high-bandwidth stream, a device test decides between a fully native capture path and the SDK's zero-copy native-thread callback. RGB is captured through Camera2 NDK only (2026-11-29). The SDK's `MLCamera` was tested and dropped: it cannot record MR as YUV, gives no exposure time or gain, copies every frame, and what its timestamp marks is unknown.
    - Rejected: reading the low-rate streams in C#, which costs managed copies for no gain.
 6. **Image encoding.** **Settled 2026-11-29.**
@@ -576,3 +602,7 @@ Open decisions show the current recommendation in brackets.
    - Non-sensitive requirements (settings, metadata, head pose, clock anchors) are added automatically, each with a visible reason.
    - Sensitive streams (RGB/MR video, eye images, audio) are never auto-enabled. The config fails with a fix hint that says what to enable.
    - Rejected: always auto-adding (it could switch on a camera or microphone silently), and never auto-adding (configs get long and fragile).
+16. **Background recording.** Direction agreed 2026-11-30; the design is open to rethinking (section 4.5).
+   - Performance and low resource use come first; quality is never lowered. No numeric CPU budget yet.
+   - Every sensor is in the architecture and is built and tested class by class; compute pack sensors stay off.
+   - Current choices: head pose off the main thread at 60 Hz by default, IMU at 1024 Hz, rendered pose optional and off by default, headset sleep ends the recording, no collector thread.
