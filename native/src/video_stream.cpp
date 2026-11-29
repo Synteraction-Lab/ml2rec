@@ -151,30 +151,44 @@ bool VideoStream::startsWithParameterSets(const uint8_t* data, size_t size) cons
   return firstNalType(data, size) == 32;  // VPS
 }
 
+void VideoStream::encodedFrameLost() {
+  keyFrameTimeS_ = -1;
+  if (syncRequested_) {
+    return;  // once per loss: if that keyframe is lost too, the next regular one ends the gap
+  }
+  syncRequested_ = true;
+#if defined(ML2REC_ANDROID_PIPELINE)
+  if (pipeline_) {
+    pipeline_->requestSync();
+  }
+#endif
+}
+
+int VideoStream::dropEncoded(int status) {
+  counters_.framesDropped++;
+  encodedFrameLost();
+  return status;
+}
+
 int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, int64_t ptsUs,
                               const FrameMeta& meta) {
   if (data == nullptr || size == 0 || meta.captureTNs == 0) {
-    counters_.framesDropped++;
-    return ML2REC_ERR_INVALID_ARG;
+    return dropEncoded(ML2REC_ERR_INVALID_ARG);
   }
   const double tS = nsToSeconds(meta.captureTNs);
-  // Until the first keyframe nothing can be decoded; a frame older than the last one would
-  // reorder the stream. Both are dropped and counted.
-  if ((!keyframe && keyFrameTimeS_ < 0) || ptsUs <= lastPtsUs_) {
+  if (!keyframe && keyFrameTimeS_ < 0) {
     counters_.framesDropped++;
     return ML2REC_OK;
   }
-  if (backlog_ && backlog_() > kMaxWriterBacklogBytes) {
-    counters_.framesDropped++;
-    if (keyframe) {
-      keyFrameTimeS_ = -1;  // the next frames depend on this one; wait for a new keyframe
-    }
-    return ML2REC_OK;
+  // A frame older than the last one would reorder the stream.
+  if (ptsUs <= lastPtsUs_ || (backlog_ && backlog_() > kMaxWriterBacklogBytes)) {
+    return dropEncoded(ML2REC_OK);
   }
   lastPtsUs_ = ptsUs;
   if (keyframe) {
     keyFrameTimeS_ = tS;
     keyFrameIndex_ = 0;
+    syncRequested_ = false;
   } else {
     ++keyFrameIndex_;
   }

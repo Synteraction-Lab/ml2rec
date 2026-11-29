@@ -414,6 +414,7 @@ void VideoPipeline::drain() {
         stream_.writeEncoded(data, dataSize, (info.flags & kBufferFlagKeyFrame) != 0,
                              info.presentationTimeUs, meta);
       } else {
+        stream_.encodedFrameLost();
         LOGW("%s: no capture metadata for pts %lld", stream_.label().c_str(),
              static_cast<long long>(info.presentationTimeUs));
       }

@@ -46,6 +46,9 @@ class VideoStream : public StreamBase {
   // One encoded frame. Called by one thread at a time (the encoder's drain thread, or the caller).
   int writeEncoded(const uint8_t* data, size_t size, bool keyframe, int64_t ptsUs,
                    const FrameMeta& meta);
+  // An encoded frame that will not be written. The frames after it were encoded against it, so none
+  // is written until the next keyframe, which is requested from the encoder. The same thread.
+  void encodedFrameLost();
   // The codec's parameter sets, prepended to any keyframe that lacks them.
   void setCodecConfig(const uint8_t* data, size_t size);
   void setEncoderName(const std::string& name) { encoderName_ = name; }
@@ -57,6 +60,7 @@ class VideoStream : public StreamBase {
   const vrs::Record* createConfigurationRecord() override;
 
  private:
+  int dropEncoded(int status);
   bool startsWithParameterSets(const uint8_t* data, size_t size) const;
 
   ml2rec_video_config cfg_;
@@ -70,6 +74,7 @@ class VideoStream : public StreamBase {
   double keyFrameTimeS_ = -1;
   uint32_t keyFrameIndex_ = 0;
   int64_t lastPtsUs_ = -1;
+  bool syncRequested_ = false;
   std::unique_ptr<VideoPipeline> pipeline_;
 };
 

@@ -73,6 +73,9 @@ if(ML2REC_BUILD_TESTS)
     tests/hevc_sps_test.cpp
     src/frame_matcher.cpp
     src/hevc_sps.cpp
+    tests/video_stream_test.cpp
+    src/video_stream.cpp
+    src/clock.cpp
     tests/session_test.cpp
     tests/abi_test.cpp)
   target_include_directories(ml2rec_tests PRIVATE src)

@@ -58,6 +58,8 @@ class VideoPipeline {
   int start();
   void stop();
   int submitFrame(const ml2rec_image_frame& frame);
+  // Asks the encoder for a keyframe.
+  void requestSync();
 
   // Called by Camera2Source on its capture-result thread.
   void onCaptureResult(int64_t ptsUs, const FrameMeta& meta);
@@ -69,7 +71,6 @@ class VideoPipeline {
   void drain();
   void startCamera();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
-  void requestSync();
 
   VideoStream& stream_;
   ml2rec_video_config cfg_;
