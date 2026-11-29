@@ -78,6 +78,7 @@ namespace Ml2Rec
         void OnFrame(MLCamera.CameraOutput output, MLCamera.ResultExtras extras, MLCamera.Metadata metadata)
         {
             if (!recorder.IsRunning || output.Planes == null || output.Planes.Length == 0) return;
+            // The SDK documents microseconds; on ML2 it is MLTime in nanoseconds.
             frame.RawCaptureTimeNs = extras.VCamTimestamp;
             frame.FrameNumber = (ulong)extras.FrameNumber;
             frame.Width = output.Planes[0].Width;

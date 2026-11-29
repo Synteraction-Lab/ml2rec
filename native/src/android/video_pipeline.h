@@ -83,7 +83,6 @@ class VideoPipeline {
   int32_t inputStride_ = 0;
   int32_t inputSliceHeight_ = 0;
   uint64_t submitted_ = 0;
-  bool loggedMicroseconds_ = false;
   bool fixWarned_ = false;
   std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 

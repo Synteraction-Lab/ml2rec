@@ -300,33 +300,17 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   meta.rawTimeNs = f.raw_capture_time_ns;
   meta.arrivalTNs = monotonicNs();
   meta.captureTNs = toMonotonic(f.raw_capture_time_ns, f.time_source);
-  int64_t mlTime = f.raw_capture_time_ns;
-  // The Unity SDK documents VCamTimestamp in microseconds, the C API as MLTime (ns). Take the
-  // reading that lands within 2 s of now, and log which one it was once.
-  if (f.time_source == ML2REC_TIME_MLTIME &&
-      std::llabs(meta.arrivalTNs - meta.captureTNs) > 2000000000LL) {
-    const int64_t asNs = toMonotonic(f.raw_capture_time_ns * 1000, f.time_source);
-    if (asNs != 0 && std::llabs(meta.arrivalTNs - asNs) < 2000000000LL) {
-      meta.captureTNs = asNs;
-      mlTime = f.raw_capture_time_ns * 1000;
-      if (!loggedMicroseconds_) {
-        LOGI("%s: VCamTimestamp is in microseconds", stream_.label().c_str());
-        loggedMicroseconds_ = true;
-      }
-    }
-  }
   if (f.time_source == ML2REC_TIME_MLTIME) {
     meta.captureTimeSource = layout::CaptureTimeSource::kVCamTimestamp;
-    meta.captureMlTimeNs = mlTime;
+    meta.captureMlTimeNs = f.raw_capture_time_ns;
+    meta.poseValid = MlPerception::get().rgbCameraPose(f.raw_capture_time_ns, &meta.position,
+                                                       &meta.orientation);
   }
   meta.frameNumber = f.frame_number;
   meta.exposureS = f.exposure_s;
   meta.gain = f.gain;
   meta.intrinsicsValid = f.intrinsics_valid != 0;
   std::memcpy(meta.intrinsics, f.intrinsics, sizeof(meta.intrinsics));
-  if (f.time_source == ML2REC_TIME_MLTIME) {
-    meta.poseValid = MlPerception::get().rgbCameraPose(mlTime, &meta.position, &meta.orientation);
-  }
   if (meta.captureTNs == 0) {
     c.framesDropped++;
     return ML2REC_ERR_STATE;
