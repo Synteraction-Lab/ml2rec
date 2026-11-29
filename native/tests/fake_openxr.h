@@ -8,6 +8,7 @@
 
 #include <time.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 
@@ -28,6 +29,13 @@ inline int64_t gTrackerCalls = 0;
 inline int gStaticDataFailures = 0;
 // Creating the tracker fails, as it does when the eye-tracking permission is denied.
 inline bool gEyeTrackerDenied = false;
+inline int gEyeTrackersCreated = 0;
+// Calls made with a destroyed instance.
+inline std::atomic<bool> gInstanceAlive{true};
+inline std::atomic<int> gCallsAfterDestroy{0};
+inline void countCall() {
+  if (!gInstanceAlive) ++gCallsAfterDestroy;
+}
 
 // The time of the latest tracker sample available now, as this call reports it.
 inline XrTime trackerSampleTime() {
@@ -49,6 +57,7 @@ inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpac
 }
 
 inline XrResult XRAPI_CALL locateSpace(XrSpace, XrSpace, XrTime t, XrSpaceLocation* loc) {
+  countCall();
   loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
                        XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
   loc->pose.orientation = yaw(headYaw(t));
@@ -63,6 +72,7 @@ inline XrResult XRAPI_CALL locateSpace(XrSpace, XrSpace, XrTime t, XrSpaceLocati
 }
 
 inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
+  countCall();
   const int64_t ns = t - kXrOffsetNs;
   ts->tv_sec = ns / 1000000000LL;
   ts->tv_nsec = ns % 1000000000LL;
@@ -70,6 +80,7 @@ inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
 }
 
 inline XrResult XRAPI_CALL timespecToTime(XrInstance, const timespec* ts, XrTime* t) {
+  countCall();
   *t = static_cast<int64_t>(ts->tv_sec) * 1000000000LL + ts->tv_nsec + kXrOffsetNs;
   return XR_SUCCESS;
 }
@@ -79,6 +90,7 @@ inline XrResult XRAPI_CALL createEyeTracker(XrSession, const XrEyeTrackerCreateI
   if (gEyeTrackerDenied) {
     return XR_ERROR_PERMISSION_INSUFFICIENT;
   }
+  ++gEyeTrackersCreated;
   *out = reinterpret_cast<XrEyeTrackerML>(0xE7E);
   return XR_SUCCESS;
 }
@@ -131,6 +143,7 @@ inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehavi
 
 inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoML* info,
                                  XrEyeTrackerPosesML* out) {
+  countCall();
   const XrTime sampleTime = trackerSampleTime();
   const float offsets[4] = {0, -0.032f, 0.032f, 0};
   for (int i = 0; i < 4; ++i) {

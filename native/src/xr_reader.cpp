@@ -92,11 +92,13 @@ void* XrReader::hookGetInstanceProcAddr(void* runtimeGetInstanceProcAddr) {
 }
 
 int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::unique_lock<std::shared_mutex> lock(handles_);
   Impl& x = *impl();
   if (x.instance != reinterpret_cast<XrInstance>(instance)) {
     x = Impl{};
     x.instance = reinterpret_cast<XrInstance>(instance);
+  }
+  if (x.locateSpace == nullptr) {
     x.resolve("xrCreateReferenceSpace", &x.createReferenceSpace);
     x.resolve("xrLocateSpace", &x.locateSpace);
     x.resolve("xrConvertTimeToTimespecTimeKHR", &x.timeToTimespec);
@@ -109,25 +111,29 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x.resolve("xrGetEyeTrackerPosesML", &x.getPoses);
   }
   if (x.session != reinterpret_cast<XrSession>(session)) {
-    // A new session: its spaces and tracker are created lazily in ensureReady().
+    // A new session. The runtime destroyed the old one's space and tracker with it.
     x.session = reinterpret_cast<XrSession>(session);
     x.viewSpace = XR_NULL_HANDLE;
     x.eyeTracker = XR_NULL_HANDLE;
   }
   x.appSpace = reinterpret_cast<XrSpace>(appSpace);
-  return 0;
-}
-
-bool XrReader::ensureReady() {
-  Impl& x = *impl();
-  if (x.session == XR_NULL_HANDLE || x.locateSpace == nullptr) {
-    return false;
-  }
-  if (x.viewSpace == XR_NULL_HANDLE && x.createReferenceSpace != nullptr) {
+  if (x.session != XR_NULL_HANDLE && x.viewSpace == XR_NULL_HANDLE &&
+      x.createReferenceSpace != nullptr) {
     XrReferenceSpaceCreateInfo info{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
     info.poseInReferenceSpace.orientation.w = 1.0f;
-    x.createReferenceSpace(x.session, &info, &x.viewSpace);
+    if (XR_FAILED(x.createReferenceSpace(x.session, &info, &x.viewSpace))) {
+      x.viewSpace = XR_NULL_HANDLE;
+    }
+  }
+  return 0;
+}
+
+// Only the eye streams come here: a session without them must not start the eye tracker.
+bool XrReader::eyeTrackerReady() {
+  Impl& x = *impl();
+  if (x.session == XR_NULL_HANDLE || x.viewSpace == XR_NULL_HANDLE) {
+    return false;
   }
   // Creating the tracker fails until the eye-tracking permission is granted; retry once a second.
   if (x.eyeTracker == XR_NULL_HANDLE && x.createEyeTracker != nullptr &&
@@ -138,10 +144,15 @@ bool XrReader::ensureReady() {
       x.nextEyeTrackerAttemptNs = monotonicNs() + 1000000000LL;
     }
   }
-  return x.viewSpace != XR_NULL_HANDLE;
+  return x.eyeTracker != XR_NULL_HANDLE;
 }
 
 int64_t XrReader::xrTimeToMonotonicNs(int64_t xrTime) {
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  return toMonotonicNs(xrTime);
+}
+
+int64_t XrReader::toMonotonicNs(int64_t xrTime) {
   Impl& x = *impl();
   if (x.timeToTimespec == nullptr || xrTime <= 0) {
     return 0;
@@ -154,6 +165,7 @@ int64_t XrReader::xrTimeToMonotonicNs(int64_t xrTime) {
 }
 
 int64_t XrReader::monotonicNsToXrTime(int64_t tNs) {
+  std::shared_lock<std::shared_mutex> lock(handles_);
   Impl& x = *impl();
   if (x.timespecToTime == nullptr) {
     return 0;
@@ -169,9 +181,10 @@ int64_t XrReader::monotonicNsToXrTime(int64_t tNs) {
 }
 
 bool XrReader::staticData(float* eyeWidthMax, float* eyeHeightMax) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!ensureReady() || x.eyeTracker == XR_NULL_HANDLE || x.getStaticData == nullptr) {
+  if (!eyeTrackerReady() || x.getStaticData == nullptr) {
     return false;
   }
   XrEyeTrackerStaticDataGetInfoML info{XR_TYPE_EYE_TRACKER_STATIC_DATA_GET_INFO_ML};
@@ -185,9 +198,10 @@ bool XrReader::staticData(float* eyeWidthMax, float* eyeHeightMax) {
 }
 
 int64_t XrReader::latestGazeXrTime(int64_t xrTime) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!ensureReady() || x.eyeTracker == XR_NULL_HANDLE || x.getPoses == nullptr || xrTime <= 0) {
+  if (!eyeTrackerReady() || x.getPoses == nullptr || xrTime <= 0) {
     return 0;
   }
   XrEyeTrackerPosesGetInfoML info{XR_TYPE_EYE_TRACKER_POSES_GET_INFO_ML};
@@ -205,14 +219,15 @@ int64_t XrReader::latestGazeXrTime(int64_t xrTime) {
 }
 
 bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!ensureReady() || x.eyeTracker == XR_NULL_HANDLE || x.getPoses == nullptr || xrTime <= 0) {
+  if (!eyeTrackerReady() || x.getPoses == nullptr || xrTime <= 0) {
     return false;
   }
   *out = XrEyeSample{};
   out->queryXrTime = xrTime;
-  out->queryTNs = xrTimeToMonotonicNs(xrTime);
+  out->queryTNs = toMonotonicNs(xrTime);
 
   XrEyeTrackerPosesGetInfoML info{XR_TYPE_EYE_TRACKER_POSES_GET_INFO_ML};
   info.baseSpace = x.viewSpace;
@@ -232,7 +247,7 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
       targets[i]->position = toVec(p.pose.position);
       targets[i]->orientation = toQuat(p.pose.orientation);
       targets[i]->xrTime = p.time;
-      targets[i]->tNs = xrTimeToMonotonicNs(p.time);
+      targets[i]->tNs = toMonotonicNs(p.time);
       targets[i]->confidence = static_cast<uint8_t>(p.confidence);
     }
     // The pose-timing check: locate the gaze again at the tracker's own sample time.
@@ -279,7 +294,7 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
       for (uint32_t i = 0; i < count && i < 2; ++i) {
         const int eye = geo[i].eye == XR_EYE_RIGHT_ML ? 1 : 0;
         out->geometricValid[eye] = geo[i].valid == XR_TRUE;
-        out->geometricTNs[eye] = xrTimeToMonotonicNs(geo[i].time);
+        out->geometricTNs[eye] = toMonotonicNs(geo[i].time);
         out->openness[eye] = geo[i].eyeOpenness;
         out->eyeInSkull[eye][0] = geo[i].eyeInSkullPosition.x;
         out->eyeInSkull[eye][1] = geo[i].eyeInSkullPosition.y;
@@ -296,7 +311,7 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
       for (uint32_t i = 0; i < count && i < 2; ++i) {
         const int eye = pupil[i].eye == XR_EYE_RIGHT_ML ? 1 : 0;
         out->pupilValid[eye] = pupil[i].valid == XR_TRUE;
-        out->pupilTNs[eye] = xrTimeToMonotonicNs(pupil[i].time);
+        out->pupilTNs[eye] = toMonotonicNs(pupil[i].time);
         out->pupilDiameter[eye] = pupil[i].pupilDiameter;
       }
     }
@@ -305,9 +320,10 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
 }
 
 bool XrReader::readGazeBehavior(XrGazeBehaviorSample* out) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!ensureReady() || x.eyeTracker == XR_NULL_HANDLE || x.getGazeBehavior == nullptr) {
+  if (!eyeTrackerReady() || x.getGazeBehavior == nullptr) {
     return false;
   }
   XrEyeTrackerGazeBehaviorGetInfoML info{XR_TYPE_EYE_TRACKER_GAZE_BEHAVIOR_GET_INFO_ML};
@@ -321,9 +337,9 @@ bool XrReader::readGazeBehavior(XrGazeBehaviorSample* out) {
   }
   out->valid = data.valid == XR_TRUE;
   out->xrTime = data.time;
-  out->tNs = xrTimeToMonotonicNs(data.time);
+  out->tNs = toMonotonicNs(data.time);
   out->type = static_cast<uint32_t>(data.gazeBehaviourType);
-  out->onsetTNs = xrTimeToMonotonicNs(data.onsetTime);
+  out->onsetTNs = toMonotonicNs(data.onsetTime);
   out->durationNs = data.duration;
   out->metaValid = meta.valid == XR_TRUE;
   out->amplitude = meta.amplitude;
@@ -333,9 +349,10 @@ bool XrReader::readGazeBehavior(XrGazeBehaviorSample* out) {
 }
 
 bool XrReader::readHead(int64_t xrTime, XrHeadSample* out) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::shared_lock<std::shared_mutex> lock(handles_);
   Impl& x = *impl();
-  if (!ensureReady() || x.appSpace == XR_NULL_HANDLE || xrTime <= 0) {
+  if (x.session == XR_NULL_HANDLE || x.viewSpace == XR_NULL_HANDLE ||
+      x.appSpace == XR_NULL_HANDLE || x.locateSpace == nullptr || xrTime <= 0) {
     return false;
   }
   XrSpaceVelocity velocity{XR_TYPE_SPACE_VELOCITY};
@@ -343,7 +360,7 @@ bool XrReader::readHead(int64_t xrTime, XrHeadSample* out) {
   location.next = &velocity;
   *out = XrHeadSample{};
   out->xrTime = xrTime;
-  out->tNs = xrTimeToMonotonicNs(xrTime);
+  out->tNs = toMonotonicNs(xrTime);
   out->result = x.locateSpace(x.viewSpace, x.appSpace, xrTime, &location);
   if (XR_SUCCEEDED(out->result)) {
     out->locationFlags = location.locationFlags;

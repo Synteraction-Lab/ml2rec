@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <shared_mutex>
 
 namespace ml2rec {
 
@@ -95,12 +96,18 @@ class XrReader {
 
  private:
   XrReader() = default;
-  bool ensureReady();
+  bool eyeTrackerReady();
+  int64_t toMonotonicNs(int64_t xrTime);
 
   struct Impl;
   Impl* impl();
 
-  std::mutex mutex_;
+  // Shared while the runtime is called, exclusive while the handles change: no call is under way
+  // when an instance or session goes away. Taken before eyeMutex_.
+  std::shared_mutex handles_;
+  // One thread at a time in the eye calls. The head pose does not take it: it is read on Unity's main
+  // thread, which must not wait for the eye tracker.
+  std::mutex eyeMutex_;
   std::atomic<int64_t> predictedDisplayTime_{0};
 };
 

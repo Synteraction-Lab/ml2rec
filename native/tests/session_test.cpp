@@ -332,6 +332,32 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
   std::remove(path.c_str());
 }
 
+TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
+  PFN_xrWaitFrame waitFrame = fake_xr::install();
+  ml2rec_xr_handles handles{0x1, 0x9, 0x3, 0};  // a new session: no tracker yet
+  ml2rec_xr_set_handles(&handles);
+  fake_xr::gEyeTrackersCreated = 0;
+  const std::string path = tempPath("ml2rec_headonly");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_HEAD_POSE), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  for (int i = 0; i < 5; ++i) {
+    fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
+    XrFrameState state{XR_TYPE_FRAME_STATE};
+    waitFrame(nullptr, nullptr, &state);
+    ml2rec_frame_input in{};
+    ASSERT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+  }
+  EXPECT_EQ(fake_xr::gEyeTrackersCreated, 0);
+  ml2rec_stream_stats st{};
+  ASSERT_EQ(ml2rec_session_get_stats(s, 0, &st), ML2REC_OK);
+  EXPECT_EQ(st.frames_written, 5u);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
 TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
   fake_xr::install();
   const std::string path = tempPath("ml2rec_stop");
