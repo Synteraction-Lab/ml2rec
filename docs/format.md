@@ -7,10 +7,11 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 ## Conventions
 
 - **Time.** Every `*_timestamp_ns` is CLOCK_MONOTONIC on the headset, in nanoseconds, unless the name
-  says otherwise (`*_xr_time_ns` is OpenXR's XrTime). A record's VRS timestamp is its sample time in
-  seconds on the same clock. Time-pair streams map the other clocks.
+  says otherwise (`*_xr_time_ns` is OpenXR's XrTime; `raw_capture_timestamp_ns` is in the clock the
+  stream tag `raw_time_clock` describes). A record's VRS timestamp is its sample time in seconds on the
+  same clock. Time-pair streams map the other clocks.
 - **Frames.** `head` is OpenXR's VIEW space and `world` the OpenXR app space, both right-handed, in
-  metres. `T_a_b` maps b into a and is stored as
+  metres. `mlworld` is Magic Leap's perception world. `T_a_b` maps b into a and is stored as
   `T_a_b_txyz_m` plus `T_a_b_qxyzw`. Directions are unit vectors along the pose's -Z axis.
 - **Axes are OpenXR's, not Unity's.** In `head` and `world`, x is right, y is up and z points
   backwards. Unity is left-handed, with z forwards; nothing is stored in its axes. To convert, in
@@ -23,6 +24,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
   transform (with its camera offset), which is not recorded. Anything an app logs in Unity
   coordinates says so in its name, for example `target_position_unity_m`.
 - **Names** are snake_case with units (`_ns`, `_s`, `_m`, `_px`, `_deg`, `_m_per_s`, `_rad_per_s`).
+  Fields named after VRS's DataLayout conventions (`image_*`) keep VRS's names.
 - **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, and what the app
   sets. Every stream has a `label` tag, which readers use to find it, and tags for its frames and
   timestamp meaning.
@@ -35,6 +37,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
 | `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
 | `head_pose` | 371-1 | `magicleap2/head` | none | `HeadPose` |
+| `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265, Annex-B; keyframes start with their parameter sets; camera frames are full range BT.601, 0-255, cropped to the picture size, and H.265 streams are labelled so) |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
@@ -44,6 +47,48 @@ Time domains: `BOOTTIME`, `REALTIME` (UTC), `UNITY_REALTIME` (`Time.realtimeSinc
 their `label`.
 
 ## Layouts
+
+### ImageConfig (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `device_type` | string |  |
+| `camera2_id` | uint32 |  |
+| `nominal_rate_hz` | float64 |  |
+| `image_width` | uint32 | The picture's size. The encoder may pad its frames beyond it on the right and bottom (ML2's H.265 encoder pads 1440 to 1472); H.265 streams written here carry the matching crop. Crop frames of other streams to this size. |
+| `image_height` | uint32 |  |
+| `image_pixel_format` | uint32 |  |
+| `image_codec_name` | string |  |
+| `encoder_name` | string |  |
+| `capture_source` | string |  |
+| `bitrate_bps` | uint32 | The encoder's target; 0 for frames the caller encoded without giving one. |
+| `description` | string |  |
+
+### ImageData (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `capture_time_source` | uint8 | What `capture_timestamp_ns` is: 0 given by the caller, 1 centre of exposure (Magic Leap's Camera2 vendor tag), 2 Camera2's sensor timestamp (used when the vendor tag is missing; on ML2 about 30 ms later than the centre of exposure). |
+| `capture_mltime_ns` | int64 | The MLTime `capture_timestamp_ns` was converted from; 0 if it was not. |
+| `raw_capture_timestamp_ns` | int64 | The camera's own timestamp, described by the stream tag raw_time_clock. |
+| `arrival_timestamp_ns` | int64 |  |
+| `write_timestamp_ns` | int64 |  |
+| `frame_number` | uint64 |  |
+| `exposure_duration_s` | float64 |  |
+| `gain` | float64 |  |
+| `image_key_frame_timestamp` | float64 |  |
+| `image_key_frame_index` | uint32 |  |
+| `encoder_pts_us` | int64 |  |
+| `intrinsics_valid` | bool |  |
+| `intrinsics_image_size_px` | float32[2] |  |
+| `focal_length_px` | float32[2] |  |
+| `principal_point_px` | float32[2] |  |
+| `field_of_view_deg` | float32 |  |
+| `distortion_k1_k2_p1_p2_k3` | float32[5] |  |
+| `pose_valid` | bool |  |
+| `T_mlworld_camera_txyz_m` | float32[3] |  |
+| `T_mlworld_camera_qxyzw` | float32[4] |  |
 
 ### EyeGazeConfig (version 1)
 

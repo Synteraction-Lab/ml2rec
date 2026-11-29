@@ -11,7 +11,7 @@ requires-python = ">=3.10,<3.13"
 dependencies = ["vrs>=1.2.2", "numpy>=1.24"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["av>=12", "pytest>=8", "ruff>=0.5"]
 
 [project.scripts]
 ml2rec = "ml2rec.cli:main"

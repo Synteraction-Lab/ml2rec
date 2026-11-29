@@ -4,17 +4,72 @@
 #include <limits>
 
 #include <vrs/DataLayout.h>
+#include <vrs/DataLayoutConventions.h>
 #include <vrs/DataPieces.h>
 
 namespace ml2rec::layout {
 
+namespace conv = vrs::datalayout_conventions;
 constexpr float kNaNf = std::numeric_limits<float>::quiet_NaN();
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
-// ml2rec format v1. Field names say their units and frames: "head" is the OpenXR VIEW space and
-// "world" the OpenXR app space.
+// ml2rec format v1. Field names say their units and frames: "head" is the OpenXR VIEW space,
+// "world" is the OpenXR app space, "mlworld" is Magic Leap's perception world. Image, codec and
+// key-frame fields use VRS's own DataLayout conventions, which VRS's video handling relies on.
 // Never change an existing field; add new ones and bump the layout's version. docs/format.md is
 // the specification.
+
+enum class CaptureTimeSource : uint8_t {
+  kCaller = 0,            // given with the frame
+  kCentreOfExposure = 1,  // Magic Leap's Camera2 vendor tag
+  kSensorTimestamp = 2,   // Camera2's sensor timestamp, when the vendor tag is missing
+};
+
+struct ImageConfig : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceString deviceType{"device_type"};
+  vrs::DataPieceValue<uint32_t> camera2Id{"camera2_id"};
+  vrs::DataPieceValue<double> nominalRateHz{"nominal_rate_hz"};
+  vrs::DataPieceValue<conv::ImageSpecType> imageWidth{conv::kImageWidth};
+  vrs::DataPieceValue<conv::ImageSpecType> imageHeight{conv::kImageHeight};
+  vrs::DataPieceValue<conv::ImageSpecType> pixelFormat{conv::kImagePixelFormat};
+  vrs::DataPieceString videoCodecName{conv::kImageCodecName};
+  vrs::DataPieceString encoderName{"encoder_name"};
+  vrs::DataPieceString captureSource{"capture_source"};
+  // The encoder's target; 0 for frames the caller encoded without giving one.
+  vrs::DataPieceValue<uint32_t> bitrateBps{"bitrate_bps"};
+  vrs::DataPieceString description{"description"};
+  vrs::AutoDataLayoutEnd end;
+};
+
+struct ImageData : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  // What capture_timestamp_ns is: a CaptureTimeSource.
+  vrs::DataPieceValue<uint8_t> captureTimeSource{"capture_time_source"};
+  // The MLTime capture_timestamp_ns was converted from; 0 if it was not.
+  vrs::DataPieceValue<int64_t> captureMlTimeNs{"capture_mltime_ns"};
+  // The camera's own timestamp, described by the stream tag raw_time_clock.
+  vrs::DataPieceValue<int64_t> rawCaptureTimestampNs{"raw_capture_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> arrivalTimestampNs{"arrival_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> writeTimestampNs{"write_timestamp_ns"};
+  vrs::DataPieceValue<uint64_t> frameNumber{"frame_number"};
+  vrs::DataPieceValue<double> exposureDurationS{"exposure_duration_s"};
+  vrs::DataPieceValue<double> gain{"gain"};
+  vrs::DataPieceValue<double> keyFrameTimestamp{conv::kImageKeyFrameTimeStamp};
+  vrs::DataPieceValue<conv::ImageSpecType> keyFrameIndex{conv::kImageKeyFrameIndex};
+  vrs::DataPieceValue<int64_t> encoderPtsUs{"encoder_pts_us"};
+  vrs::DataPieceValue<vrs::Bool> intrinsicsValid{"intrinsics_valid"};
+  vrs::DataPieceValue<vrs::Point2Df> intrinsicsImageSizePx{"intrinsics_image_size_px"};
+  vrs::DataPieceValue<vrs::Point2Df> focalLengthPx{"focal_length_px"};
+  vrs::DataPieceValue<vrs::Point2Df> principalPointPx{"principal_point_px"};
+  vrs::DataPieceValue<float> fieldOfViewDeg{"field_of_view_deg"};
+  vrs::DataPieceArray<float> distortionK1K2P1P2K3{"distortion_k1_k2_p1_p2_k3", 5};
+  vrs::DataPieceValue<vrs::Bool> poseValid{"pose_valid"};
+  vrs::DataPieceValue<vrs::Point3Df> tMlworldCameraTxyz{"T_mlworld_camera_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tMlworldCameraQxyzw{"T_mlworld_camera_qxyzw"};
+  vrs::AutoDataLayoutEnd end;
+};
 
 struct EyeGazeConfig : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;

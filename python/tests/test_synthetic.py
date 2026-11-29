@@ -14,12 +14,15 @@ def test_streams_and_tags(synthetic):
         "eye_gaze",
         "gaze_behavior",
         "head_pose",
+        "rgb_cv",
+        "rgb_mr",
         "unity_frame",
         "time_BOOTTIME",
         "time_REALTIME",
         "time_XR_TIME",
         "stats",
     } <= labels
+    assert rec.stream("rgb_cv").stream_id == "214-1"
     assert rec.stream("eye_gaze").stream_id == "373-1"
 
 

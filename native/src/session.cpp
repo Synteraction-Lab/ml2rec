@@ -14,8 +14,8 @@ namespace ml2rec {
 
 namespace {
 
-// Records stay in memory this long before the writer thread takes them, so late ones still land in
-// time order.
+// Records stay in memory this long before the writer thread takes them, so late frames (the
+// encoder's delay) still land in time order.
 constexpr double kWriteDelayS = 2.0;
 
 // The eye tracker keeps only its latest sample, and when that sample becomes available jitters
@@ -52,6 +52,26 @@ int Session::enableXrStreams(uint32_t flags) {
     return ML2REC_ERR_STATE;
   }
   xrFlags_ = flags;
+  return ML2REC_OK;
+}
+
+VideoStream* Session::video(int32_t stream) {
+  return stream >= 0 && stream < streamCount() ? dynamic_cast<VideoStream*>(streams_[stream].get())
+                                               : nullptr;
+}
+
+int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  if ((config.kind != ML2REC_VIDEO_RGB_CV && config.kind != ML2REC_VIDEO_RGB_MR) ||
+      config.width == 0 || config.height == 0 || !(config.fps > 0) ||
+      config.bitrate_bps > INT32_MAX || config.codec != ML2REC_CODEC_H265) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  add<VideoStream>(config, [this] { return writer_.getBackgroundThreadQueueByteSize(); });
+  *outStream = lastIndex();
   return ML2REC_OK;
 }
 
@@ -104,8 +124,8 @@ int Session::startStreams(const std::string& path) {
   }
   writer_.trackBackgroundThreadQueueByteSize();
 
-  // Streams start before the file exists, so what they learn on start is in their configuration
-  // records. Records made meanwhile wait in memory for the writer.
+  // Streams start before the file exists, so what they learn on start (an encoder's name) is in
+  // their configuration records. Records made meanwhile wait in memory for the writer.
   int result = ML2REC_OK;
   for (auto& s : streams_) {
     const int st = s->start();
@@ -162,6 +182,8 @@ int Session::stop() {
     state_ = State::kStopped;
   }
   joinThreads();
+  // Stopping the cameras takes about a second, and the pairs are due once a second.
+  writeClockPairs();
   for (auto& s : streams_) {
     s->stop();
   }
@@ -283,6 +305,32 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   const float nativeMs = static_cast<float>(monotonicNs() - start) * 1e-6f;
   unity_->write(in, start, displayXr, displayTNs, nativeMs);
   return fileFailed_ ? ML2REC_ERR_IO : ML2REC_OK;
+}
+
+int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {
+  if (state_ != State::kRunning) {
+    return ML2REC_ERR_STATE;
+  }
+  VideoStream* v = video(stream);
+  return v != nullptr ? v->submitFrame(frame) : ML2REC_ERR_INVALID_ARG;
+}
+
+int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
+  if (state_ != State::kRunning) {
+    return ML2REC_ERR_STATE;
+  }
+  VideoStream* v = video(stream);
+  if (v == nullptr) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  v->counters().framesIn++;
+  FrameMeta meta;
+  meta.captureTNs = frame.capture_t_ns;
+  meta.rawTimeNs = frame.raw_capture_time_ns;
+  meta.arrivalTNs = monotonicNs();
+  meta.frameNumber = frame.frame_number;
+  return v->writeEncoded(frame.data, frame.size, frame.is_keyframe != 0, frame.capture_t_ns / 1000,
+                         meta);
 }
 
 int Session::streamLabel(int32_t stream, char* out, uint32_t capacity) const {

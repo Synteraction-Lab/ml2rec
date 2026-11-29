@@ -41,6 +41,12 @@ ML2REC_API const char* ml2rec_last_error(void) { return gLastError.c_str(); }
 
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
   switch (id) {
+    case ML2REC_STRUCT_VIDEO_CONFIG:
+      return sizeof(ml2rec_video_config);
+    case ML2REC_STRUCT_IMAGE_FRAME:
+      return sizeof(ml2rec_image_frame);
+    case ML2REC_STRUCT_ENCODED_FRAME:
+      return sizeof(ml2rec_encoded_frame);
     case ML2REC_STRUCT_FRAME_INPUT:
       return sizeof(ml2rec_frame_input);
     case ML2REC_STRUCT_STREAM_STATS:
@@ -106,6 +112,12 @@ ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t 
   return guarded("session_enable_xr_streams", [&] { return s->impl.enableXrStreams(flags); });
 }
 
+ML2REC_API int32_t ml2rec_session_add_video(ml2rec_session* s, const ml2rec_video_config* c,
+                                            int32_t* out) {
+  if (s == nullptr || c == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_add_video", [&] { return s->impl.addVideo(*c, out); });
+}
+
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* path) {
   if (s == nullptr || path == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_start", [&] { return s->impl.start(path); });
@@ -119,6 +131,18 @@ ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s) {
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* in) {
   if (s == nullptr || in == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_write_frame", [&] { return s->impl.writeFrame(*in); });
+}
+
+ML2REC_API int32_t ml2rec_video_submit_frame(ml2rec_session* s, int32_t stream,
+                                             const ml2rec_image_frame* f) {
+  if (s == nullptr || f == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("video_submit_frame", [&] { return s->impl.submitFrame(stream, *f); });
+}
+
+ML2REC_API int32_t ml2rec_video_write_encoded(ml2rec_session* s, int32_t stream,
+                                              const ml2rec_encoded_frame* f) {
+  if (s == nullptr || f == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("video_write_encoded", [&] { return s->impl.writeEncoded(stream, *f); });
 }
 
 ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s) {

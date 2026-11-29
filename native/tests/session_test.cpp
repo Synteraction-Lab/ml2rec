@@ -25,11 +25,23 @@ std::string tempPath(const char* name) {
   return std::string(::testing::TempDir()) + name + std::to_string(getpid()) + ".vrs";
 }
 
+// A fake H.265 access unit: a start code and a NAL header of the given type.
+std::vector<uint8_t> fakeNal(int type, size_t size) {
+  std::vector<uint8_t> d(size, 0xAB);
+  d[0] = 0, d[1] = 0, d[2] = 0, d[3] = 1;
+  d[4] = static_cast<uint8_t>(type << 1);
+  d[5] = 1;
+  return d;
+}
+
 struct Counts {
   std::map<vrs::StreamId, int> data;
+  std::vector<double> videoTimes;
+  std::vector<uint32_t> keyIndex;
   // Record times per stream, by record type.
   std::map<vrs::StreamId, std::vector<double>> dataTimes;
   std::map<vrs::StreamId, double> configTime;
+  std::map<std::string, uint32_t> bitrateBps;  // by stream flavor
   std::vector<float> eyeWidthMax;  // one per eye configuration record
 };
 
@@ -46,8 +58,16 @@ class Collector : public vrs::RecordFormatStreamPlayer {
   }
   bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
     if (r.recordType == vrs::Record::Type::CONFIGURATION) {
+      auto* bitrate = dl.findDataPieceValue<uint32_t>("bitrate_bps");
+      if (bitrate != nullptr) c_.bitrateBps[r.fileReader->getFlavor(r.streamId)] = bitrate->get();
       auto* width = dl.findDataPieceValue<float>("eye_width_max");
       if (width != nullptr) c_.eyeWidthMax.push_back(width->get());
+    }
+    if (r.recordType == vrs::Record::Type::DATA &&
+        r.streamId.getTypeId() == vrs::RecordableTypeId::RgbCameraRecordableClass) {
+      auto* idx = dl.findDataPieceValue<uint32_t>("image_key_frame_index");
+      if (idx != nullptr) c_.keyIndex.push_back(idx->get());
+      c_.videoTimes.push_back(r.timestamp);
     }
     return true;
   }
@@ -55,6 +75,30 @@ class Collector : public vrs::RecordFormatStreamPlayer {
  private:
   Counts& c_;
 };
+
+// A CV stream whose encoded frames the test writes itself.
+int32_t addEncodedCv(ml2rec_session* s) {
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_ENCODED;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 64;
+  vc.height = 64;
+  vc.fps = 30;
+  int32_t id = -1;
+  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+  return id;
+}
+
+void writeEncoded(ml2rec_session* s, int32_t stream, uint32_t bytes) {
+  static const std::vector<uint8_t> payload(1 << 16, 0x5a);
+  ml2rec_encoded_frame f{};
+  f.capture_t_ns = ml2rec_clock_monotonic_ns();
+  f.data = payload.data();
+  f.size = bytes;
+  f.is_keyframe = 1;
+  ml2rec_video_write_encoded(s, stream, &f);
+}
 
 }  // namespace
 
@@ -66,9 +110,19 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
   ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
                                                     ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS),
             ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_ENCODED;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 64;
+  vc.height = 48;
+  vc.fps = 30;
+  int32_t video = -1;
+  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &video), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
 
   const int64_t t0 = ml2rec_clock_monotonic_ns();
+  const std::vector<uint8_t> key = fakeNal(32, 200), delta = fakeNal(1, 100);
   for (int i = 0; i < 30; ++i) {
     fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
     XrFrameState state{XR_TYPE_FRAME_STATE};
@@ -76,8 +130,26 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     ml2rec_frame_input in{};
     in.unity_frame_count = i;
     ASSERT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+    ml2rec_encoded_frame f{};
+    f.capture_t_ns = t0 + i * 33333333LL;
+    f.frame_number = i;
+    const auto& d = i % 10 == 0 ? key : delta;
+    f.data = d.data();
+    f.size = static_cast<uint32_t>(d.size());
+    f.is_keyframe = i % 10 == 0;
+    ASSERT_EQ(ml2rec_video_write_encoded(s, video, &f), ML2REC_OK);
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }
+  // A frame older than the last one must be dropped, not written out of order.
+  ml2rec_encoded_frame late{};
+  late.capture_t_ns = t0;
+  late.data = delta.data();
+  late.size = static_cast<uint32_t>(delta.size());
+  ASSERT_EQ(ml2rec_video_write_encoded(s, video, &late), ML2REC_OK);
+  ml2rec_stream_stats st{};
+  ASSERT_EQ(ml2rec_session_get_stats(s, video, &st), ML2REC_OK);
+  EXPECT_EQ(st.frames_written, 30u);
+  EXPECT_EQ(st.frames_dropped, 1u);
   const double seconds = static_cast<double>(ml2rec_clock_monotonic_ns() - t0) * 1e-9;
   ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
   ml2rec_session_destroy(s);
@@ -117,10 +189,15 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
   }
   EXPECT_GE(count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/gaze_behavior"), 1);
   EXPECT_EQ(count(vrs::RecordableTypeId::PoseRecordableClass, "magicleap2/head"), 30);
+  EXPECT_EQ(count(vrs::RecordableTypeId::RgbCameraRecordableClass, "magicleap2/rgb_cv"), 30);
   EXPECT_EQ(count(vrs::RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame"), 30);
   EXPECT_GE(count(vrs::RecordableTypeId::TimeRecordableClass, "magicleap2/time"), 4);
   ASSERT_EQ(counts.eyeWidthMax.size(), 1u);
   EXPECT_FLOAT_EQ(counts.eyeWidthMax[0], 0.03f);
+  ASSERT_EQ(counts.keyIndex.size(), 30u);
+  for (size_t i = 0; i < counts.keyIndex.size(); ++i) {
+    EXPECT_EQ(counts.keyIndex[i], i % 10);
+  }
   std::remove(path.c_str());
 }
 
@@ -147,6 +224,42 @@ TEST(Session, WritesEyeStaticDataThatArrivesLate) {
   ASSERT_EQ(counts.eyeWidthMax.size(), 2u);
   EXPECT_TRUE(std::isnan(counts.eyeWidthMax[0]));
   EXPECT_FLOAT_EQ(counts.eyeWidthMax[1], 0.03f);
+  std::remove(path.c_str());
+}
+
+TEST(Session, SavesTheBitrateItUses) {
+  const std::string path = tempPath("ml2rec_bitrate");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_CAMERA2;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 1440;
+  vc.height = 1080;
+  vc.fps = 30;
+  int32_t id = -1;
+  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);  // the default for 1440x1080 at 30
+  vc.kind = ML2REC_VIDEO_RGB_MR;
+  vc.bitrate_bps = 20000000;
+  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+  vc.bitrate_bps = 0x80000000u;  // what a negative C# value would become
+  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG);
+  // The host has no encoder; the session still writes the configuration records.
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_UNSUPPORTED);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  Counts counts;
+  Collector collector(counts);
+  for (auto id : reader.getStreams()) {
+    reader.setStreamPlayer(id, &collector);
+  }
+  reader.readAllRecords();
+  EXPECT_NEAR(counts.bitrateBps["magicleap2/rgb_cv"], 10000000, 1);
+  EXPECT_EQ(counts.bitrateBps["magicleap2/rgb_mr"], 20000000u);
   std::remove(path.c_str());
 }
 
@@ -299,6 +412,126 @@ TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
   EXPECT_EQ(reader.openFile(path), 0);
   EXPECT_FALSE(reader.getIndex().empty());
   std::remove(path.c_str());
+}
+
+TEST(Session, ReportsAFileThatCannotBeWritten) {
+  signal(SIGXFSZ, SIG_IGN);
+  rlimit original{};
+  getrlimit(RLIMIT_FSIZE, &original);
+  rlimit small = original;
+  small.rlim_cur = 1 << 20;
+  ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &small), 0);
+  const std::string path = tempPath("ml2rec_full");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  const int32_t id = addEncodedCv(s);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  ml2rec_frame_input in{};
+  EXPECT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+  int32_t status = ML2REC_OK;
+  for (int i = 0; i < 80 && status == ML2REC_OK; ++i) {
+    for (int n = 0; n < 10; ++n) writeEncoded(s, id, 16384);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    status = ml2rec_session_write_frame(s, &in);
+  }
+  EXPECT_EQ(status, ML2REC_ERR_IO);
+  for (int32_t i = 0; i < ml2rec_session_stream_count(s); ++i) {
+    ml2rec_stream_stats st{};
+    ml2rec_session_get_stats(s, i, &st);
+    EXPECT_EQ(st.state, ML2REC_STREAM_FAILED) << i;
+  }
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_ERR_IO);
+  ml2rec_session_destroy(s);
+  setrlimit(RLIMIT_FSIZE, &original);
+  std::remove(path.c_str());
+}
+
+TEST(Session, DestroyWaitsForAStopOnAnotherThread) {
+  fake_xr::install();
+  const std::string path = tempPath("ml2rec_destroy");
+  for (int i = 0; i < 20; ++i) {
+    ml2rec_session* s = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+    const int32_t id = addEncodedCv(s);
+    ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+    for (int n = 0; n < 4; ++n) {
+      writeEncoded(s, id, 4096);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::atomic<bool> inStop{false};
+    int result = 1;
+    std::thread stopper([&] {
+      inStop = true;
+      result = ml2rec_session_stop(s);
+    });
+    while (!inStop) {
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ml2rec_session_destroy(s);
+    stopper.join();
+    EXPECT_EQ(result, ML2REC_OK);
+  }
+  std::remove(path.c_str());
+}
+
+TEST(Session, RejectsCodecsOtherThanH265) {
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_CAMERA2;
+  vc.width = 1440;
+  vc.height = 1080;
+  vc.fps = 30;
+  int32_t id = -1;
+  for (uint32_t codec : {0u, 2u, 3u}) {  // 2 was H.264
+    vc.codec = codec;
+    EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG) << codec;
+  }
+  vc.codec = ML2REC_CODEC_H265;
+  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+  ml2rec_session_destroy(s);
+}
+
+TEST(Session, RejectsAnUnknownVideoKind) {
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.source = ML2REC_SOURCE_CAMERA2;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 1440;
+  vc.height = 1080;
+  vc.fps = 30;
+  int32_t id = -1;
+  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG);
+  ml2rec_session_destroy(s);
+}
+
+TEST(Session, RejectsTwoStreamsWithOneLabel) {
+  fake_xr::install();
+  for (const char* label : {"rgb_cv", "unity_frame", "stats"}) {
+    const std::string path = tempPath("ml2rec_label");
+    ml2rec_session* s = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+    ml2rec_video_config vc{};
+    vc.kind = ML2REC_VIDEO_RGB_CV;
+    vc.source = ML2REC_SOURCE_ENCODED;
+    vc.codec = ML2REC_CODEC_H265;
+    vc.width = 64;
+    vc.height = 64;
+    vc.fps = 30;
+    vc.label = "rgb_cv";
+    int32_t id = -1;
+    ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+    vc.kind = ML2REC_VIDEO_RGB_MR;
+    vc.label = label;
+    ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+    EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(ml2rec_last_error()).find(label), std::string::npos);
+    EXPECT_NE(std::remove(path.c_str()), 0);
+    EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_STATE);
+    ml2rec_session_destroy(s);
+  }
 }
 
 TEST(Session, RejectsConfigurationAfterStart) {

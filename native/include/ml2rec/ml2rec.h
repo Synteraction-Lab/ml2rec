@@ -43,6 +43,9 @@ ML2REC_API const char* ml2rec_version_string(void);
 ML2REC_API const char* ml2rec_last_error(void);
 
 enum ml2rec_struct_id {
+  ML2REC_STRUCT_VIDEO_CONFIG = 1,
+  ML2REC_STRUCT_IMAGE_FRAME = 2,
+  ML2REC_STRUCT_ENCODED_FRAME = 3,
   ML2REC_STRUCT_FRAME_INPUT = 4,
   ML2REC_STRUCT_STREAM_STATS = 5,
   ML2REC_STRUCT_XR_HANDLES = 6,
@@ -89,11 +92,49 @@ enum ml2rec_xr_stream_flags {
 };
 ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags);
 
+typedef enum ml2rec_video_kind {
+  ML2REC_VIDEO_RGB_CV = 1,
+  ML2REC_VIDEO_RGB_MR = 2,
+} ml2rec_video_kind;
+
+typedef enum ml2rec_video_source {
+  /* The caller writes already-encoded frames (ml2rec_video_write_encoded). Used by host tests. */
+  ML2REC_SOURCE_ENCODED = 0,
+  /* The caller submits raw frames (ml2rec_video_submit_frame); the core encodes them. */
+  ML2REC_SOURCE_BUFFER = 1,
+  /* The core opens the camera through Camera2 and feeds the encoder's input surface. */
+  ML2REC_SOURCE_CAMERA2 = 2,
+} ml2rec_video_source;
+
+typedef enum ml2rec_codec {
+  ML2REC_CODEC_H265 = 1,  /* the only one */
+} ml2rec_codec;
+
+typedef struct ml2rec_video_config {
+  uint32_t kind;          /* ml2rec_video_kind */
+  uint32_t source;        /* ml2rec_video_source */
+  uint32_t codec;         /* ml2rec_codec */
+  uint32_t width;
+  uint32_t height;
+  uint32_t bitrate_bps;   /* target, up to INT32_MAX; 0: default for the size and rate. On ML2, H.265
+                             up to 40 Mb/s is exact; at 80 the encoder's rate control breaks down. */
+  float fps;
+  uint32_t mr_capture_mode; /* RGB_MR with source CAMERA2: 0 mixed reality, 1 virtual only, 2 camera
+                               only */
+  uint32_t keyframe_interval_frames; /* 0: one second */
+  const char* label;      /* stream label, for example "rgb_cv"; every stream needs its own */
+} ml2rec_video_config;
+
+ML2REC_API int32_t ml2rec_session_add_video(ml2rec_session* s, const ml2rec_video_config* config,
+                                            int32_t* out_stream);
+
 /* Opens the file and starts the streams. ERR_INVALID_ARG, with no file, if two streams share a
- * label. */
+ * label. Cameras (source CAMERA2) open in the background: one that cannot be opened shows as
+ * ML2REC_STREAM_FAILED in its stats, not in the return value. */
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
-/* Stops the streams and closes the file. May run on any thread: stop calling write_frame first;
- * get_stats stays valid until destroy. */
+/* Stops the streams and closes the file. Takes most of a second with cameras. May run on any thread:
+ * stop calling write_frame first; submit_frame drops its frames from then on, and get_stats stays
+ * valid until destroy. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
 
 /* ---- Per-frame input (one call per Unity frame) ------------------------------------------ */
@@ -114,6 +155,52 @@ typedef struct ml2rec_frame_input {
  * a write to the file has failed (checked once a second): every stream is then FAILED, and nothing
  * more is recorded. */
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);
+
+/* ---- Video input ------------------------------------------------------------------------- */
+
+typedef enum ml2rec_pixel_format {
+  ML2REC_PIXEL_YUV_420_888 = 1, /* three planes with row and pixel strides (Android YUV_420_888) */
+  ML2REC_PIXEL_NV12 = 2,
+} ml2rec_pixel_format;
+
+typedef enum ml2rec_time_source {
+  ML2REC_TIME_MONOTONIC = 0,
+  ML2REC_TIME_MLTIME = 1,     /* Magic Leap MLTime (== XrTime) */
+  ML2REC_TIME_BOOTTIME = 2,
+} ml2rec_time_source;
+
+typedef struct ml2rec_image_frame {
+  int64_t raw_capture_time_ns;  /* capture time in time_source's clock */
+  uint64_t frame_number;
+  const uint8_t* plane_data[3];
+  uint32_t plane_row_stride[3];
+  uint32_t plane_pixel_stride[3];
+  uint32_t width;
+  uint32_t height;
+  uint32_t pixel_format;        /* ml2rec_pixel_format */
+  uint32_t time_source;         /* ml2rec_time_source */
+  uint32_t intrinsics_valid;
+  float intrinsics[12];         /* width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3 */
+  double exposure_s;            /* NaN if unknown */
+  double gain;                  /* NaN if unknown */
+} ml2rec_image_frame;
+
+/* Called on the camera's thread. Copies the frame into an encoder input buffer and returns; if
+ * none is free the frame is dropped and counted. */
+ML2REC_API int32_t ml2rec_video_submit_frame(ml2rec_session* s, int32_t stream,
+                                             const ml2rec_image_frame* frame);
+
+typedef struct ml2rec_encoded_frame {
+  int64_t capture_t_ns;
+  int64_t raw_capture_time_ns;
+  uint64_t frame_number;
+  const uint8_t* data;          /* Annex-B NAL units; keyframes start with the parameter sets */
+  uint32_t size;
+  uint32_t is_keyframe;
+} ml2rec_encoded_frame;
+
+ML2REC_API int32_t ml2rec_video_write_encoded(ml2rec_session* s, int32_t stream,
+                                              const ml2rec_encoded_frame* frame);
 
 /* ---- Health ------------------------------------------------------------------------------ */
 

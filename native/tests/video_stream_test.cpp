@@ -1,0 +1,108 @@
+#include "video_stream.h"
+
+#include <gtest/gtest.h>
+
+#include <vector>
+
+#include "clock.h"
+
+namespace ml2rec {
+namespace {
+
+class VideoStreamTest : public ::testing::Test {
+ protected:
+  VideoStreamTest() : stream_(config(), [this] { return backlog_; }) {
+    stream_.setConfigTime(t0_);
+    stream_.start();
+  }
+
+  static ml2rec_video_config config() {
+    ml2rec_video_config c{};
+    c.kind = ML2REC_VIDEO_RGB_CV;
+    c.source = ML2REC_SOURCE_ENCODED;
+    c.codec = ML2REC_CODEC_H265;
+    c.width = 64;
+    c.height = 48;
+    c.fps = 30;
+    return c;
+  }
+
+  // Offers frame i of a 30 fps stream. Returns whether it was written.
+  bool offer(int i, bool keyframe, int64_t offsetNs = 0) {
+    const std::vector<uint8_t> nal = {0, 0, 0, 1, static_cast<uint8_t>((keyframe ? 32 : 1) << 1), 1};
+    FrameMeta meta;
+    meta.captureTNs = t0_ + i * 33333333LL + offsetNs;
+    const uint64_t before = stream_.counters().framesWritten;
+    stream_.writeEncoded(nal.data(), nal.size(), keyframe, meta.captureTNs / 1000, meta);
+    return stream_.counters().framesWritten == before + 1;
+  }
+
+  const int64_t t0_ = monotonicNs();
+  uint64_t backlog_ = 0;
+  VideoStream stream_;
+};
+
+TEST_F(VideoStreamTest, WritesNothingAfterALostFrameUntilAKeyframe) {
+  EXPECT_FALSE(offer(0, false));
+  EXPECT_TRUE(offer(1, true));
+  EXPECT_TRUE(offer(2, false));
+  stream_.encodedFrameLost();  // frame 3
+  EXPECT_FALSE(offer(4, false));
+  EXPECT_FALSE(offer(5, false));
+  EXPECT_TRUE(offer(6, true));
+  EXPECT_TRUE(offer(7, false));
+  EXPECT_EQ(stream_.counters().framesDropped, 3u);
+}
+
+TEST_F(VideoStreamTest, AFrameDroppedForTheBacklogEndsTheGroupToo) {
+  EXPECT_TRUE(offer(0, true));
+  backlog_ = kMaxWriterBacklogBytes + 1;
+  EXPECT_FALSE(offer(1, false));
+  backlog_ = 0;
+  EXPECT_FALSE(offer(2, false));
+  EXPECT_TRUE(offer(3, true));
+  EXPECT_TRUE(offer(4, false));
+}
+
+TEST_F(VideoStreamTest, AFrameOutOfOrderEndsTheGroupToo) {
+  EXPECT_TRUE(offer(0, true));
+  EXPECT_TRUE(offer(2, false));
+  EXPECT_FALSE(offer(1, false));
+  EXPECT_FALSE(offer(3, false));
+  EXPECT_TRUE(offer(4, true));
+}
+
+TEST_F(VideoStreamTest, KeepsItsFailure) {
+  stream_.fail();
+  stream_.updateHealth(t0_ + 1000000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
+  offer(0, true);
+  stream_.updateHealth(t0_ + 10000000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
+  stream_.stop();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
+}
+
+TEST_F(VideoStreamTest, KeepsThatItGaveNoData) {
+  stream_.updateHealth(t0_ + 3000000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
+  stream_.stop();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
+}
+
+TEST_F(VideoStreamTest, IsIdleAfterAStopWithoutAProblem) {
+  offer(0, true);
+  stream_.stop();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_IDLE);
+}
+
+TEST_F(VideoStreamTest, FramesCapturedBeforeTheSessionAreNotWritten) {
+  EXPECT_FALSE(offer(0, true, -60000000));
+  EXPECT_FALSE(offer(1, false, -60000000));
+  EXPECT_FALSE(offer(2, false));  // its keyframe was not written
+  EXPECT_TRUE(offer(3, true));
+  EXPECT_EQ(stream_.counters().framesDropped, 3u);
+}
+
+}  // namespace
+}  // namespace ml2rec

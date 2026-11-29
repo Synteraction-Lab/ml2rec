@@ -14,6 +14,7 @@
 #include <vrs/RecordFileWriter.h>
 
 #include "streams.h"
+#include "video_stream.h"
 
 namespace ml2rec {
 
@@ -24,10 +25,13 @@ class Session {
 
   int setTag(const std::string& key, const std::string& value);
   int enableXrStreams(uint32_t flags);
+  int addVideo(const ml2rec_video_config& config, int32_t* outStream);
   int start(const std::string& path);
   int stop();
 
   int writeFrame(const ml2rec_frame_input& input);
+  int submitFrame(int32_t stream, const ml2rec_image_frame& frame);
+  int writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame);
   int32_t streamCount() const { return static_cast<int32_t>(streams_.size()); }
   int streamLabel(int32_t stream, char* out, uint32_t capacity) const;
   int stats(int32_t stream, ml2rec_stream_stats* out);
@@ -42,6 +46,8 @@ class Session {
     streams_.push_back(std::move(stream));
     return raw;
   }
+  int32_t lastIndex() const { return streamCount() - 1; }
+  VideoStream* video(int32_t stream);  // null if it is not a video stream
   int startStreams(const std::string& path);
   void joinThreads();
   void checkFile();
