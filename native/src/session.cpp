@@ -22,6 +22,14 @@ constexpr auto kEyePollPeriod = std::chrono::milliseconds(2);
 // rate so the stream still shows it.
 constexpr int64_t kEyeFallbackPeriodNs = 16666667;
 
+bool wantsCamera2Twins(const ml2rec_video_config& c) {
+  return c.source == ML2REC_SOURCE_CAMERA2 && c.twin_every_n > 0;
+}
+
+bool isCamera2MixedReality(const ml2rec_video_config& c) {
+  return c.source == ML2REC_SOURCE_CAMERA2 && (c.kind == ML2REC_VIDEO_RGB_MR || c.camera2_id == 3);
+}
+
 }  // namespace
 
 Session::Session() {
@@ -67,6 +75,18 @@ int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
   }
   if (config.width == 0 || config.height == 0 || !(config.fps > 0) ||
       config.bitrate_bps > INT32_MAX) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  // Camera2 twins come from a second camera that the mixed reality camera evicts, and the mixed
+  // reality camera itself has no second one.
+  bool twins = wantsCamera2Twins(config), mixedReality = isCamera2MixedReality(config);
+  for (const VideoStream* v : videos_) {
+    if (v != nullptr) {
+      twins |= wantsCamera2Twins(v->config());
+      mixedReality |= isCamera2MixedReality(v->config());
+    }
+  }
+  if (twins && mixedReality) {
     return ML2REC_ERR_INVALID_ARG;
   }
   auto stream = std::make_unique<VideoStream>(

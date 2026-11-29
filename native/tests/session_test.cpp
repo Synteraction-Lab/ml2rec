@@ -235,6 +235,44 @@ TEST(Session, SavesTheBitrateItUses) {
   std::remove(path.c_str());
 }
 
+TEST(Session, RejectsCamera2TwinsBesideMixedReality) {
+  ml2rec_video_config cv{};
+  cv.kind = ML2REC_VIDEO_RGB_CV;
+  cv.source = ML2REC_SOURCE_CAMERA2;
+  cv.codec = ML2REC_CODEC_H265;
+  cv.width = 1440;
+  cv.height = 1080;
+  cv.fps = 30;
+  cv.twin_every_n = 10;
+  ml2rec_video_config mr = cv;
+  mr.kind = ML2REC_VIDEO_RGB_MR;
+  mr.twin_every_n = 0;
+  auto add = [](const std::vector<ml2rec_video_config>& configs) {
+    ml2rec_session* s = nullptr;
+    ml2rec_session_create(&s);
+    int status = ML2REC_OK;
+    int32_t id = -1;
+    for (const auto& c : configs) {
+      status = ml2rec_session_add_video(s, &c, &id);
+    }
+    ml2rec_session_destroy(s);
+    return status;  // of the last one
+  };
+  EXPECT_EQ(add({cv}), ML2REC_OK);
+  EXPECT_EQ(add({cv, mr}), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(add({mr, cv}), ML2REC_ERR_INVALID_ARG);
+  ml2rec_video_config mrTwin = mr;
+  mrTwin.twin_every_n = 10;
+  EXPECT_EQ(add({mrTwin}), ML2REC_ERR_INVALID_ARG);
+  ml2rec_video_config plainCv = cv;
+  plainCv.twin_every_n = 0;
+  EXPECT_EQ(add({plainCv, mr}), ML2REC_OK);
+  // Frames the caller submits need no second camera.
+  ml2rec_video_config bufferCv = cv, bufferMr = mr;
+  bufferCv.source = bufferMr.source = ML2REC_SOURCE_BUFFER;
+  EXPECT_EQ(add({bufferCv, bufferMr}), ML2REC_OK);
+}
+
 TEST(Session, RejectsConfigurationAfterStart) {
   const std::string path = tempPath("ml2rec_state");
   ml2rec_session* s = nullptr;

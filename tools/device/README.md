@@ -55,7 +55,8 @@ build-up or slow memory growth; before long study sessions, repeat it once with 
 - `rgb camera2|mlcamera|none`, `streams cv`, `mr` or `cv,mr`
 - `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default about 4.7 Mb/s),
   `codec h264`
-- `twin N` saves every Nth CV frame as raw NV12 next to the video
+- `twin N` saves every Nth CV frame as raw NV12 next to the video. With `rgb camera2` it needs
+  `streams cv`: the raw frames come from a second camera that the MR camera evicts
 - `duration` in seconds (default 600), `target 0` hides the fixation dot, `quit 0` keeps the app
   open after the run
 

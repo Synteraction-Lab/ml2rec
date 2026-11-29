@@ -49,26 +49,12 @@ int Camera2Source::start(ANativeWindow* encoderSurface, bool withTap) {
   ACaptureSessionOutput_create(encoderSurface, &encoderOutput_);
   ACaptureSessionOutputContainer_add(outputs_, encoderOutput_);
   ACameraOutputTarget_create(encoderSurface, &encoderTarget_);
-  if (withTap) {
-    if (AImageReader_new(static_cast<int32_t>(cfg_.width), static_cast<int32_t>(cfg_.height),
-                         AIMAGE_FORMAT_YUV_420_888, 4, &tap_) == AMEDIA_OK) {
-      AImageReader_ImageListener listener{this, &Camera2Source::onImage};
-      AImageReader_setImageListener(tap_, &listener);
-      AImageReader_getWindow(tap_, &tapWindow_);
-      ACaptureSessionOutput_create(tapWindow_, &tapOutput_);
-      ACaptureSessionOutputContainer_add(outputs_, tapOutput_);
-      ACameraOutputTarget_create(tapWindow_, &tapTarget_);
-    }
-  }
   st = ACameraDevice_createCaptureRequest(device_, TEMPLATE_RECORD, &request_);
   if (st != ACAMERA_OK) {
     LOGW("createCaptureRequest failed: %d", st);
     return ML2REC_ERR_DEVICE;
   }
   ACaptureRequest_addTarget(request_, encoderTarget_);
-  if (tapTarget_ != nullptr) {
-    ACaptureRequest_addTarget(request_, tapTarget_);
-  }
   const int32_t fps = static_cast<int32_t>(std::lround(cfg_.fps));
   const int32_t range[2] = {fps, fps};
   ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, range);
@@ -101,10 +87,80 @@ int Camera2Source::start(ANativeWindow* encoderSurface, bool withTap) {
   }
   LOGI("camera %s streaming %ux%u at %d fps (timestamp source %d)", id.c_str(), cfg_.width,
        cfg_.height, fps, timestampSource_);
+  if (withTap && !startTap()) {
+    LOGW("twin frames are off: the tap camera did not start");
+    stopTap();  // the recording itself goes on
+  }
   return ML2REC_OK;
 }
 
+bool Camera2Source::startTap() {
+  tapDeviceCallbacks_.context = this;
+  tapDeviceCallbacks_.onDisconnected = [](void*, ACameraDevice*) {
+    LOGW("tap camera disconnected: no more twin frames");
+  };
+  tapDeviceCallbacks_.onError = [](void*, ACameraDevice*, int error) {
+    LOGW("tap camera error %d", error);
+  };
+  ANativeWindow* window = nullptr;
+  const int32_t fps = static_cast<int32_t>(std::lround(cfg_.fps));
+  const int32_t range[2] = {fps, fps};
+  AImageReader_ImageListener listener{this, &Camera2Source::onImage};
+  return AImageReader_new(static_cast<int32_t>(cfg_.width), static_cast<int32_t>(cfg_.height),
+                          AIMAGE_FORMAT_YUV_420_888, 4, &tap_) == AMEDIA_OK &&
+         AImageReader_setImageListener(tap_, &listener) == AMEDIA_OK &&
+         AImageReader_getWindow(tap_, &window) == AMEDIA_OK &&
+         ACameraManager_openCamera(manager_, "0", &tapDeviceCallbacks_, &tapDevice_) ==
+             ACAMERA_OK &&
+         ACaptureSessionOutputContainer_create(&tapOutputs_) == ACAMERA_OK &&
+         ACaptureSessionOutput_create(window, &tapOutput_) == ACAMERA_OK &&
+         ACaptureSessionOutputContainer_add(tapOutputs_, tapOutput_) == ACAMERA_OK &&
+         ACameraOutputTarget_create(window, &tapTarget_) == ACAMERA_OK &&
+         ACameraDevice_createCaptureRequest(tapDevice_, TEMPLATE_RECORD, &tapRequest_) ==
+             ACAMERA_OK &&
+         ACaptureRequest_addTarget(tapRequest_, tapTarget_) == ACAMERA_OK &&
+         ACaptureRequest_setEntry_i32(tapRequest_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2,
+                                      range) == ACAMERA_OK &&
+         ACameraDevice_createCaptureSession(tapDevice_, tapOutputs_, &sessionCallbacks_,
+                                            &tapSession_) == ACAMERA_OK &&
+         ACameraCaptureSession_setRepeatingRequest(tapSession_, nullptr, 1, &tapRequest_,
+                                                   nullptr) == ACAMERA_OK;
+}
+
+void Camera2Source::stopTap() {
+  if (tapSession_ != nullptr) {
+    ACameraCaptureSession_stopRepeating(tapSession_);
+    ACameraCaptureSession_close(tapSession_);
+    tapSession_ = nullptr;
+  }
+  if (tapDevice_ != nullptr) {
+    ACameraDevice_close(tapDevice_);
+    tapDevice_ = nullptr;
+  }
+  if (tapRequest_ != nullptr) {
+    ACaptureRequest_free(tapRequest_);
+    tapRequest_ = nullptr;
+  }
+  if (tapTarget_ != nullptr) {
+    ACameraOutputTarget_free(tapTarget_);
+    tapTarget_ = nullptr;
+  }
+  if (tapOutput_ != nullptr) {
+    ACaptureSessionOutput_free(tapOutput_);
+    tapOutput_ = nullptr;
+  }
+  if (tapOutputs_ != nullptr) {
+    ACaptureSessionOutputContainer_free(tapOutputs_);
+    tapOutputs_ = nullptr;
+  }
+  if (tap_ != nullptr) {
+    AImageReader_delete(tap_);
+    tap_ = nullptr;
+  }
+}
+
 void Camera2Source::stop() {
+  stopTap();
   if (session_ != nullptr) {
     ACameraCaptureSession_stopRepeating(session_);
     ACameraCaptureSession_close(session_);
@@ -118,26 +174,17 @@ void Camera2Source::stop() {
     ACaptureRequest_free(request_);
     request_ = nullptr;
   }
-  for (ACameraOutputTarget** t : {&encoderTarget_, &tapTarget_}) {
-    if (*t != nullptr) {
-      ACameraOutputTarget_free(*t);
-      *t = nullptr;
-    }
+  if (encoderTarget_ != nullptr) {
+    ACameraOutputTarget_free(encoderTarget_);
+    encoderTarget_ = nullptr;
   }
-  for (ACaptureSessionOutput** o : {&encoderOutput_, &tapOutput_}) {
-    if (*o != nullptr) {
-      ACaptureSessionOutput_free(*o);
-      *o = nullptr;
-    }
+  if (encoderOutput_ != nullptr) {
+    ACaptureSessionOutput_free(encoderOutput_);
+    encoderOutput_ = nullptr;
   }
   if (outputs_ != nullptr) {
     ACaptureSessionOutputContainer_free(outputs_);
     outputs_ = nullptr;
-  }
-  if (tap_ != nullptr) {
-    AImageReader_delete(tap_);
-    tap_ = nullptr;
-    tapWindow_ = nullptr;
   }
   if (manager_ != nullptr) {
     ACameraManager_delete(manager_);

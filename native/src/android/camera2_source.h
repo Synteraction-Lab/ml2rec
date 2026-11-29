@@ -28,8 +28,8 @@ class Camera2Source {
   Camera2Source(VideoPipeline& pipeline, const ml2rec_video_config& config);
   ~Camera2Source();
 
-  // Opens the camera and starts a repeating request into `encoderSurface` (and a CPU tap for
-  // twin frames when `withTap`).
+  // Opens the camera and starts a repeating request into `encoderSurface`. With `withTap`, also
+  // starts the twin tap.
   int start(ANativeWindow* encoderSurface, bool withTap);
   void stop();
 
@@ -42,6 +42,12 @@ class Camera2Source {
                            int64_t);
   static void onImage(void* ctx, AImageReader* reader);
   void handleResult(const ACameraMetadata* result);
+  // Twin frames come from camera id 0, which shares the sensor with id 1: the same frames with
+  // the same sensor timestamps. ML2's camera HAL fills only one output of a request that targets
+  // the encoder surface and a reader (the other stays black, at random), so the reader cannot be
+  // an output of the recording camera.
+  bool startTap();
+  void stopTap();
 
   VideoPipeline& pipeline_;
   ml2rec_video_config cfg_;
@@ -50,13 +56,18 @@ class Camera2Source {
   ACameraDevice* device_ = nullptr;
   ACaptureSessionOutputContainer* outputs_ = nullptr;
   ACaptureSessionOutput* encoderOutput_ = nullptr;
-  ACaptureSessionOutput* tapOutput_ = nullptr;
   ACameraOutputTarget* encoderTarget_ = nullptr;
-  ACameraOutputTarget* tapTarget_ = nullptr;
   ACaptureRequest* request_ = nullptr;
   ACameraCaptureSession* session_ = nullptr;
+
+  ACameraDevice* tapDevice_ = nullptr;
+  ACaptureSessionOutputContainer* tapOutputs_ = nullptr;
+  ACaptureSessionOutput* tapOutput_ = nullptr;
+  ACameraOutputTarget* tapTarget_ = nullptr;
+  ACaptureRequest* tapRequest_ = nullptr;
+  ACameraCaptureSession* tapSession_ = nullptr;
   AImageReader* tap_ = nullptr;
-  ANativeWindow* tapWindow_ = nullptr;
+  ACameraDevice_StateCallbacks tapDeviceCallbacks_{};
   std::atomic<uint64_t> tapCount_{0};
   int32_t timestampSource_ = 0;  // ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE
   ACameraDevice_StateCallbacks deviceCallbacks_{};

@@ -19,7 +19,10 @@ namespace Ml2Rec
         public int BitrateBps;
         /// <summary>Mixed reality only: 0 mixed reality, 1 virtual only, 2 camera only.</summary>
         public int MrCaptureMode;
-        /// <summary>Save every Nth source frame as raw NV12 into TwinDir; 0 turns it off.</summary>
+        /// <summary>
+        /// Save every Nth source frame as raw NV12 into TwinDir; 0 turns it off. With Camera2, only
+        /// for a CV stream in a session without an MR stream.
+        /// </summary>
         public int TwinEveryN;
         public string TwinDir;
         public string Label;
