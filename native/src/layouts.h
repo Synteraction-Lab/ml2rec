@@ -82,6 +82,7 @@ struct EyeSide : public vrs::DataLayoutStruct {
   vrs::DataPieceValue<vrs::Point3Df> directionInHead{"direction_in_head"};
   vrs::DataPieceValue<vrs::Point4Df> qxyzwInHead{"qxyzw_in_head"};
   vrs::DataPieceValue<vrs::Bool> geometricValid{"geometric_valid"};
+  // Not the gaze's time: openness, eye-in-skull and pupil values are older than the gaze sample.
   vrs::DataPieceValue<int64_t> geometricTimestampNs{"geometric_timestamp_ns"};
   vrs::DataPieceValue<float> openness{"openness"};
   vrs::DataPieceValue<vrs::Point2Df> eyeInSkullXy{"eye_in_skull_xy"};
@@ -204,6 +205,7 @@ struct Stats : public vrs::AutoDataLayout {
   vrs::DataPieceVector<uint64_t> framesWritten{"frames_written"};
   vrs::DataPieceVector<uint64_t> framesDropped{"frames_dropped"};
   vrs::DataPieceVector<uint64_t> bytesWritten{"bytes_written"};
+  // Bytes handed to the writer thread and not yet written; records younger than 2 s are not counted.
   vrs::DataPieceValue<uint64_t> writerQueueBytes{"writer_queue_bytes"};
   vrs::DataPieceValue<double> processUserCpuS{"process_user_cpu_s"};
   vrs::DataPieceValue<double> processSystemCpuS{"process_system_cpu_s"};

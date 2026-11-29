@@ -15,6 +15,7 @@
 #include "android/ml_perception.h"
 #include "clock.h"
 #include "hevc_sps.h"
+#include "thread_name.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ml2rec", __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "ml2rec", __VA_ARGS__)
@@ -117,6 +118,7 @@ void TwinWriter::offer(const uint8_t* const planes[3], const uint32_t rowStride[
 }
 
 void TwinWriter::run() {
+  nameThread("ml2rec-twin");
   std::unique_lock<std::mutex> lock(mutex_);
   while (true) {
     Slot* full = nullptr;
@@ -231,6 +233,7 @@ int VideoPipeline::start() {
 }
 
 void VideoPipeline::startCamera() {
+  nameThread("ml2rec-camera");
   camera_ = std::make_unique<Camera2Source>(*this, cfg_);
   if (camera_->start(inputSurface_, cfg_.twin_every_n > 0) != ML2REC_OK) {
     stream_.counters().state = ML2REC_STREAM_FAILED;
@@ -371,6 +374,7 @@ const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size
 }
 
 void VideoPipeline::drain() {
+  nameThread("ml2rec-encode");
   const auto metaWait = stream_.source() == ML2REC_SOURCE_CAMERA2 ? kCaptureResultWait
                                                                 : std::chrono::milliseconds(0);
   int64_t giveUpNs = 0;  // set once the input has ended: stop waiting for end-of-stream then

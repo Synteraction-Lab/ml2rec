@@ -99,11 +99,11 @@ their `label`.
 | `direction_in_head` | float32[3] |  |
 | `qxyzw_in_head` | float32[4] |  |
 | `geometric_valid` | bool |  |
-| `geometric_timestamp_ns` | int64 |  |
+| `geometric_timestamp_ns` | int64 | The time of the openness and eye-in-skull values, not of the gaze: 83 ms older in the headset tests (median). |
 | `openness` | float32 |  |
 | `eye_in_skull_xy` | float32[2] |  |
 | `pupil_valid` | bool |  |
-| `pupil_timestamp_ns` | int64 |  |
+| `pupil_timestamp_ns` | int64 | The time of the pupil values, not of the gaze: 83 ms older in the headset tests (median). |
 | `pupil_diameter` | float32 | unit not documented by the SDK |
 
 ### EyeGaze (version 1)
@@ -211,7 +211,7 @@ their `label`.
 | `frames_written` | vector<uint64> |  |
 | `frames_dropped` | vector<uint64> |  |
 | `bytes_written` | vector<uint64> |  |
-| `writer_queue_bytes` | uint64 |  |
+| `writer_queue_bytes` | uint64 | Bytes handed to the writer thread and not yet written. Records younger than 2 s wait elsewhere and are not counted. |
 | `process_user_cpu_s` | float64 |  |
 | `process_system_cpu_s` | float64 |  |
 | `process_max_rss_kb` | int64 |  |

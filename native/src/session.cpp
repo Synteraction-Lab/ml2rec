@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "clock.h"
+#include "thread_name.h"
 
 namespace ml2rec {
 
@@ -250,6 +251,7 @@ void Session::writeClockPairs() {
 }
 
 void Session::housekeeping() {
+  nameThread("ml2rec-house");
   std::vector<const StreamCounters*> counters;
   for (auto& s : streams_) {
     counters.push_back(&s->counters());
@@ -269,6 +271,7 @@ void Session::housekeeping() {
 }
 
 void Session::pollEye() {
+  nameThread("ml2rec-eye");
   XrReader& xr = XrReader::get();
   int64_t lastGazeXrTime = 0;
   int64_t lastFallbackNs = 0;
