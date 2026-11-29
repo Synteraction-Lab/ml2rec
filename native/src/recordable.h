@@ -31,6 +31,9 @@ struct StreamCounters {
   }
 };
 
+// A stream that writes nothing for this long has no data.
+constexpr int64_t kNoDataNs = 2000000000LL;
+
 class StreamBase : public vrs::Recordable {
  public:
   StreamBase(vrs::RecordableTypeId typeId, const std::string& flavor, std::string label)
@@ -42,8 +45,24 @@ class StreamBase : public vrs::Recordable {
   StreamCounters& counters() { return counters_; }
 
   // Called after the file is created and before data flows; stop() before the file closes.
-  virtual int start() { counters_.state = 1; return ML2REC_OK; }
-  virtual void stop() { counters_.state = 0; }
+  virtual int start() { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
+  virtual void stop() { counters_.state = ML2REC_STREAM_IDLE; }
+
+  // Called about once a second while recording, by one thread. Tells a running stream that stopped
+  // writing from one that writes.
+  void updateHealth(int64_t nowNs) {
+    const uint64_t written = counters_.framesWritten.load();
+    if (written != healthWritten_ || healthNs_ == 0) {
+      healthWritten_ = written;
+      healthNs_ = written > 0 ? nowNs : configTNs_;
+    }
+    const uint32_t state = counters_.state.load();
+    if (state == ML2REC_STREAM_RUNNING && nowNs - healthNs_ > kNoDataNs) {
+      counters_.state = ML2REC_STREAM_NO_DATA;
+    } else if (state == ML2REC_STREAM_NO_DATA && nowNs - healthNs_ <= kNoDataNs) {
+      counters_.state = ML2REC_STREAM_RUNNING;
+    }
+  }
 
   // Time of the configuration record: the session start.
   void setConfigTime(int64_t tNs) {
@@ -62,6 +81,8 @@ class StreamBase : public vrs::Recordable {
 
   int64_t configTNs_ = 0;
   double configTimeS_ = 0;
+  uint64_t healthWritten_ = 0;
+  int64_t healthNs_ = 0;
   std::string label_;
   StreamCounters counters_;
 };

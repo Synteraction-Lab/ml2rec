@@ -108,14 +108,14 @@ int VideoStream::start() {
     pipeline_ = std::make_unique<VideoPipeline>(*this);
     const int status = pipeline_->start();
     if (status != ML2REC_OK) {
-      counters_.state = 2;
+      counters_.state = ML2REC_STREAM_FAILED;
       pipeline_.reset();
       return status;
     }
   }
 #else
   if (source_ != ML2REC_SOURCE_ENCODED) {
-    counters_.state = 2;
+    counters_.state = ML2REC_STREAM_FAILED;
     return ML2REC_ERR_UNSUPPORTED;
   }
 #endif

@@ -273,6 +273,63 @@ TEST(Session, RejectsCamera2TwinsBesideMixedReality) {
   EXPECT_EQ(add({bufferCv, bufferMr}), ML2REC_OK);
 }
 
+TEST(Session, ReportsAStreamThatGivesNoData) {
+  PFN_xrWaitFrame waitFrame = fake_xr::install();
+  fake_xr::gEyeTrackerDenied = true;
+  ml2rec_xr_handles handles{0x1, 0x7, 0x3, 0};  // a new session, so the tracker is created again
+  ml2rec_xr_set_handles(&handles);
+  const std::string path = tempPath("ml2rec_nodata");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_HEAD_POSE),
+            ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_stream_count(s), 0);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+
+  std::map<std::string, int32_t> index;
+  const int32_t count = ml2rec_session_stream_count(s);
+  for (int32_t i = 0; i < count; ++i) {
+    char label[64];
+    ASSERT_EQ(ml2rec_session_stream_label(s, i, label, sizeof(label)), ML2REC_OK);
+    index[label] = i;
+  }
+  ASSERT_TRUE(index.count("eye_gaze"));
+  ASSERT_TRUE(index.count("head_pose"));
+  char tiny[4];
+  EXPECT_EQ(ml2rec_session_stream_label(s, index["eye_gaze"], tiny, sizeof(tiny)),
+            ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_stream_label(s, count, tiny, sizeof(tiny)), ML2REC_ERR_INVALID_ARG);
+
+  auto state = [&](const char* label) {
+    ml2rec_stream_stats st{};
+    EXPECT_EQ(ml2rec_session_get_stats(s, index[label], &st), ML2REC_OK);
+    return st.state;
+  };
+  auto run = [&](int ms) {
+    for (int i = 0; i < ms / 16; ++i) {
+      fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
+      XrFrameState frameState{XR_TYPE_FRAME_STATE};
+      waitFrame(nullptr, nullptr, &frameState);
+      ml2rec_frame_input in{};
+      ml2rec_session_write_frame(s, &in);
+      std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+  };
+  run(500);
+  EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_RUNNING);  // still within the start-up time
+  run(3500);
+  EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_NO_DATA);
+  EXPECT_EQ(state("head_pose"), ML2REC_STREAM_RUNNING);
+  EXPECT_EQ(state("stats"), ML2REC_STREAM_RUNNING);
+
+  fake_xr::gEyeTrackerDenied = false;  // the permission is granted while recording
+  run(3000);
+  EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_RUNNING);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
 TEST(Session, RejectsConfigurationAfterStart) {
   const std::string path = tempPath("ml2rec_state");
   ml2rec_session* s = nullptr;

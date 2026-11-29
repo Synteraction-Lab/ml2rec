@@ -26,6 +26,8 @@ inline XrTime gDisplayTime = 0;
 inline int64_t gTrackerCalls = 0;
 // The static data fails this many times before it succeeds, like a tracker still starting up.
 inline int gStaticDataFailures = 0;
+// Creating the tracker fails, as it does when the eye-tracking permission is denied.
+inline bool gEyeTrackerDenied = false;
 
 // The time of the latest tracker sample available now, as this call reports it.
 inline XrTime trackerSampleTime() {
@@ -74,6 +76,9 @@ inline XrResult XRAPI_CALL timespecToTime(XrInstance, const timespec* ts, XrTime
 
 inline XrResult XRAPI_CALL createEyeTracker(XrSession, const XrEyeTrackerCreateInfoML*,
                                             XrEyeTrackerML* out) {
+  if (gEyeTrackerDenied) {
+    return XR_ERROR_PERMISSION_INSUFFICIENT;
+  }
   *out = reinterpret_cast<XrEyeTrackerML>(0xE7E);
   return XR_SUCCESS;
 }

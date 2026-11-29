@@ -211,16 +211,29 @@ ML2REC_API int32_t ml2rec_video_write_encoded(ml2rec_session* s, int32_t stream,
 
 /* ---- Health ------------------------------------------------------------------------------ */
 
+typedef enum ml2rec_stream_state {
+  ML2REC_STREAM_IDLE = 0,
+  ML2REC_STREAM_RUNNING = 1,
+  ML2REC_STREAM_FAILED = 2,   /* did not start */
+  ML2REC_STREAM_NO_DATA = 3,  /* started, but nothing was written for about 2 s or more */
+} ml2rec_stream_state;
+
 typedef struct ml2rec_stream_stats {
   uint64_t frames_in;         /* frames offered by the source */
   uint64_t frames_written;    /* records written */
   uint64_t frames_dropped;    /* dropped anywhere (no input buffer, unmatched output, backlog) */
   uint64_t bytes_written;
   int64_t last_t_ns;
-  uint32_t state;             /* 0 idle, 1 running, 2 failed */
+  uint32_t state;             /* ml2rec_stream_state */
   uint32_t reserved0;
 } ml2rec_stream_stats;
 
+/* Every stream of the session, indexed 0 to count - 1. The eye, head and housekeeping streams
+ * exist once the session has started. */
+ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s);
+/* Writes the stream's label and a terminating zero. ERR_INVALID_ARG if it does not fit. */
+ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,
+                                               uint32_t capacity);
 ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out_stats);
 

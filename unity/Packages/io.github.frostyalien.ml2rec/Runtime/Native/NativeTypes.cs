@@ -124,6 +124,16 @@ namespace Ml2Rec.Native
         public long GcAllocatedBytes;
     }
 
+    public enum StreamState : uint
+    {
+        Idle = 0,
+        Running = 1,
+        /// <summary>Did not start.</summary>
+        Failed = 2,
+        /// <summary>Started, but nothing was written for about 2 s or more.</summary>
+        NoData = 3,
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct StreamStats
     {
@@ -132,7 +142,7 @@ namespace Ml2Rec.Native
         public ulong FramesDropped;
         public ulong BytesWritten;
         public long LastTNs;
-        public uint State;
+        public StreamState State;
         public uint Reserved0;
     }
 

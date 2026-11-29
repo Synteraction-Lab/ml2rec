@@ -136,6 +136,16 @@ namespace Ml2Rec
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
         }
 
+        /// <summary>Every stream of the session. The eye, head and housekeeping streams exist after Start.</summary>
+        public int StreamCount => NativeMethods.ml2rec_session_stream_count(session);
+
+        public string GetLabel(int stream)
+        {
+            byte* label = stackalloc byte[128];
+            Check(NativeMethods.ml2rec_session_stream_label(session, stream, label, 128), "stream_label");
+            return Marshal.PtrToStringAnsi((IntPtr)label);
+        }
+
         public StreamStats GetStats(int stream)
         {
             NativeMethods.ml2rec_session_get_stats(session, stream, out StreamStats s);

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 #include "clock.h"
 
@@ -258,6 +259,9 @@ void Session::housekeeping() {
       break;
     }
     writeClockPairs();
+    for (auto& s : streams_) {
+      s->updateHealth(monotonicNs());
+    }
     stats_->write(monotonicNs(), counters, writer_.getBackgroundThreadQueueByteSize());
   }
 }
@@ -357,6 +361,14 @@ int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
   meta.frameNumber = frame.frame_number;
   return v->writeEncoded(frame.data, frame.size, frame.is_keyframe != 0, frame.capture_t_ns / 1000,
                          meta);
+}
+
+int Session::streamLabel(int32_t stream, char* out, uint32_t capacity) const {
+  if (stream < 0 || stream >= streamCount() || streams_[stream]->label().size() >= capacity) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  std::strcpy(out, streams_[stream]->label().c_str());
+  return ML2REC_OK;
 }
 
 int Session::stats(int32_t stream, ml2rec_stream_stats* out) {

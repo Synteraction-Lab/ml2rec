@@ -32,6 +32,8 @@ class Session {
   int writeFrame(const ml2rec_frame_input& input);
   int submitFrame(int32_t stream, const ml2rec_image_frame& frame);
   int writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame);
+  int32_t streamCount() const { return static_cast<int32_t>(streams_.size()); }
+  int streamLabel(int32_t stream, char* out, uint32_t capacity) const;
   int stats(int32_t stream, ml2rec_stream_stats* out);
 
  private:

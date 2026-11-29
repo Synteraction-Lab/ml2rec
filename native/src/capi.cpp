@@ -153,6 +153,18 @@ ML2REC_API int32_t ml2rec_video_write_encoded(ml2rec_session* s, int32_t stream,
   return guarded("video_write_encoded", [&] { return s->impl.writeEncoded(stream, *f); });
 }
 
+ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s) {
+  if (s == nullptr) return 0;
+  return s->impl.streamCount();
+}
+
+ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,
+                                               uint32_t capacity) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_stream_label",
+                 [&] { return s->impl.streamLabel(stream, out, capacity); });
+}
+
 ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out) {
   if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
