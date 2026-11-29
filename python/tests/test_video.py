@@ -6,9 +6,9 @@ from fractions import Fraction
 import av
 import numpy as np
 import pytest
+from synthetic_clips import frame_with_code, read_code, write_packets
 
 from ml2rec.reader import Recording
-from ml2rec.testing import frame_with_code, read_code, write_packets
 from ml2rec.video import VideoDecoder
 
 

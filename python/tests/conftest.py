@@ -14,7 +14,7 @@ def synthetic(tmp_path_factory):
     """A synthetic recording written by the native core: 3 s of gaze, head and two H.265 streams."""
     if not WRITER.exists():
         pytest.skip(f"build the native host target first ({WRITER} missing)")
-    from ml2rec.testing import write_packets
+    from synthetic_clips import write_packets
 
     d = tmp_path_factory.mktemp("synthetic")
     write_packets(d / "cv.bin", 90, gop=30)

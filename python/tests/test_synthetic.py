@@ -2,10 +2,10 @@
 
 import numpy as np
 import pytest
+from synthetic_clips import read_code
 
 from ml2rec.check import check
 from ml2rec.reader import Recording
-from ml2rec.testing import read_code
 
 
 def test_streams_and_tags(synthetic):
