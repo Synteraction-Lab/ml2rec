@@ -28,19 +28,16 @@ namespace Ml2Rec
 
         public bool Start()
         {
-            bool mr = options.Kind == VideoKind.RgbMr;
-            var connect = MLCamera.ConnectContext.Create();
-            connect.CamId = mr ? MLCamera.Identifier.Main : MLCamera.Identifier.CV;
-            connect.Flags = mr ? MLCamera.ConnectFlag.MR : MLCamera.ConnectFlag.CamOnly;
-            connect.EnableVideoStabilization = false;
-            if (mr)
+            if (options.Kind == VideoKind.RgbMr)
             {
-                var info = MLCamera.MRConnectInfo.Create();
-                info.MRQuality = MLCamera.MRQuality._1440x1080;
-                info.MRBlendType = MLCamera.MRBlendType.Additive;
-                info.FrameRate = MLCamera.CaptureFrameRate._30FPS;
-                connect.MixedRealityConnectInfo = info;
+                // PrepareCapture rejects YUV for mixed reality capture, and the encoder needs YUV.
+                Error = "MLCamera cannot record mixed reality video; use VideoSource.Camera2";
+                return false;
             }
+            var connect = MLCamera.ConnectContext.Create();
+            connect.CamId = MLCamera.Identifier.CV;
+            connect.Flags = MLCamera.ConnectFlag.CamOnly;
+            connect.EnableVideoStabilization = false;
             camera = MLCamera.CreateAndConnect(connect);
             if (camera == null)
             {

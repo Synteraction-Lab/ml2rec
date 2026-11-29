@@ -132,8 +132,9 @@ namespace Ml2Rec
             input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
             input.UnityDeltaTimeS = Time.unscaledDeltaTime;
             input.CpuMainThreadMs = n > 0 ? (float)timings[0].cpuMainThreadFrameTime : float.NaN;
-            input.CpuRenderThreadMs = n > 0 ? (float)timings[0].cpuRenderThreadFrameTime : float.NaN;
-            input.GpuFrameMs = n > 0 ? (float)timings[0].gpuFrameTime : float.NaN;
+            // ML2 reports 0 for these: that means not measured.
+            input.CpuRenderThreadMs = n > 0 && timings[0].cpuRenderThreadFrameTime > 0 ? (float)timings[0].cpuRenderThreadFrameTime : float.NaN;
+            input.GpuFrameMs = n > 0 && timings[0].gpuFrameTime > 0 ? (float)timings[0].gpuFrameTime : float.NaN;
             input.MainThreadCaptureMs = (float)(lastCaptureTicks * 1000.0 / Stopwatch.Frequency);
             input.Reserved0 = 0;
             input.GcAllocatedBytes = GC.GetTotalMemory(false);
