@@ -1,10 +1,11 @@
-"""ml2rec command line: info."""
+"""ml2rec command line: info, check."""
 
 from __future__ import annotations
 
 import argparse
 import sys
 
+from . import check as check_mod
 from .reader import Recording
 
 
@@ -18,12 +19,32 @@ def cmd_info(args) -> int:
     return 0
 
 
+def cmd_check(args) -> int:
+    thresholds = check_mod.load_thresholds(args.thresholds)
+    try:
+        result = check_mod.check(args.path, thresholds, args.every_frame)
+    except Exception as e:  # a file that cannot be read fails; it must not look like a warning
+        print(f"FAIL  {args.path}\n  FAIL: cannot be read: {e}")
+        return check_mod.LEVELS.index("FAIL")
+    print(check_mod.format_result(result))
+    if args.json:
+        with open(args.json, "w") as f:
+            f.write(result.to_json())
+    return check_mod.LEVELS.index(result.status)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ml2rec")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("info", help="list tags and streams")
     p.add_argument("path")
     p.set_defaults(func=cmd_info)
+    p = sub.add_parser("check", help="health check: exit 0 PASS, 1 WARN, 2 FAIL")
+    p.add_argument("path")
+    p.add_argument("--thresholds", help="thresholds JSON (default: the packaged v1)")
+    p.add_argument("--json", help="also write the result as JSON")
+    p.add_argument("--every-frame", action="store_true", help="decode all video, not a sample")
+    p.set_defaults(func=cmd_check)
     args = parser.parse_args(argv)
     return args.func(args)
 

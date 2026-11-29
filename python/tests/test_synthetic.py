@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from synthetic_clips import read_code
 
+from ml2rec.check import check
 from ml2rec.reader import Recording
 
 
@@ -82,3 +83,11 @@ def test_head_pose_follows_the_fake_head(synthetic):
     h = Recording(synthetic).table("head_pose")
     np.testing.assert_allclose(h["T_world_head_txyz_m"][:, 1], 1.6, atol=1e-6)
     np.testing.assert_allclose(np.linalg.norm(h["T_world_head_qxyzw"], axis=1), 1.0, atol=1e-5)
+
+
+def test_health_check_passes(synthetic):
+    result = check(synthetic)
+    by_label = {r.label: r for r in result.streams}
+    assert by_label["rgb_cv"].status == "PASS", by_label["rgb_cv"].messages
+    assert by_label["eye_gaze"].gap_drops == 0
+    assert result.status in ("PASS", "WARN")

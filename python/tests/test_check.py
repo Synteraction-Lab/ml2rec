@@ -1,0 +1,280 @@
+"""The health check fails recordings that lost a stream, not only ones with gaps."""
+
+import numpy as np
+import pytest
+
+from ml2rec import check as check_module
+from ml2rec.check import check
+from ml2rec.reader import Recording, VideoStream
+
+
+def with_table(monkeypatch, label, edit):
+    original = Recording.table
+    monkeypatch.setattr(
+        Recording,
+        "table",
+        lambda self, lab: edit(original(self, lab)) if lab == label else original(self, lab),
+    )
+
+
+def keep(table, mask):
+    return {
+        k: [v[i] for i in np.flatnonzero(mask)] if isinstance(v, list) else v[mask]
+        for k, v in table.items()
+    }
+
+
+def result(path, label):
+    return {r.label: r for r in check(path).streams}[label]
+
+
+@pytest.mark.parametrize("part", [0.15, 0.5, 0.9])
+def test_a_recording_that_was_cut_off_fails(synthetic, tmp_path, part):
+    data = synthetic.read_bytes()
+    cut = tmp_path / "cut.vrs"
+    cut.write_bytes(data[: int(len(data) * part)])
+    result = check(cut)
+    assert result.status == "FAIL"
+    assert any("not stopped cleanly" in m for m in result.messages)
+
+
+@pytest.mark.parametrize("label", ["head_pose", "eye_gaze", "rgb_mr", "time_XR_TIME"])
+def test_a_stream_with_records_missing_from_the_file_fails(synthetic, monkeypatch, label):
+    with_table(monkeypatch, label, lambda t: keep(t, np.arange(len(t["record_timestamp_s"])) > 0))
+    r = result(synthetic, label)
+    assert r.status == "FAIL"
+    assert any("samples written" in m for m in r.messages)
+
+
+@pytest.mark.parametrize(("step_ms", "warns"), [(-60000, True), (11, True), (2, False)])
+def test_a_clock_that_steps_warns(synthetic, monkeypatch, step_ms, warns):
+    def edit(t):
+        late = np.arange(len(t["record_timestamp_s"])) >= 2
+        return {**t, "domain_timestamp_ns": t["domain_timestamp_ns"] + late * step_ms * 1_000_000}
+
+    with_table(monkeypatch, "time_REALTIME", edit)
+    r = result(synthetic, "time_REALTIME")
+    assert any("clock stepped" in m for m in r.messages) == warns
+
+
+def test_only_the_last_stats_record_says_clean_stop(synthetic):
+    marks = Recording(synthetic).table("stats")["clean_stop"]
+    assert list(marks) == [False] * (len(marks) - 1) + [True]
+
+
+def test_a_recording_without_streams_fails(synthetic, monkeypatch):
+    monkeypatch.setattr(Recording, "streams", [])
+    assert check(synthetic).status == "FAIL"
+
+
+def test_rates_come_from_the_recording(synthetic):
+    rates = {r.label: r.nominal_rate_hz for r in check(synthetic).streams}
+    assert rates["eye_gaze"] == rates["head_pose"] == 60
+    assert rates["rgb_cv"] == 30
+    assert all(rate == 1 for label, rate in rates.items() if label.startswith("time_"))
+
+
+def test_a_stream_without_records_fails(synthetic, monkeypatch):
+    with_table(monkeypatch, "eye_gaze", lambda t: {"record_timestamp_s": np.zeros(0)})
+    r = result(synthetic, "eye_gaze")
+    assert r.status == "FAIL"
+    assert any("no data records" in m for m in r.messages)
+    assert check(synthetic).status == "FAIL"
+
+
+@pytest.mark.parametrize("label", ["rgb_cv", "eye_gaze", "head_pose"])
+@pytest.mark.parametrize("part", ["start", "end"])
+def test_a_stream_that_misses_the_start_or_the_end_fails(synthetic, monkeypatch, label, part):
+    limit = 0.5  # the synthetic recording is only 3 s long
+    thresholds = {**check_module.load_thresholds(), "edge_missing_s": limit}
+
+    def edit(t):
+        s = t["record_timestamp_s"]
+        half = (s[0] + s[-1]) / 2
+        return keep(t, s >= half if part == "start" else s <= half)
+
+    with_table(monkeypatch, label, edit)
+    r = {x.label: x for x in check(synthetic, thresholds).streams}[label]
+    assert r.status == "FAIL"
+    assert any(("starts" if part == "start" else "ends") in m for m in r.messages)
+
+
+@pytest.mark.parametrize("every_frame", [False, True])
+def test_video_that_breaks_between_keyframes_fails(synthetic, monkeypatch, every_frame):
+    original = VideoStream.packet
+    monkeypatch.setattr(
+        VideoStream,
+        "packet",
+        lambda self, i: original(self, i) if i % 30 == 0 or self.label != "rgb_cv" else b"broken",
+    )
+    r = {s.label: s for s in check(synthetic, every_frame=every_frame).streams}
+    assert r["rgb_cv"].status == "FAIL"
+    assert any("does not decode in 3 of 3 groups" in m for m in r["rgb_cv"].messages)
+    assert r["rgb_mr"].status == "PASS"
+
+
+def test_every_frame_finds_damage_the_sample_misses(synthetic, monkeypatch):
+    thresholds = {**check_module.load_thresholds(), "decoded_groups": 1}
+    original = VideoStream.packet
+    monkeypatch.setattr(
+        VideoStream,
+        "packet",
+        lambda self, i: original(self, i) if (self.label, i) != ("rgb_cv", 70) else b"broken",
+    )
+    sample = {s.label: s for s in check(synthetic, thresholds).streams}["rgb_cv"]
+    full = {s.label: s for s in check(synthetic, thresholds, every_frame=True).streams}["rgb_cv"]
+    assert (sample.status, full.status) == ("PASS", "FAIL")
+
+
+@pytest.mark.parametrize(
+    ("label", "missing", "warns"),
+    [("head_pose", 5, False), ("head_pose", 6, True), ("eye_gaze", 1, True)],
+)
+def test_head_pose_may_miss_half_a_percent(synthetic, monkeypatch, label, missing, warns):
+    def edit(t):
+        rows = np.arange(1000) % len(t["record_timestamp_s"])
+        t = {k: [v[i] for i in rows] if isinstance(v, list) else v[rows] for k, v in t.items()}
+        times = int(1e12) + (np.arange(1000) * (1e9 / 60)).astype(np.int64)
+        t["tracker_timestamp_ns" if label == "eye_gaze" else "capture_timestamp_ns"] = times
+        mask = np.ones(1000, bool)
+        mask[100 : 100 + 10 * missing : 10] = False
+        return keep(t, mask)
+
+    with_table(monkeypatch, label, edit)
+    r = result(synthetic, label)
+    assert r.gap_drops == missing
+    assert any("samples missing" in m for m in r.messages) == warns
+
+
+@pytest.mark.parametrize(
+    ("label", "dropped", "gap", "warns"),
+    [
+        ("rgb_cv", 1, False, False),
+        ("rgb_cv", 2, False, True),
+        ("rgb_cv", 1, True, True),
+        ("eye_gaze", 1, False, True),
+    ],
+)
+def test_a_video_may_lose_one_frame_at_an_end(synthetic, monkeypatch, label, dropped, gap, warns):
+    counts = Recording(synthetic).final_counts()
+    counts[label]["frames_dropped"] = dropped
+    monkeypatch.setattr(Recording, "final_counts", lambda self: counts)
+    if gap:
+        with_table(
+            monkeypatch, label, lambda t: keep(t, np.arange(len(t["record_timestamp_s"])) != 40)
+        )
+    r = result(synthetic, label)
+    assert r.native_dropped == dropped
+    assert any("core dropped" in m for m in r.messages) == warns
+
+
+def test_a_complete_stream_has_no_edge_message(synthetic):
+    assert not any(
+        "starts" in m or "ends" in m for r in check(synthetic).streams for m in r.messages
+    )
+
+
+@pytest.mark.parametrize("colour", [(3, 3, 3), (0, 135, 0)])  # black, and black with no chroma
+def test_blank_video_fails(synthetic, monkeypatch, colour):
+    blank = np.full((480, 640, 3), colour, np.uint8)
+    monkeypatch.setattr(VideoStream, "frame", lambda self, i: blank)
+    r = result(synthetic, "rgb_cv")
+    assert r.status == "FAIL"
+    assert any("blank" in m for m in r.messages)
+
+
+def test_video_that_is_blank_after_the_start_fails(synthetic, monkeypatch):
+    original = VideoStream.frame
+    black = np.zeros((480, 640, 3), np.uint8)
+    monkeypatch.setattr(
+        VideoStream, "frame", lambda self, i: black if i >= 15 else original(self, i)
+    )
+    assert result(synthetic, "rgb_cv").status == "FAIL"
+
+
+def changed(table, **columns):
+    n = len(table["record_timestamp_s"])
+    return {**table, **{k: np.resize(v, n) for k, v in columns.items()}}
+
+
+@pytest.mark.parametrize(
+    "label,columns",
+    [
+        ("eye_gaze", {"gaze_valid": False}),
+        ("eye_gaze", {"gaze_confidence": 0}),
+        ("eye_gaze", {"poses_xr_result": -1}),
+        ("head_pose", {"xr_location_flags": 0}),
+        ("head_pose", {"xr_location_flags": 3}),
+        ("head_pose", {"xr_result": -1}),
+        ("rgb_cv", {"capture_time_source": 1, "intrinsics_valid": False, "pose_valid": True}),
+        ("rgb_cv", {"capture_time_source": 1, "intrinsics_valid": True, "pose_valid": False}),
+    ],
+)
+def test_a_stream_without_valid_samples_fails(synthetic, monkeypatch, label, columns):
+    with_table(monkeypatch, label, lambda t: changed(t, **columns))
+    r = result(synthetic, label)
+    assert r.status == "FAIL"
+    assert any("0.0% of the samples have" in m for m in r.messages)
+
+
+def test_some_invalid_samples_are_a_warning(synthetic, monkeypatch):
+    with_table(monkeypatch, "eye_gaze", lambda t: changed(t, gaze_valid=[True, False]))
+    r = result(synthetic, "eye_gaze")
+    assert r.status == "WARN"
+
+
+@pytest.mark.parametrize("label,column", [("rgb_cv", "arrival"), ("eye_gaze", "query")])
+@pytest.mark.parametrize("seconds", [-1.5, 1.5])
+def test_times_far_from_the_arrival_fail(synthetic, monkeypatch, label, column, seconds):
+    key = f"{column}_timestamp_ns"
+    with_table(
+        monkeypatch,
+        label,
+        lambda t: {
+            **changed(t, capture_time_source=1, intrinsics_valid=True, pose_valid=True),
+            key: np.asarray(t["record_timestamp_s"] * 1e9 + seconds * 1e9, np.int64),
+        },
+    )
+    r = result(synthetic, label)
+    assert r.status == "FAIL"
+    assert any("arrived before" in m for m in r.messages)
+
+
+def test_frames_with_only_the_sensor_timestamp_are_a_warning(synthetic, monkeypatch):
+    with_table(
+        monkeypatch,
+        "rgb_cv",
+        lambda t: {
+            **changed(t, capture_time_source=[1, 2], intrinsics_valid=True, pose_valid=True),
+            "arrival_timestamp_ns": t["capture_timestamp_ns"] + 30_000_000,
+        },
+    )
+    r = result(synthetic, "rgb_cv")
+    assert r.status == "WARN"
+    assert any("sensor's timestamp" in m for m in r.messages)
+
+
+def test_a_video_record_that_does_not_follow_the_one_before_fails(synthetic, monkeypatch):
+    mask = np.arange(90) != 40
+    with_table(monkeypatch, "rgb_cv", lambda t: keep(t, mask))
+    assert any("do not follow" in m for m in result(synthetic, "rgb_cv").messages)
+
+
+def test_one_dark_picture_is_not_blank_video(synthetic, monkeypatch):
+    original = VideoStream.frame
+    monkeypatch.setattr(
+        VideoStream,
+        "frame",
+        lambda self, i: np.zeros((480, 640, 3), np.uint8) if i == 0 else original(self, i),
+    )
+    assert not any("blank" in m for m in result(synthetic, "rgb_cv").messages)
+
+
+def test_video_that_cannot_be_decoded_fails(synthetic, monkeypatch):
+    def broken(self, i):
+        raise RuntimeError("decoder produced no picture")
+
+    monkeypatch.setattr(VideoStream, "frame", broken)
+    r = result(synthetic, "rgb_cv")
+    assert r.status == "FAIL"
+    assert any("decode" in m for m in r.messages)
