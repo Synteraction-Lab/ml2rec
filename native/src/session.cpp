@@ -230,6 +230,13 @@ void Session::writeClockPairs() {
   };
   pair(boottime_, &boottimeNs);
   pair(realtime_, &realtimeNs);
+  if (xrTime_ != nullptr) {
+    const int64_t now = monotonicNs();
+    const int64_t xrNow = XrReader::get().monotonicNsToXrTime(now);
+    if (xrNow > 0) {
+      xrTime_->write(now, xrNow);
+    }
+  }
 }
 
 void Session::writeStats(bool cleanStop) {
@@ -318,15 +325,9 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
       head_->write(head);
     }
   }
-  if (start >= nextXrPairNs_) {
-    nextXrPairNs_ = start + 1000000000LL;
+  if (start >= nextUnityPairNs_) {
+    nextUnityPairNs_ = start + 1000000000LL;
     unityTime_->write(start, static_cast<int64_t>(std::llround(in.unity_realtime_s * 1e9)));
-    if (xrTime_ != nullptr) {
-      const int64_t xrNow = xr.monotonicNsToXrTime(start);
-      if (xrNow > 0) {
-        xrTime_->write(start, xrNow);
-      }
-    }
   }
   const float nativeMs = static_cast<float>(monotonicNs() - start) * 1e-6f;
   unity_->write(in, start, displayXr, displayTNs, nativeMs);

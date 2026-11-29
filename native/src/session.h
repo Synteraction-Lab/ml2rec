@@ -74,7 +74,7 @@ class Session {
   TimeSyncStream* unityTime_ = nullptr;
   StatsStream* stats_ = nullptr;
   bool eyeStaticDataWritten_ = false;
-  int64_t nextXrPairNs_ = 0;
+  int64_t nextUnityPairNs_ = 0;
 
   vrs::RecordFileWriter writer_;
   std::atomic<bool> running_{false};
