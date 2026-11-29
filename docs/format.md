@@ -7,25 +7,126 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 ## Conventions
 
 - **Time.** Every `*_timestamp_ns` is CLOCK_MONOTONIC on the headset, in nanoseconds, unless the name
-  says otherwise (`*_xr_time_ns` is OpenXR's XrTime, 0 without OpenXR). A record's VRS timestamp is its sample time in
+  says otherwise (`*_xr_time_ns` is OpenXR's XrTime). A record's VRS timestamp is its sample time in
   seconds on the same clock. Time-pair streams map the other clocks.
+- **Frames.** `head` is OpenXR's VIEW space and `world` the OpenXR app space, both right-handed, in
+  metres. `T_a_b` maps b into a and is stored as
+  `T_a_b_txyz_m` plus `T_a_b_qxyzw`. Directions are unit vectors along the pose's -Z axis.
+- **Axes are OpenXR's, not Unity's.** In `head` and `world`, x is right, y is up and z points
+  backwards. Unity is left-handed, with z forwards; nothing is stored in its axes. To convert, in
+  either direction:
+  - positions, directions and linear velocities: (x, y, z) to (x, y, -z);
+  - quaternions: (x, y, z, w) to (-x, -y, z, w);
+  - angular velocities: (x, y, z) to (-x, -y, z).
+
+  The result is in Unity's tracking space. Unity world coordinates also need the XR Origin's
+  transform (with its camera offset), which is not recorded. Anything an app logs in Unity
+  coordinates says so in its name, for example `target_position_unity_m`.
 - **Names** are snake_case with units (`_ns`, `_s`, `_m`, `_px`, `_deg`, `_m_per_s`, `_rad_per_s`).
 - **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, and what the app
-  sets. Every stream has a `label` tag, which readers use to find it, and tags for its timestamp
-  meaning.
+  sets. Every stream has a `label` tag, which readers use to find it, and tags for its frames and
+  timestamp meaning.
+- `units_unverified` stream tags list fields whose units the SDK does not document yet.
 
 ## Streams
 
 | Label | Stream ID | Flavor | Configuration | Data |
 |---|---|---|---|---|
+| `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
+| `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
+| `head_pose` | 371-1 | `magicleap2/head` | none | `HeadPose` |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
 
-Time domains: `BOOTTIME`, `REALTIME` (UTC), `UNITY_REALTIME` (`Time.realtimeSinceStartupAsDouble`). Stream IDs within a class are assigned in the order streams are added; find streams by
+Time domains: `BOOTTIME`, `REALTIME` (UTC), `UNITY_REALTIME` (`Time.realtimeSinceStartupAsDouble`),
+`XR_TIME`. Stream IDs within a class are assigned in the order streams are added; find streams by
 their `label`.
 
 ## Layouts
+
+### EyeGazeConfig (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `source` | string |  |
+| `nominal_rate_hz` | float64 |  |
+| `eye_width_max` | float32 | NaN until the tracker reports it. If that is after the session started, a second configuration record carries it: use the latest one. |
+| `eye_height_max` | float32 |  |
+
+### EyeSide (per-eye group in EyeGaze)
+
+| Field | Type | Notes |
+|---|---|---|
+| `pose_valid` | bool |  |
+| `confidence` | uint8 | 0 low, 1 medium, 2 high |
+| `pose_timestamp_ns` | int64 |  |
+| `origin_in_head_m` | float32[3] |  |
+| `direction_in_head` | float32[3] |  |
+| `qxyzw_in_head` | float32[4] |  |
+| `geometric_valid` | bool |  |
+| `geometric_timestamp_ns` | int64 | The time of the openness and eye-in-skull values, not of the gaze: 83 ms older in the headset tests (median). |
+| `openness` | float32 |  |
+| `eye_in_skull_xy` | float32[2] |  |
+| `pupil_valid` | bool |  |
+| `pupil_timestamp_ns` | int64 | The time of the pupil values, not of the gaze: 83 ms older in the headset tests (median). |
+| `pupil_diameter` | float32 | unit not documented by the SDK |
+
+### EyeGaze (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `tracker_timestamp_ns` | int64 | The tracker's sample time, which every gaze pose belongs to, and the time the poses were queried for (the moment of the poll). |
+| `tracker_xr_time_ns` | int64 |  |
+| `query_timestamp_ns` | int64 |  |
+| `query_xr_time_ns` | int64 |  |
+| `write_timestamp_ns` | int64 |  |
+| `gaze_valid` | bool | The combined gaze. |
+| `gaze_confidence` | uint8 |  |
+| `gaze_origin_in_head_m` | float32[3] |  |
+| `gaze_direction_in_head` | float32[3] |  |
+| `gaze_qxyzw_in_head` | float32[4] |  |
+| `left/*` | EyeSide | every EyeSide field, prefixed with `left/` |
+| `right/*` | EyeSide | every EyeSide field, prefixed with `right/` |
+| `fixation_valid` | bool |  |
+| `fixation_confidence` | uint8 |  |
+| `fixation_point_in_head_m` | float32[3] |  |
+| `gaze_in_world_valid` | bool | The combined gaze in the app space, placed by the runtime with the head pose at the tracker's sample time (measured). |
+| `gaze_origin_in_world_m` | float32[3] |  |
+| `gaze_direction_in_world` | float32[3] |  |
+| `poses_xr_result` | int32 |  |
+| `geometric_xr_result` | int32 |  |
+| `pupil_xr_result` | int32 |  |
+
+### GazeBehavior (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `xr_time_ns` | int64 |  |
+| `valid` | bool |  |
+| `behavior_type` | uint8 | ML GazeBehaviorType |
+| `onset_timestamp_ns` | int64 |  |
+| `duration_s` | float64 |  |
+| `meta_valid` | bool |  |
+| `amplitude` | float32 | Units are not documented by the SDK; the stream tag says so until they are measured on the device. |
+| `direction` | float32 |  |
+| `velocity` | float32 |  |
+| `xr_result` | int32 |  |
+
+### HeadPose (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `xr_time_ns` | int64 |  |
+| `xr_location_flags` | uint64 |  |
+| `xr_velocity_flags` | uint64 |  |
+| `T_world_head_txyz_m` | float32[3] |  |
+| `T_world_head_qxyzw` | float32[4] |  |
+| `linear_velocity_in_world_m_per_s` | float32[3] |  |
+| `angular_velocity_in_world_rad_per_s` | float32[3] |  |
+| `xr_result` | int32 |  |
 
 ### TimeSyncConfig (version 1)
 

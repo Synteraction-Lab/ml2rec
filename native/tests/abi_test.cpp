@@ -8,6 +8,7 @@
 TEST(Abi, StructSizesAreStable) {
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_FRAME_INPUT), 48u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_STREAM_STATS), 48u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_XR_HANDLES), 32u);
   EXPECT_EQ(ml2rec_struct_size(999), 0u);
 }
 

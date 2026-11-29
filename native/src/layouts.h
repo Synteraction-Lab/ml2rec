@@ -11,9 +11,103 @@ namespace ml2rec::layout {
 constexpr float kNaNf = std::numeric_limits<float>::quiet_NaN();
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
-// ml2rec format v1. Field names say their units.
+// ml2rec format v1. Field names say their units and frames: "head" is the OpenXR VIEW space and
+// "world" the OpenXR app space.
 // Never change an existing field; add new ones and bump the layout's version. docs/format.md is
 // the specification.
+
+struct EyeGazeConfig : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceString source{"source"};
+  vrs::DataPieceValue<double> nominalRateHz{"nominal_rate_hz"};
+  // NaN until the tracker reports it. If that is after the session started, a second
+  // configuration record carries it: use the latest one.
+  vrs::DataPieceValue<float> eyeWidthMax{"eye_width_max"};
+  vrs::DataPieceValue<float> eyeHeightMax{"eye_height_max"};
+  vrs::AutoDataLayoutEnd end;
+};
+
+// One eye. Directions are unit vectors; the pose's -Z axis, as OpenXR looks down -Z.
+struct EyeSide : public vrs::DataLayoutStruct {
+  DATA_LAYOUT_STRUCT(EyeSide)
+  vrs::DataPieceValue<vrs::Bool> poseValid{"pose_valid"};
+  vrs::DataPieceValue<uint8_t> confidence{"confidence"};  // 0 low, 1 medium, 2 high
+  vrs::DataPieceValue<int64_t> poseTimestampNs{"pose_timestamp_ns"};
+  vrs::DataPieceValue<vrs::Point3Df> originInHeadM{"origin_in_head_m"};
+  vrs::DataPieceValue<vrs::Point3Df> directionInHead{"direction_in_head"};
+  vrs::DataPieceValue<vrs::Point4Df> qxyzwInHead{"qxyzw_in_head"};
+  vrs::DataPieceValue<vrs::Bool> geometricValid{"geometric_valid"};
+  // Not the gaze's time: openness, eye-in-skull and pupil values are older than the gaze sample.
+  vrs::DataPieceValue<int64_t> geometricTimestampNs{"geometric_timestamp_ns"};
+  vrs::DataPieceValue<float> openness{"openness"};
+  vrs::DataPieceValue<vrs::Point2Df> eyeInSkullXy{"eye_in_skull_xy"};
+  vrs::DataPieceValue<vrs::Bool> pupilValid{"pupil_valid"};
+  vrs::DataPieceValue<int64_t> pupilTimestampNs{"pupil_timestamp_ns"};
+  vrs::DataPieceValue<float> pupilDiameter{"pupil_diameter"};  // unit not documented by the SDK
+};
+
+struct EyeGaze : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  // The tracker's sample time, which every gaze pose belongs to, and the time the poses were
+  // queried for (the moment of the poll).
+  vrs::DataPieceValue<int64_t> trackerTimestampNs{"tracker_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> trackerXrTimeNs{"tracker_xr_time_ns"};
+  vrs::DataPieceValue<int64_t> queryTimestampNs{"query_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> queryXrTimeNs{"query_xr_time_ns"};
+  vrs::DataPieceValue<int64_t> writeTimestampNs{"write_timestamp_ns"};
+  // The combined gaze.
+  vrs::DataPieceValue<vrs::Bool> gazeValid{"gaze_valid"};
+  vrs::DataPieceValue<uint8_t> gazeConfidence{"gaze_confidence"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeOriginInHeadM{"gaze_origin_in_head_m"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInHead{"gaze_direction_in_head"};
+  vrs::DataPieceValue<vrs::Point4Df> gazeQxyzwInHead{"gaze_qxyzw_in_head"};
+  EyeSide left{"left"};
+  EyeSide right{"right"};
+  vrs::DataPieceValue<vrs::Bool> fixationValid{"fixation_valid"};
+  vrs::DataPieceValue<uint8_t> fixationConfidence{"fixation_confidence"};
+  vrs::DataPieceValue<vrs::Point3Df> fixationPointInHeadM{"fixation_point_in_head_m"};
+  // The combined gaze in the app space, placed by the runtime with the head pose at the tracker's
+  // sample time (measured).
+  vrs::DataPieceValue<vrs::Bool> gazeInWorldValid{"gaze_in_world_valid"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeOriginInWorldM{"gaze_origin_in_world_m"};
+  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInWorld{"gaze_direction_in_world"};
+  vrs::DataPieceValue<int32_t> posesXrResult{"poses_xr_result"};
+  vrs::DataPieceValue<int32_t> geometricXrResult{"geometric_xr_result"};
+  vrs::DataPieceValue<int32_t> pupilXrResult{"pupil_xr_result"};
+  vrs::AutoDataLayoutEnd end;
+};
+
+struct GazeBehavior : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> xrTimeNs{"xr_time_ns"};
+  vrs::DataPieceValue<vrs::Bool> valid{"valid"};
+  vrs::DataPieceValue<uint8_t> behaviorType{"behavior_type"};  // ML GazeBehaviorType
+  vrs::DataPieceValue<int64_t> onsetTimestampNs{"onset_timestamp_ns"};
+  vrs::DataPieceValue<double> durationS{"duration_s"};
+  vrs::DataPieceValue<vrs::Bool> metaValid{"meta_valid"};
+  // Units are not documented by the SDK; the stream tag says so until they are measured on the device.
+  vrs::DataPieceValue<float> amplitude{"amplitude"};
+  vrs::DataPieceValue<float> direction{"direction"};
+  vrs::DataPieceValue<float> velocity{"velocity"};
+  vrs::DataPieceValue<int32_t> xrResult{"xr_result"};
+  vrs::AutoDataLayoutEnd end;
+};
+
+// T_world_head: the OpenXR VIEW space located in the app space. Velocities are in the app space.
+struct HeadPose : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> xrTimeNs{"xr_time_ns"};
+  vrs::DataPieceValue<uint64_t> locationFlags{"xr_location_flags"};
+  vrs::DataPieceValue<uint64_t> velocityFlags{"xr_velocity_flags"};
+  vrs::DataPieceValue<vrs::Point3Df> tWorldHeadTxyz{"T_world_head_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tWorldHeadQxyzw{"T_world_head_qxyzw"};
+  vrs::DataPieceValue<vrs::Point3Df> linearVelocityInWorld{"linear_velocity_in_world_m_per_s"};
+  vrs::DataPieceValue<vrs::Point3Df> angularVelocityInWorld{"angular_velocity_in_world_rad_per_s"};
+  vrs::DataPieceValue<int32_t> xrResult{"xr_result"};
+  vrs::AutoDataLayoutEnd end;
+};
 
 // One stream per clock domain: the same instant on CLOCK_MONOTONIC and in the domain.
 struct TimeSyncConfig : public vrs::AutoDataLayout {

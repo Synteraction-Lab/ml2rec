@@ -1,6 +1,7 @@
 """A file written by the native core reads correctly."""
 
 import numpy as np
+import pytest
 
 from ml2rec.reader import Recording
 
@@ -10,12 +11,43 @@ def test_streams_and_tags(synthetic):
     assert rec.file_tags["device_type"] == "MagicLeap2"
     labels = {s.label for s in rec.streams}
     assert {
+        "eye_gaze",
+        "gaze_behavior",
+        "head_pose",
         "unity_frame",
         "time_BOOTTIME",
         "time_REALTIME",
+        "time_XR_TIME",
         "stats",
     } <= labels
-    assert rec.stream("time_BOOTTIME").stream_id == "285-1"
+    assert rec.stream("eye_gaze").stream_id == "373-1"
+
+
+def test_eye_size_limits_are_in_the_configuration(synthetic):
+    config = Recording(synthetic).configuration("eye_gaze")
+    assert config["eye_width_max"] == pytest.approx(0.03)
+    assert config["eye_height_max"] == pytest.approx(0.02)
+
+
+def test_gaze_fields(synthetic):
+    g = Recording(synthetic).table("eye_gaze")
+    assert len(g["tracker_timestamp_ns"]) > 100
+    d = g["gaze_direction_in_head"]
+    np.testing.assert_allclose(np.linalg.norm(d, axis=1), 1.0, atol=1e-5)
+    assert np.all(g["left/pupil_diameter"] == pytest.approx(0.004))
+    assert np.all(g["left/confidence"] == 2)
+    np.testing.assert_allclose(g["left/origin_in_head_m"][:, 0], -0.032, atol=1e-6)
+    np.testing.assert_allclose(g["fixation_point_in_head_m"][:, 2], -1.0, atol=1e-6)
+    # The fake tracker's samples become available 50 ms after they are taken, and the core polls
+    # every 2 ms. The query time is read before the call, so on a busy machine a sample can seem
+    # younger.
+    lag = g["query_timestamp_ns"] - g["tracker_timestamp_ns"]
+    assert lag.min() >= 49e6
+    assert np.median(lag) < 55e6
+    # Every sample once: no repeats, no skips.
+    dt = np.diff(g["tracker_timestamp_ns"])
+    assert dt.min() > 8e6
+    assert dt.max() < 25e6
 
 
 def test_the_index_counts_every_record(synthetic):
@@ -24,8 +56,14 @@ def test_the_index_counts_every_record(synthetic):
         assert rec.count(s.label) == len(rec.table(s.label)["record_timestamp_s"]) > 0
 
 
-def test_time_pairs_convert_back(synthetic):
+def test_xr_time_pairs_convert_back(synthetic):
     rec = Recording(synthetic)
-    mono, utc = rec.time_pairs("REALTIME")
-    np.testing.assert_allclose(rec.to_monotonic("REALTIME", utc), mono, atol=1e3)
-    np.testing.assert_allclose(rec.from_monotonic("REALTIME", mono), utc, atol=1e3)
+    g = rec.table("eye_gaze")
+    mono = rec.to_monotonic("XR_TIME", g["tracker_xr_time_ns"])
+    np.testing.assert_allclose(mono, g["tracker_timestamp_ns"], atol=1e4)
+
+
+def test_head_pose_follows_the_fake_head(synthetic):
+    h = Recording(synthetic).table("head_pose")
+    np.testing.assert_allclose(h["T_world_head_txyz_m"][:, 1], 1.6, atol=1e-6)
+    np.testing.assert_allclose(np.linalg.norm(h["T_world_head_qxyzw"], axis=1), 1.0, atol=1e-5)

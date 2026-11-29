@@ -6,6 +6,7 @@
 #include "clock.h"
 #include "ml2rec/ml2rec.h"
 #include "session.h"
+#include "xr_reader.h"
 
 struct ml2rec_session {
   ml2rec::Session impl;
@@ -44,6 +45,8 @@ ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
       return sizeof(ml2rec_frame_input);
     case ML2REC_STRUCT_STREAM_STATS:
       return sizeof(ml2rec_stream_stats);
+    case ML2REC_STRUCT_XR_HANDLES:
+      return sizeof(ml2rec_xr_handles);
     default:
       return 0;
   }
@@ -52,6 +55,31 @@ ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
 ML2REC_API int64_t ml2rec_clock_monotonic_ns(void) { return ml2rec::monotonicNs(); }
 ML2REC_API int64_t ml2rec_clock_boottime_ns(void) { return ml2rec::boottimeNs(); }
 ML2REC_API int64_t ml2rec_clock_realtime_ns(void) { return ml2rec::realtimeNs(); }
+
+ML2REC_API void* ml2rec_xr_hook_get_instance_proc_addr(void* runtime) {
+  try {
+    return ml2rec::XrReader::get().hookGetInstanceProcAddr(runtime);
+  } catch (...) {
+    return runtime;
+  }
+}
+
+ML2REC_API int32_t ml2rec_xr_set_handles(const ml2rec_xr_handles* h) {
+  if (h == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("xr_set_handles", [&] {
+    return ml2rec::XrReader::get().setHandles(h->instance, h->session, h->app_space);
+  });
+}
+
+ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* outXr, int64_t* outTNs) {
+  return guarded("xr_predicted_display_time", [&] {
+    auto& xr = ml2rec::XrReader::get();
+    const int64_t t = xr.predictedDisplayXrTime();
+    if (outXr) *outXr = t;
+    if (outTNs) *outTNs = t > 0 ? xr.xrTimeToMonotonicNs(t) : 0;
+    return ML2REC_OK;
+  });
+}
 
 ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out) {
   if (out == nullptr) return ML2REC_ERR_INVALID_ARG;
@@ -71,6 +99,11 @@ ML2REC_API void ml2rec_session_destroy(ml2rec_session* s) {
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value) {
   if (s == nullptr || key == nullptr || value == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_set_tag", [&] { return s->impl.setTag(key, value); });
+}
+
+ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_enable_xr_streams", [&] { return s->impl.enableXrStreams(flags); });
 }
 
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* path) {

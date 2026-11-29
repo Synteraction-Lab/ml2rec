@@ -1,0 +1,118 @@
+// Reads the eye tracker and head pose straight from the OpenXR runtime, with no allocation.
+// The C# OpenXRFeature hands over the runtime's xrGetInstanceProcAddr and its handles.
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <shared_mutex>
+
+namespace ml2rec {
+
+struct Vec3f {
+  float x = 0, y = 0, z = 0;
+};
+struct Quatf {
+  float x = 0, y = 0, z = 0, w = 1;
+};
+
+// The pose's -Z axis: OpenXR looks down it.
+inline Vec3f forward(const Quatf& q) {
+  return {-(2 * (q.x * q.z + q.w * q.y)), -(2 * (q.y * q.z - q.w * q.x)),
+          -(1 - 2 * (q.x * q.x + q.y * q.y))};
+}
+
+struct XrPoseSample {
+  bool valid = false;
+  Vec3f position;
+  Quatf orientation;
+  int64_t xrTime = 0;
+  int64_t tNs = 0;
+  uint8_t confidence = 0;
+};
+
+// One read of the eye tracker. Poses are in the OpenXR VIEW space (the head), right-handed.
+struct XrEyeSample {
+  int64_t queryXrTime = 0;
+  int64_t queryTNs = 0;
+  int32_t posesResult = 0;
+  int32_t geometricResult = 0;
+  int32_t pupilResult = 0;
+  XrPoseSample gaze, left, right, fixation;
+  bool geometricValid[2] = {false, false};
+  int64_t geometricTNs[2] = {0, 0};
+  float openness[2] = {0, 0};
+  float eyeInSkull[2][2] = {{0, 0}, {0, 0}};
+  bool pupilValid[2] = {false, false};
+  int64_t pupilTNs[2] = {0, 0};
+  float pupilDiameter[2] = {0, 0};
+  bool worldValid = false;
+  Vec3f worldOrigin, worldDirection;
+};
+
+struct XrGazeBehaviorSample {
+  int32_t result = 0;
+  bool valid = false;
+  int64_t xrTime = 0;
+  int64_t tNs = 0;
+  uint32_t type = 0;
+  int64_t onsetTNs = 0;
+  int64_t durationNs = 0;
+  bool metaValid = false;
+  float amplitude = 0, direction = 0, velocity = 0;
+};
+
+// Pose of the VIEW space in the app space.
+struct XrHeadSample {
+  int32_t result = 0;
+  int64_t xrTime = 0;
+  int64_t tNs = 0;
+  uint64_t locationFlags = 0;
+  uint64_t velocityFlags = 0;
+  Vec3f position;
+  Quatf orientation;
+  Vec3f linearVelocity, angularVelocity;
+};
+
+class XrReader {
+ public:
+  static XrReader& get();
+
+  void* hookGetInstanceProcAddr(void* runtimeGetInstanceProcAddr);
+  int setHandles(uint64_t instance, uint64_t session, uint64_t appSpace);
+
+  // The latest predicted display time from xrWaitFrame, or 0.
+  int64_t predictedDisplayXrTime() const { return predictedDisplayTime_.load(); }
+  // XrTime <-> CLOCK_MONOTONIC. Returns 0 when no conversion is available.
+  int64_t xrTimeToMonotonicNs(int64_t xrTime);
+  int64_t monotonicNsToXrTime(int64_t tNs);
+
+  // The XrTime of the tracker's latest gaze sample, from one cheap call; 0 when there is none.
+  int64_t latestGazeXrTime(int64_t xrTime);
+  // Each returns false when OpenXR or the eye tracker is not ready yet.
+  bool readEye(int64_t xrTime, XrEyeSample* out);
+  bool readGazeBehavior(XrGazeBehaviorSample* out);
+  bool readHead(int64_t xrTime, XrHeadSample* out);
+  bool staticData(float* eyeWidthMax, float* eyeHeightMax);
+
+  // Called by the hook.
+  void onWaitFrame(int64_t predictedDisplayTime) { predictedDisplayTime_.store(predictedDisplayTime); }
+
+ private:
+  XrReader() = default;
+  bool eyeTrackerReady();
+  int64_t toMonotonicNs(int64_t xrTime);
+
+  struct Impl;
+  Impl* impl();
+
+  // Shared while the runtime is called, exclusive while the handles change: no call is under way
+  // when an instance or session goes away. Taken before eyeMutex_.
+  std::shared_mutex handles_;
+  // One thread at a time in the eye calls. The head pose does not take it: it is read on Unity's main
+  // thread, which must not wait for the eye tracker.
+  std::mutex eyeMutex_;
+  std::atomic<int64_t> predictedDisplayTime_{0};
+};
+
+}  // namespace ml2rec

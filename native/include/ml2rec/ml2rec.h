@@ -45,12 +45,30 @@ ML2REC_API const char* ml2rec_last_error(void);
 enum ml2rec_struct_id {
   ML2REC_STRUCT_FRAME_INPUT = 4,
   ML2REC_STRUCT_STREAM_STATS = 5,
+  ML2REC_STRUCT_XR_HANDLES = 6,
 };
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t struct_id);
 
 ML2REC_API int64_t ml2rec_clock_monotonic_ns(void);
 ML2REC_API int64_t ml2rec_clock_boottime_ns(void);
 ML2REC_API int64_t ml2rec_clock_realtime_ns(void);
+
+/* ---- OpenXR hand-over (Android) ---------------------------------------------------------
+ * The C# OpenXRFeature hands its handles over so the native core can read the eye tracker and
+ * head pose without managed copies. ml2rec_xr_hook_get_instance_proc_addr wraps the runtime's
+ * xrGetInstanceProcAddr so the core sees each frame's predicted display time.
+ */
+typedef struct ml2rec_xr_handles {
+  uint64_t instance;
+  uint64_t session;
+  uint64_t app_space;
+  uint64_t reserved;
+} ml2rec_xr_handles;
+
+ML2REC_API void* ml2rec_xr_hook_get_instance_proc_addr(void* runtime_get_instance_proc_addr);
+ML2REC_API int32_t ml2rec_xr_set_handles(const ml2rec_xr_handles* handles);
+/* Latest predicted display time seen by the hook, as XrTime and as t_ns (0 if unknown). */
+ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* out_xr_time, int64_t* out_t_ns);
 
 /* ---- Session ------------------------------------------------------------------------------ */
 
@@ -60,6 +78,16 @@ ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out_session);
 ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
 /* File tags. Set before start. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
+
+/* Low-rate streams the core reads from OpenXR itself: the head pose on each
+ * ml2rec_session_write_frame call, the eye tracker on a polling thread. */
+enum ml2rec_xr_stream_flags {
+  ML2REC_XR_EYE_GAZE = 1u << 0,
+  ML2REC_XR_GAZE_BEHAVIOR = 1u << 1,
+  ML2REC_XR_HEAD_POSE = 1u << 2,
+  ML2REC_XR_TIME_PAIRS = 1u << 3,
+};
+ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags);
 
 /* Opens the file and starts the streams. ERR_INVALID_ARG, with no file, if two streams share a
  * label. */
@@ -82,8 +110,9 @@ typedef struct ml2rec_frame_input {
   int64_t gc_allocated_bytes;   /* managed allocation counter, for the zero-allocation check */
 } ml2rec_frame_input;
 
-/* Writes the Unity frame record. Main thread. ML2REC_ERR_IO once a write to the file has failed
- * (checked once a second): every stream is then FAILED, and nothing more is recorded. */
+/* Reads and writes the head pose, and writes the Unity frame record. Main thread. ML2REC_ERR_IO once
+ * a write to the file has failed (checked once a second): every stream is then FAILED, and nothing
+ * more is recorded. */
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);
 
 /* ---- Health ------------------------------------------------------------------------------ */
@@ -105,7 +134,8 @@ typedef struct ml2rec_stream_stats {
   uint32_t reserved0;
 } ml2rec_stream_stats;
 
-/* Every stream of the session, indexed 0 to count - 1. They exist once the session has started. */
+/* Every stream of the session, indexed 0 to count - 1. The eye, head and housekeeping streams
+ * exist once the session has started. */
 ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s);
 /* Writes the stream's label and a terminating zero. ERR_INVALID_ARG if it does not fit. */
 ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,

@@ -1,0 +1,206 @@
+// A fake OpenXR runtime for host tests: just enough of the API for XrReader, with a gaze that
+// sweeps sideways and a head that turns slowly. XrTime is CLOCK_MONOTONIC + kXrOffsetNs.
+//
+// The eye tracker behaves like ML2's: it keeps only its latest 60 Hz sample, which becomes
+// available kTrackerLatencyNs after it was taken, and each call reports that sample's time with a
+// microsecond of jitter.
+#pragma once
+
+#include <time.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstring>
+
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+#include <XR_ML_eye_tracker.h>
+
+#include "ml2rec/ml2rec.h"
+
+namespace fake_xr {
+
+constexpr int64_t kXrOffsetNs = 5000000000LL;
+constexpr int64_t kTrackerPeriodNs = 16666667;
+constexpr int64_t kTrackerLatencyNs = 50000000;
+inline XrTime gDisplayTime = 0;
+inline int64_t gTrackerCalls = 0;
+// The static data fails this many times before it succeeds, like a tracker still starting up.
+inline int gStaticDataFailures = 0;
+// Creating the tracker fails, as it does when the eye-tracking permission is denied.
+inline bool gEyeTrackerDenied = false;
+inline int gEyeTrackersCreated = 0;
+// Calls made with a destroyed instance.
+inline std::atomic<bool> gInstanceAlive{true};
+inline std::atomic<int> gCallsAfterDestroy{0};
+inline void countCall() {
+  if (!gInstanceAlive) ++gCallsAfterDestroy;
+}
+
+// The time of the latest tracker sample available now, as this call reports it.
+inline XrTime trackerSampleTime() {
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  const int64_t now = static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+  const int64_t sample = (now - kTrackerLatencyNs) / kTrackerPeriodNs * kTrackerPeriodNs;
+  return sample + kXrOffsetNs + (gTrackerCalls++ % 2) * 1000;
+}
+
+inline XrQuaternionf yaw(float rad) { return {0, std::sin(rad / 2), 0, std::cos(rad / 2)}; }
+inline float gazeYaw(XrTime t) { return 0.3f * std::sin(static_cast<float>(t) * 1e-9f); }
+inline float headYaw(XrTime t) { return 0.1f * static_cast<float>(t) * 1e-9f; }
+
+inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpaceCreateInfo*,
+                                                XrSpace* out) {
+  *out = reinterpret_cast<XrSpace>(0x51);
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL locateSpace(XrSpace, XrSpace, XrTime t, XrSpaceLocation* loc) {
+  countCall();
+  loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
+                       XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+  loc->pose.orientation = yaw(headYaw(t));
+  loc->pose.position = {0, 1.6f, 0};
+  if (loc->next != nullptr) {
+    auto* v = static_cast<XrSpaceVelocity*>(loc->next);
+    v->velocityFlags = XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+    v->angularVelocity = {0, 0.1f, 0};
+    v->linearVelocity = {0, 0, 0};
+  }
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
+  countCall();
+  const int64_t ns = t - kXrOffsetNs;
+  ts->tv_sec = ns / 1000000000LL;
+  ts->tv_nsec = ns % 1000000000LL;
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL timespecToTime(XrInstance, const timespec* ts, XrTime* t) {
+  countCall();
+  *t = static_cast<int64_t>(ts->tv_sec) * 1000000000LL + ts->tv_nsec + kXrOffsetNs;
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL createEyeTracker(XrSession, const XrEyeTrackerCreateInfoML*,
+                                            XrEyeTrackerML* out) {
+  if (gEyeTrackerDenied) {
+    return XR_ERROR_PERMISSION_INSUFFICIENT;
+  }
+  ++gEyeTrackersCreated;
+  *out = reinterpret_cast<XrEyeTrackerML>(0xE7E);
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL staticData(XrEyeTrackerML, const XrEyeTrackerStaticDataGetInfoML*,
+                                      XrEyeTrackerStaticDataML* d) {
+  if (gStaticDataFailures > 0) {
+    --gStaticDataFailures;
+    return XR_ERROR_RUNTIME_FAILURE;
+  }
+  d->eyeWidthMax = 0.03f;
+  d->eyeHeightMax = 0.02f;
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometricDataGetInfoML*,
+                                     uint32_t cap, uint32_t* count, XrEyeTrackerGeometricDataML* d) {
+  *count = 2;
+  for (uint32_t i = 0; i < cap && i < 2; ++i) {
+    d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
+    d[i].time = trackerSampleTime();
+    d[i].valid = XR_TRUE;
+    d[i].eyeOpenness = 0.9f;
+    d[i].eyeInSkullPosition = {0.1f, -0.1f};
+  }
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetInfoML*,
+                                 uint32_t cap, uint32_t* count, XrEyeTrackerPupilDataML* d) {
+  *count = 2;
+  for (uint32_t i = 0; i < cap && i < 2; ++i) {
+    d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
+    d[i].time = trackerSampleTime();
+    d[i].valid = XR_TRUE;
+    d[i].pupilDiameter = 0.004f;
+  }
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehaviorGetInfoML*,
+                                    XrEyeTrackerGazeBehaviorML* b) {
+  b->time = trackerSampleTime();
+  b->valid = XR_TRUE;
+  b->gazeBehaviourType = XR_EYE_TRACKER_GAZE_BEHAVIOR_TYPE_FIXATION_ML;
+  b->onsetTime = b->time - 80000000;
+  b->duration = 80000000;
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoML* info,
+                                 XrEyeTrackerPosesML* out) {
+  countCall();
+  const XrTime sampleTime = trackerSampleTime();
+  const float offsets[4] = {0, -0.032f, 0.032f, 0};
+  for (int i = 0; i < 4; ++i) {
+    XrEyeTrackerPoseML& p = out->pose[i];
+    p.valid = XR_TRUE;
+    p.time = sampleTime;
+    p.confidence = XR_EYE_TRACKER_CONFIDENCE_HIGH_ML;
+    p.pose.orientation = yaw(gazeYaw(sampleTime));
+    p.pose.position = {offsets[i], 0, i == 3 ? -1.0f : 0.0f};
+  }
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL waitFrame(XrSession, const XrFrameWaitInfo*, XrFrameState* state) {
+  state->predictedDisplayTime = gDisplayTime;
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL getInstanceProcAddr(XrInstance, const char* name,
+                                               PFN_xrVoidFunction* f) {
+  struct Entry {
+    const char* name;
+    PFN_xrVoidFunction fn;
+  };
+  static const Entry kEntries[] = {
+      {"xrCreateReferenceSpace", reinterpret_cast<PFN_xrVoidFunction>(&createReferenceSpace)},
+      {"xrLocateSpace", reinterpret_cast<PFN_xrVoidFunction>(&locateSpace)},
+      {"xrConvertTimeToTimespecTimeKHR", reinterpret_cast<PFN_xrVoidFunction>(&timeToTimespec)},
+      {"xrConvertTimespecTimeToTimeKHR", reinterpret_cast<PFN_xrVoidFunction>(&timespecToTime)},
+      {"xrCreateEyeTrackerML", reinterpret_cast<PFN_xrVoidFunction>(&createEyeTracker)},
+      {"xrGetEyeTrackerStaticDataML", reinterpret_cast<PFN_xrVoidFunction>(&staticData)},
+      {"xrGetEyeTrackerGeometricDataML", reinterpret_cast<PFN_xrVoidFunction>(&geometric)},
+      {"xrGetEyeTrackerPupilDataML", reinterpret_cast<PFN_xrVoidFunction>(&pupil)},
+      {"xrGetEyeTrackerGazeBehaviorML", reinterpret_cast<PFN_xrVoidFunction>(&behavior)},
+      {"xrGetEyeTrackerPosesML", reinterpret_cast<PFN_xrVoidFunction>(&poses)},
+      {"xrWaitFrame", reinterpret_cast<PFN_xrVoidFunction>(&waitFrame)},
+  };
+  for (const Entry& e : kEntries) {
+    if (std::strcmp(e.name, name) == 0) {
+      *f = e.fn;
+      return XR_SUCCESS;
+    }
+  }
+  *f = nullptr;
+  return XR_ERROR_FUNCTION_UNSUPPORTED;
+}
+
+// Hooks the fake runtime through ml2rec, as the C# feature does, and hands over the handles.
+// Returns the hooked xrWaitFrame, which a test calls once per frame.
+inline PFN_xrWaitFrame install() {
+  auto hooked = reinterpret_cast<PFN_xrGetInstanceProcAddr>(
+      ml2rec_xr_hook_get_instance_proc_addr(reinterpret_cast<void*>(&getInstanceProcAddr)));
+  PFN_xrVoidFunction wait = nullptr;
+  hooked(reinterpret_cast<XrInstance>(0x1), "xrWaitFrame", &wait);
+  ml2rec_xr_handles handles{0x1, 0x2, 0x3, 0};
+  ml2rec_xr_set_handles(&handles);
+  return reinterpret_cast<PFN_xrWaitFrame>(wait);
+}
+
+}  // namespace fake_xr

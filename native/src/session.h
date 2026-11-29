@@ -1,4 +1,4 @@
-// A recording session: one VRS file, its streams and the housekeeping thread.
+// A recording session: one VRS file, its streams, the housekeeping thread and the eye poll thread.
 #pragma once
 
 #include <atomic>
@@ -23,6 +23,7 @@ class Session {
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
+  int enableXrStreams(uint32_t flags);
   int start(const std::string& path);
   int stop();
 
@@ -45,6 +46,7 @@ class Session {
   void joinThreads();
   void checkFile();
   void housekeeping();
+  void pollEye();
   void writeClockPairs();
   void writeStats(bool cleanStop);
 
@@ -52,19 +54,26 @@ class Session {
   std::mutex stopMutex_;  // held by stop() until the file is closed
   std::atomic<State> state_{State::kConfiguring};  // written under mutex_, read by any thread
   std::map<std::string, std::string> tags_;
+  uint32_t xrFlags_ = 0;
   std::vector<std::unique_ptr<StreamBase>> streams_;
 
+  EyeGazeStream* eye_ = nullptr;
+  GazeBehaviorStream* gazeBehavior_ = nullptr;
+  HeadPoseStream* head_ = nullptr;
   UnityFrameStream* unity_ = nullptr;
   TimeSyncStream* boottime_ = nullptr;
   TimeSyncStream* realtime_ = nullptr;
+  TimeSyncStream* xrTime_ = nullptr;
   TimeSyncStream* unityTime_ = nullptr;
   StatsStream* stats_ = nullptr;
+  bool eyeStaticDataWritten_ = false;
   int64_t nextUnityPairNs_ = 0;
 
   vrs::RecordFileWriter writer_;
   std::atomic<bool> running_{false};
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
+  std::thread eyePoll_;
   std::mutex wakeMutex_;
   std::condition_variable wake_;
 };

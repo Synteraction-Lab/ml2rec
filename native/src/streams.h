@@ -1,4 +1,4 @@
-// The housekeeping streams: time pairs, Unity frames and stats.
+// The low-rate streams: eye gaze, gaze behaviour, head pose, time pairs, Unity frames and stats.
 #pragma once
 
 #include <memory>
@@ -6,8 +6,50 @@
 
 #include "layouts.h"
 #include "recordable.h"
+#include "xr_reader.h"
 
 namespace ml2rec {
+
+// The runtime reports one tracker sample's time a few microseconds differently on each call, so
+// times closer than this are the same sample.
+constexpr int64_t kSameSampleNs = 1000000;
+
+class EyeGazeStream : public StreamBase {
+ public:
+  EyeGazeStream();
+  // Before the file is created: goes into the first configuration record.
+  void setStaticData(float eyeWidthMax, float eyeHeightMax);
+  // While recording: writes another configuration record, which replaces the first.
+  void updateStaticData(float eyeWidthMax, float eyeHeightMax);
+  void write(const XrEyeSample& sample);
+
+ protected:
+  const vrs::Record* createConfigurationRecord() override;
+
+ private:
+  layout::EyeGazeConfig config_;
+  layout::EyeGaze data_;
+  int64_t lastXrTime_ = 0;
+};
+
+class GazeBehaviorStream : public StreamBase {
+ public:
+  GazeBehaviorStream();
+  void write(const XrGazeBehaviorSample& sample);
+
+ private:
+  layout::GazeBehavior data_;
+  int64_t lastXrTime_ = 0;
+};
+
+class HeadPoseStream : public StreamBase {
+ public:
+  HeadPoseStream();
+  void write(const XrHeadSample& sample);
+
+ private:
+  layout::HeadPose data_;
+};
 
 // One stream per clock domain, once a second: pairs of (t_ns on MONOTONIC, the same instant in the domain).
 class TimeSyncStream : public StreamBase {

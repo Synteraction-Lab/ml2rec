@@ -36,6 +36,9 @@ def expand(layout: str, layouts: dict) -> set[str]:
 @pytest.mark.parametrize(
     "label,layout",
     [
+        ("eye_gaze", "EyeGaze"),
+        ("gaze_behavior", "GazeBehavior"),
+        ("head_pose", "HeadPose"),
         ("time_BOOTTIME", "TimeSyncData"),
         ("unity_frame", "UnityFrame"),
         ("stats", "Stats"),
@@ -48,7 +51,7 @@ def test_data_fields_match_the_spec(synthetic, label, layout):
 
 @pytest.mark.parametrize(
     "label,layout",
-    [("time_BOOTTIME", "TimeSyncConfig")],
+    [("eye_gaze", "EyeGazeConfig"), ("time_BOOTTIME", "TimeSyncConfig")],
 )
 def test_configuration_fields_match_the_spec(synthetic, label, layout):
     written = set(Recording(synthetic).configuration(label))
