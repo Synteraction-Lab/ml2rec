@@ -264,6 +264,8 @@ void VideoPipeline::stop() {
         const ssize_t idx = AMediaCodec_dequeueInputBuffer(codec_, 10000);
         if (idx >= 0) {
           AMediaCodec_queueInputBuffer(codec_, idx, 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+        }
+        if (idx != AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
           break;
         }
       }
@@ -273,6 +275,7 @@ void VideoPipeline::stop() {
   if (drainThread_.joinable()) {
     drainThread_.join();
   }
+  matcher_.finish();  // frames that arrived after the drain thread had ended
   running_ = false;
   if (codec_ != nullptr) {
     AMediaCodec_stop(codec_);
@@ -286,11 +289,10 @@ void VideoPipeline::stop() {
   twin_.reset();
 }
 
-// The caller stops its camera before stopping the session, so no frame arrives during stop().
 int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   StreamCounters& c = stream_.counters();
   c.framesIn++;
-  if (codec_ == nullptr || inputEnded_ || f.width != cfg_.width || f.height != cfg_.height) {
+  if (codec_ == nullptr || inputEnded_ || encoderFailed_ || f.width != cfg_.width || f.height != cfg_.height) {
     c.framesDropped++;
     return ML2REC_ERR_STATE;
   }
@@ -351,6 +353,10 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
 }
 
 void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
+  if (encoderFailed_) {
+    matcher_.lost();
+    return;
+  }
   matcher_.captured(ptsUs, meta);
 }
 
@@ -384,11 +390,11 @@ void VideoPipeline::drain() {
     if (inputEnded_ && giveUpNs == 0) {
       giveUpNs = monotonicNs() + 2000000000LL;
     }
-    if (idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
-      if (giveUpNs != 0 && monotonicNs() > giveUpNs) {
-        LOGW("%s: no end-of-stream from the encoder", stream_.label().c_str());
-        break;
-      }
+    if (giveUpNs != 0 && monotonicNs() > giveUpNs) {
+      LOGW("%s: no end-of-stream from the encoder", stream_.label().c_str());
+      break;
+    }
+    if (idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER || idx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
       continue;
     }
     if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
@@ -398,7 +404,11 @@ void VideoPipeline::drain() {
       continue;
     }
     if (idx < 0) {
-      continue;
+      // Errors return at once and do not go away, for example when the system took the encoder.
+      LOGW("%s: the encoder failed: %d", stream_.label().c_str(), static_cast<int>(idx));
+      encoderFailed_ = true;
+      stream_.fail();
+      break;
     }
     size_t size = 0;
     uint8_t* buf = AMediaCodec_getOutputBuffer(codec_, idx, &size);

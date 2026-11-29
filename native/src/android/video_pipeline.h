@@ -91,6 +91,7 @@ class VideoPipeline {
 
   std::atomic<bool> running_{false};
   std::atomic<bool> inputEnded_{false};
+  std::atomic<bool> encoderFailed_{false};
   std::thread drainThread_;
   std::thread cameraStart_;
 };
