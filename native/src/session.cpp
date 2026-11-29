@@ -61,10 +61,9 @@ int Session::enableXrStreams(uint32_t flags) {
   return ML2REC_OK;
 }
 
-int32_t Session::addStream(std::unique_ptr<StreamBase> stream) {
-  streams_.push_back(std::move(stream));
-  videos_.push_back(nullptr);
-  return static_cast<int32_t>(streams_.size() - 1);
+VideoStream* Session::video(int32_t stream) {
+  return stream >= 0 && stream < streamCount() ? dynamic_cast<VideoStream*>(streams_[stream].get())
+                                               : nullptr;
 }
 
 int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
@@ -80,8 +79,8 @@ int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
   // Camera2 twins come from a second camera that the mixed reality camera evicts, and the mixed
   // reality camera itself has no second one.
   bool twins = wantsCamera2Twins(config), mixedReality = isCamera2MixedReality(config);
-  for (const VideoStream* v : videos_) {
-    if (v != nullptr) {
+  for (int32_t i = 0; i < streamCount(); ++i) {
+    if (const VideoStream* v = video(i)) {
       twins |= wantsCamera2Twins(v->config());
       mixedReality |= isCamera2MixedReality(v->config());
     }
@@ -89,11 +88,8 @@ int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
   if (twins && mixedReality) {
     return ML2REC_ERR_INVALID_ARG;
   }
-  auto stream = std::make_unique<VideoStream>(
-      config, [this] { return writer_.getBackgroundThreadQueueByteSize(); });
-  VideoStream* video = stream.get();
-  *outStream = addStream(std::move(stream));
-  videos_[*outStream] = video;
+  add<VideoStream>(config, [this] { return writer_.getBackgroundThreadQueueByteSize(); });
+  *outStream = lastIndex();
   return ML2REC_OK;
 }
 
@@ -105,7 +101,8 @@ int Session::addDummy(const ml2rec_dummy_config& config, int32_t* outStream) {
   if (!(config.rate_hz > 0) || config.bytes_per_record == 0) {
     return ML2REC_ERR_INVALID_ARG;
   }
-  *outStream = addStream(std::make_unique<DummyStream>(config.rate_hz, config.bytes_per_record));
+  add<DummyStream>(config.rate_hz, config.bytes_per_record);
+  *outStream = lastIndex();
   return ML2REC_OK;
 }
 
@@ -129,44 +126,15 @@ int Session::start(const std::string& path) {
 }
 
 int Session::startStreams(const std::string& path) {
-  if (xrFlags_ & ML2REC_XR_EYE_GAZE) {
-    auto s = std::make_unique<EyeGazeStream>();
-    eye_ = s.get();
-    addStream(std::move(s));
-  }
-  if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) {
-    auto s = std::make_unique<GazeBehaviorStream>();
-    gazeBehavior_ = s.get();
-    addStream(std::move(s));
-  }
-  if (xrFlags_ & ML2REC_XR_HEAD_POSE) {
-    auto s = std::make_unique<HeadPoseStream>();
-    head_ = s.get();
-    addStream(std::move(s));
-  }
-  {
-    auto s = std::make_unique<UnityFrameStream>();
-    unity_ = s.get();
-    addStream(std::move(s));
-  }
-  uint16_t timeInstance = 1;
-  auto addTime = [&](const char* domain, double rate) {
-    auto s = std::make_unique<TimeSyncStream>(timeInstance++, domain, rate);
-    TimeSyncStream* raw = s.get();
-    addStream(std::move(s));
-    return raw;
-  };
-  boottime_ = addTime("BOOTTIME", 1.0);
-  realtime_ = addTime("REALTIME", 1.0);
-  unityTime_ = addTime("UNITY_REALTIME", 1.0);
-  if (xrFlags_ & ML2REC_XR_TIME_PAIRS) {
-    xrTime_ = addTime("XR_TIME", 1.0);
-  }
-  {
-    auto s = std::make_unique<StatsStream>();
-    stats_ = s.get();
-    addStream(std::move(s));
-  }
+  if (xrFlags_ & ML2REC_XR_EYE_GAZE) eye_ = add<EyeGazeStream>();
+  if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) gazeBehavior_ = add<GazeBehaviorStream>();
+  if (xrFlags_ & ML2REC_XR_HEAD_POSE) head_ = add<HeadPoseStream>();
+  unity_ = add<UnityFrameStream>();
+  boottime_ = add<TimeSyncStream>("BOOTTIME");
+  realtime_ = add<TimeSyncStream>("REALTIME");
+  unityTime_ = add<TimeSyncStream>("UNITY_REALTIME");
+  if (xrFlags_ & ML2REC_XR_TIME_PAIRS) xrTime_ = add<TimeSyncStream>("XR_TIME");
+  stats_ = add<StatsStream>();
   std::vector<std::string> labels;
   for (auto& s : streams_) {
     labels.push_back(s->label());
@@ -247,11 +215,7 @@ int Session::stop() {
     s->stop();
   }
   writeClockPairs();
-  stats_->write(monotonicNs(), [this] {
-    std::vector<const StreamCounters*> c;
-    for (auto& s : streams_) c.push_back(&s->counters());
-    return c;
-  }(), writer_.getBackgroundThreadQueueByteSize(), true);
+  writeStats(true);
   const int status = writer_.waitForFileClosed();
   return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
 }
@@ -268,6 +232,10 @@ void Session::writeClockPairs() {
   pair(realtime_, &realtimeNs);
 }
 
+void Session::writeStats(bool cleanStop) {
+  stats_->write(monotonicNs(), streams_, writer_.getBackgroundThreadQueueByteSize(), cleanStop);
+}
+
 // After a failed write VRS throws every later record away, so no stream is being recorded any more.
 void Session::checkFile() {
   if (!fileFailed_ && writer_.getFileError() != 0) {
@@ -280,10 +248,6 @@ void Session::checkFile() {
 
 void Session::housekeeping() {
   nameThread("ml2rec-house");
-  std::vector<const StreamCounters*> counters;
-  for (auto& s : streams_) {
-    counters.push_back(&s->counters());
-  }
   std::unique_lock<std::mutex> lock(wakeMutex_);
   while (running_) {
     wake_.wait_for(lock, std::chrono::seconds(1), [this] { return !running_.load(); });
@@ -295,7 +259,7 @@ void Session::housekeeping() {
       s->updateHealth(monotonicNs());
     }
     checkFile();
-    stats_->write(monotonicNs(), counters, writer_.getBackgroundThreadQueueByteSize(), false);
+    writeStats(false);
   }
 }
 
@@ -373,20 +337,18 @@ int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {
   if (state_ != State::kRunning) {
     return ML2REC_ERR_STATE;
   }
-  if (stream < 0 || stream >= static_cast<int32_t>(videos_.size()) || videos_[stream] == nullptr) {
-    return ML2REC_ERR_INVALID_ARG;
-  }
-  return videos_[stream]->submitFrame(frame);
+  VideoStream* v = video(stream);
+  return v != nullptr ? v->submitFrame(frame) : ML2REC_ERR_INVALID_ARG;
 }
 
 int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
   if (state_ != State::kRunning) {
     return ML2REC_ERR_STATE;
   }
-  if (stream < 0 || stream >= static_cast<int32_t>(videos_.size()) || videos_[stream] == nullptr) {
+  VideoStream* v = video(stream);
+  if (v == nullptr) {
     return ML2REC_ERR_INVALID_ARG;
   }
-  VideoStream* v = videos_[stream];
   v->counters().framesIn++;
   FrameMeta meta;
   meta.captureTNs = frame.capture_t_ns;

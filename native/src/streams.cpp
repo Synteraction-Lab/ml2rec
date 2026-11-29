@@ -177,10 +177,9 @@ void HeadPoseStream::write(const XrHeadSample& s) {
 
 // ---- Time pairs -------------------------------------------------------------------------------
 
-TimeSyncStream::TimeSyncStream(uint16_t instance, std::string domain, double rateHz)
+TimeSyncStream::TimeSyncStream(std::string domain)
     : StreamBase(RecordableTypeId::TimeRecordableClass, "magicleap2/time", "time_" + domain),
-      domain_(std::move(domain)),
-      rateHz_(rateHz) {
+      domain_(std::move(domain)) {
   setTag("time_domain", domain_);
   addLayout(Record::Type::CONFIGURATION, config_);
   addLayout(Record::Type::DATA, data_);
@@ -188,7 +187,7 @@ TimeSyncStream::TimeSyncStream(uint16_t instance, std::string domain, double rat
 
 const Record* TimeSyncStream::createConfigurationRecord() {
   config_.domain.stage(domain_);
-  config_.sampleRateHz.set(rateHz_);
+  config_.sampleRateHz.set(1.0);
   return writeConfiguration(configTimeS_, config_);
 }
 
@@ -237,14 +236,15 @@ const Record* StatsStream::createConfigurationRecord() {
   return writeConfiguration(configTimeS_, config_);
 }
 
-void StatsStream::write(int64_t tNs, const std::vector<const StreamCounters*>& counters,
+void StatsStream::write(int64_t tNs, const std::vector<std::unique_ptr<StreamBase>>& streams,
                         uint64_t queueBytes, bool cleanStop) {
   std::vector<uint64_t> in, written, dropped, bytes;
-  for (const StreamCounters* c : counters) {
-    in.push_back(c->framesIn.load());
-    written.push_back(c->framesWritten.load());
-    dropped.push_back(c->framesDropped.load());
-    bytes.push_back(c->bytesWritten.load());
+  for (const auto& s : streams) {
+    const StreamCounters& c = s->counters();
+    in.push_back(c.framesIn.load());
+    written.push_back(c.framesWritten.load());
+    dropped.push_back(c.framesDropped.load());
+    bytes.push_back(c.bytesWritten.load());
   }
   rusage usage{};
   getrusage(RUSAGE_SELF, &usage);

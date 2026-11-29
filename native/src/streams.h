@@ -3,6 +3,7 @@
 #pragma once
 
 #include <atomic>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -53,10 +54,10 @@ class HeadPoseStream : public StreamBase {
   layout::HeadPose data_;
 };
 
-// One stream per clock domain: pairs of (t_ns on MONOTONIC, the same instant in the domain).
+// One stream per clock domain, once a second: pairs of (t_ns on MONOTONIC, the same instant in the domain).
 class TimeSyncStream : public StreamBase {
  public:
-  TimeSyncStream(uint16_t instance, std::string domain, double rateHz);
+  explicit TimeSyncStream(std::string domain);
   void write(int64_t monotonicNs, int64_t domainNs);
 
  protected:
@@ -64,7 +65,6 @@ class TimeSyncStream : public StreamBase {
 
  private:
   std::string domain_;
-  double rateHz_;
   layout::TimeSyncConfig config_;
   layout::TimeSyncData data_;
 };
@@ -83,8 +83,8 @@ class StatsStream : public StreamBase {
  public:
   StatsStream();
   void setLabels(std::vector<std::string> labels) { labels_ = std::move(labels); }
-  void write(int64_t tNs, const std::vector<const StreamCounters*>& counters, uint64_t queueBytes,
-             bool cleanStop);
+  void write(int64_t tNs, const std::vector<std::unique_ptr<StreamBase>>& streams,
+             uint64_t queueBytes, bool cleanStop);
 
  protected:
   const vrs::Record* createConfigurationRecord() override;

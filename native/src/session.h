@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <vrs/RecordFileWriter.h>
@@ -39,13 +40,22 @@ class Session {
  private:
   enum class State { kConfiguring, kRunning, kStopped };
 
-  int32_t addStream(std::unique_ptr<StreamBase> stream);
+  template <typename Stream, typename... Args>
+  Stream* add(Args&&... args) {
+    auto stream = std::make_unique<Stream>(std::forward<Args>(args)...);
+    Stream* raw = stream.get();
+    streams_.push_back(std::move(stream));
+    return raw;
+  }
+  int32_t lastIndex() const { return streamCount() - 1; }
+  VideoStream* video(int32_t stream);  // null if it is not a video stream
   int startStreams(const std::string& path);
   void joinThreads();
   void checkFile();
   void housekeeping();
   void pollEye();
   void writeClockPairs();
+  void writeStats(bool cleanStop);
 
   std::mutex mutex_;
   std::mutex stopMutex_;  // held by stop() until the file is closed
@@ -53,7 +63,6 @@ class Session {
   std::map<std::string, std::string> tags_;
   uint32_t xrFlags_ = 0;
   std::vector<std::unique_ptr<StreamBase>> streams_;
-  std::vector<VideoStream*> videos_;  // indexed like streams_; null for non-video streams
 
   EyeGazeStream* eye_ = nullptr;
   GazeBehaviorStream* gazeBehavior_ = nullptr;
