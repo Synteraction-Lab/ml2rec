@@ -59,6 +59,13 @@ namespace Ml2Rec
             Push();
         }
 
+        protected override void OnInstanceDestroy(ulong xrInstance)
+        {
+            // From here on the core calls nothing in the runtime, even if a session is still recording.
+            handles = default;
+            Push();
+        }
+
         static void Push()
         {
             if (NativeMethods.Available) NativeMethods.ml2rec_xr_set_handles(ref handles);

@@ -358,6 +358,43 @@ TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
   std::remove(path.c_str());
 }
 
+TEST(Session, CallsNothingInADestroyedInstance) {
+  PFN_xrWaitFrame waitFrame = fake_xr::install();
+  const std::string path = tempPath("ml2rec_instance");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_HEAD_POSE |
+                                                    ML2REC_XR_TIME_PAIRS),
+            ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  auto run = [&] {
+    for (int i = 0; i < 10; ++i) {
+      fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
+      XrFrameState state{XR_TYPE_FRAME_STATE};
+      waitFrame(nullptr, nullptr, &state);
+      ml2rec_frame_input in{};
+      ml2rec_session_write_frame(s, &in);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  };
+  run();
+  ml2rec_xr_handles none{};
+  ml2rec_xr_set_handles(&none);
+  fake_xr::gInstanceAlive = false;
+  run();
+  EXPECT_EQ(fake_xr::gCallsAfterDestroy, 0);
+  fake_xr::gInstanceAlive = true;
+  fake_xr::install();  // a new instance: the eye stream goes on
+  ml2rec_stream_stats before{}, after{};
+  ml2rec_session_get_stats(s, 0, &before);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  ml2rec_session_get_stats(s, 0, &after);
+  EXPECT_GT(after.frames_written, before.frames_written);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
 TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
   fake_xr::install();
   const std::string path = tempPath("ml2rec_stop");

@@ -98,6 +98,10 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x = Impl{};
     x.instance = reinterpret_cast<XrInstance>(instance);
   }
+  if (x.instance == XR_NULL_HANDLE) {
+    x = Impl{};
+    return 0;
+  }
   if (x.locateSpace == nullptr) {
     x.resolve("xrCreateReferenceSpace", &x.createReferenceSpace);
     x.resolve("xrLocateSpace", &x.locateSpace);
