@@ -6,6 +6,7 @@
   "drop_fraction_warn_by_stream": { "head_pose": 0.005 },
   "drop_fraction_fail": 0.05,
   "edge_missing_s": 3.0,
+  "video_edge_drops": 1,
   "blank_contrast": 2.0,
   "blank_samples": 8,
   "blank_fraction_warn": 0.25,

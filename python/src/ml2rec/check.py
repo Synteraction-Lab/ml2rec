@@ -213,7 +213,10 @@ def check_stream(
     if label in counts:
         dropped, offered = counts[label]["frames_dropped"], counts[label]["frames_in"]
         r.native_dropped = dropped
-        if dropped:
+        # Without a gap, the frames were lost at an end of the recording: a stop can cost a video
+        # stream its last frame.
+        at_an_end = s.is_video and rate and r.gap_drops == 0
+        if dropped > (thresholds["video_edge_drops"] if at_an_end else 0):
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
     _check_validity(rec, label, r, thresholds)
     _check_lag(rec, label, r, thresholds)

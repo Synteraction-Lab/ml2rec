@@ -100,6 +100,28 @@ def test_head_pose_may_miss_half_a_percent(synthetic, monkeypatch, label, missin
     assert any("samples missing" in m for m in r.messages) == warns
 
 
+@pytest.mark.parametrize(
+    ("label", "dropped", "gap", "warns"),
+    [
+        ("rgb_cv", 1, False, False),
+        ("rgb_cv", 2, False, True),
+        ("rgb_cv", 1, True, True),
+        ("eye_gaze", 1, False, True),
+    ],
+)
+def test_a_video_may_lose_one_frame_at_an_end(synthetic, monkeypatch, label, dropped, gap, warns):
+    counts = Recording(synthetic).final_counts()
+    counts[label]["frames_dropped"] = dropped
+    monkeypatch.setattr(Recording, "final_counts", lambda self: counts)
+    if gap:
+        with_table(
+            monkeypatch, label, lambda t: keep(t, np.arange(len(t["record_timestamp_s"])) != 40)
+        )
+    r = result(synthetic, label)
+    assert r.native_dropped == dropped
+    assert any("core dropped" in m for m in r.messages) == warns
+
+
 def test_a_complete_stream_has_no_edge_message(synthetic):
     assert not any(
         "starts" in m or "ends" in m for r in check(synthetic).streams for m in r.messages
