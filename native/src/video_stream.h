@@ -1,4 +1,4 @@
-// An RGB video stream: H.265 or H.264 frames as VRS image/video records with Aria's image layouts.
+// An RGB video stream: H.265 frames as VRS image/video records with Aria's image layouts.
 #pragma once
 
 #include <functional>
@@ -50,7 +50,6 @@ class VideoStream : public StreamBase {
   void setCodecConfig(const uint8_t* data, size_t size);
   void setEncoderName(const std::string& name) { encoderName_ = name; }
 
-  bool isHevc() const { return codec_ == ML2REC_CODEC_H265; }
   const ml2rec_video_config& config() const { return cfg_; }
   const std::string& twinDir() const { return twinDir_; }
 
@@ -62,7 +61,6 @@ class VideoStream : public StreamBase {
 
   ml2rec_video_config cfg_;
   uint32_t source_;
-  uint32_t codec_;
   std::string twinDir_;
   std::string encoderName_;
   BacklogFn backlog_;

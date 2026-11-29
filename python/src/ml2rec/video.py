@@ -22,7 +22,7 @@ class VideoDecoder:
         width: int,
         height: int,
     ):
-        self._codec_name = {"H.265": "hevc", "H.264": "h264"}.get(codec_name, codec_name)
+        self._codec_name = {"H.265": "hevc"}.get(codec_name, codec_name)
         self._packet = packet
         self._key_index = np.asarray(key_index)
         self._width = width

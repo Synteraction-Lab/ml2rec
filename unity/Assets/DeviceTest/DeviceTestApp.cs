@@ -190,7 +190,6 @@ namespace Ml2Rec.DeviceTest
                     o.Height = ArgI("height", 1080);
                     o.Fps = ArgF("fps", 30);
                     o.BitrateBps = ArgI("bitrate", 0);
-                    o.Codec = Arg("codec", "h265") == "h264" ? Codec.H264 : Codec.H265;
                     o.TwinEveryN = s == "cv" ? ArgI("twin", 0) : 0;
                     o.TwinDir = Path.Combine(runDir, "twin_" + o.Label);
                     videoOptions.Add(o);
@@ -392,7 +391,7 @@ namespace Ml2Rec.DeviceTest
 
         static readonly string[] Keys =
         {
-            "mode", "rgb", "streams", "width", "height", "fps", "bitrate", "codec", "twin",
+            "mode", "rgb", "streams", "width", "height", "fps", "bitrate", "twin",
             "duration", "phase", "target", "cues", "dummy_hz", "dummy_bytes", "quit",
         };
 

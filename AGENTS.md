@@ -18,7 +18,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - Low-rate streams cross into native code as packed blittable structs, in one P/Invoke per Unity frame, never one per field or per sample.
 - The Unity main thread spends at most 0.5 ms per frame on recording.
 - Sensor callbacks never block. Every stream has a bounded queue; when it is full, drop the frame and count it.
-- Video goes to the AMD hardware encoder (H.265/H.264 via NDK `AMediaCodec`) within the session budget. Never software-encode video on the device.
+- Video goes to the AMD hardware encoder (H.265 via NDK `AMediaCodec`) within the session budget. Never software-encode video on the device.
 - A performance claim needs a device measurement: CPU per core, main-thread ms, app fps, temperature over the run, write MB/s, drops. Put the numbers in the commit or PR.
 
 ### Timing

@@ -76,7 +76,7 @@ int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
     return ML2REC_ERR_STATE;
   }
   if (config.width == 0 || config.height == 0 || !(config.fps > 0) ||
-      config.bitrate_bps > INT32_MAX) {
+      config.bitrate_bps > INT32_MAX || config.codec != ML2REC_CODEC_H265) {
     return ML2REC_ERR_INVALID_ARG;
   }
   // Camera2 twins come from a second camera that the mixed reality camera evicts, and the mixed

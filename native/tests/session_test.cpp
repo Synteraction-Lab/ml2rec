@@ -359,6 +359,25 @@ TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
   std::remove(path.c_str());
 }
 
+TEST(Session, RejectsCodecsOtherThanH265) {
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_CAMERA2;
+  vc.width = 1440;
+  vc.height = 1080;
+  vc.fps = 30;
+  int32_t id = -1;
+  for (uint32_t codec : {0u, 2u, 3u}) {  // 2 was H.264
+    vc.codec = codec;
+    EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG) << codec;
+  }
+  vc.codec = ML2REC_CODEC_H265;
+  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+  ml2rec_session_destroy(s);
+}
+
 TEST(Session, RejectsConfigurationAfterStart) {
   const std::string path = tempPath("ml2rec_state");
   ml2rec_session* s = nullptr;

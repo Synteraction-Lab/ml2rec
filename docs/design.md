@@ -368,7 +368,7 @@ Tiling is allowed only for frames captured at the same instant. Each tile keeps 
   - Per-frame timestamps live in our own data layout, never inferred from the codec.
   - pyvrs 1.2.2 returns `image/video` blocks as encoded bytes (checked in M0), so the Python reader decodes them with PyAV.
 - **The encoder is chosen per stream from device measurements** (M0 for the v0.1 streams, M2 and M3 for the rest). The options, in order:
-  1. AMD hardware H.265/H.264 (`image/video`), within the session budget;
+  1. AMD hardware H.265 (`image/video`), within the session budget. H.264 is not recorded for now (2026-11-29): it is larger at the same quality, and its encoder leaves the colours unspecified;
   2. MLCamera's own JPEG or H.264 output, encoded by the camera service outside our process;
   3. libjpeg-turbo on a worker thread, for low-rate or overflow streams;
   4. raw + zstd.

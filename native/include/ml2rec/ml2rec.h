@@ -106,8 +106,7 @@ typedef enum ml2rec_video_source {
 } ml2rec_video_source;
 
 typedef enum ml2rec_codec {
-  ML2REC_CODEC_H265 = 1,
-  ML2REC_CODEC_H264 = 2,
+  ML2REC_CODEC_H265 = 1,  /* the only one */
 } ml2rec_codec;
 
 typedef struct ml2rec_video_config {

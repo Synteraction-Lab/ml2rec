@@ -22,15 +22,15 @@ using vrs::Record;
 
 namespace {
 
-// Type of the first NAL unit after an Annex-B start code, or -1.
-int firstNalType(const uint8_t* d, size_t n, bool hevc) {
+// H.265 type of the first NAL unit after an Annex-B start code, or -1.
+int firstNalType(const uint8_t* d, size_t n) {
   for (size_t i = 0; i + 3 < n; ++i) {
     if (d[i] == 0 && d[i + 1] == 0 && (d[i + 2] == 1 || (d[i + 2] == 0 && d[i + 3] == 1))) {
       const size_t h = d[i + 2] == 1 ? i + 3 : i + 4;
       if (h >= n) {
         return -1;
       }
-      return hevc ? (d[h] >> 1) & 0x3f : d[h] & 0x1f;
+      return (d[h] >> 1) & 0x3f;
     }
   }
   return -1;
@@ -60,7 +60,6 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
                  : config.kind == ML2REC_VIDEO_RGB_MR ? "rgb_mr" : "rgb_cv"),
       cfg_(config),
       source_(config.source),
-      codec_(config.codec == ML2REC_CODEC_H264 ? ML2REC_CODEC_H264 : ML2REC_CODEC_H265),
       twinDir_(config.twin_dir != nullptr ? config.twin_dir : ""),
       backlog_(std::move(backlog)) {
   cfg_.label = nullptr;
@@ -94,7 +93,7 @@ const Record* VideoStream::createConfigurationRecord() {
   config_.imageHeight.set(cfg_.height);
   // The format a decoder produces for this stream.
   config_.pixelFormat.set(static_cast<uint32_t>(vrs::PixelFormat::RGB8));
-  config_.videoCodecName.stage(isHevc() ? "H.265" : "H.264");
+  config_.videoCodecName.stage("H.265");
   config_.encoderName.stage(encoderName_);
   config_.captureSource.stage(sourceName(source_));
   config_.bitrateBps.set(cfg_.bitrate_bps);
@@ -149,8 +148,7 @@ void VideoStream::setCodecConfig(const uint8_t* data, size_t size) {
 }
 
 bool VideoStream::startsWithParameterSets(const uint8_t* data, size_t size) const {
-  const int type = firstNalType(data, size, isHevc());
-  return isHevc() ? type == 32 /* VPS */ : type == 7 /* SPS */;
+  return firstNalType(data, size) == 32;  // VPS
 }
 
 int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, int64_t ptsUs,

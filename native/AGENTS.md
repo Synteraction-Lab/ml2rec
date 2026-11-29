@@ -3,7 +3,7 @@
 This directory builds `libml2rec.so` for Android x86-64 (API 29). It contains:
 - the VRS writer: vrslib, cross-compiled;
 - per-stream bounded queues and writer threads;
-- encoders: the AMD hardware H.265/H.264 encoder via NDK `AMediaCodec`, libopus, libjpeg-turbo, zstd;
+- encoders: the AMD hardware H.265 encoder via NDK `AMediaCodec`, libopus, libjpeg-turbo, zstd;
 - native capture for high-bandwidth streams;
 - the `extern "C"` shim that C# calls.
 

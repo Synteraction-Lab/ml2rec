@@ -12,7 +12,6 @@ namespace Ml2Rec
     {
         public VideoKind Kind;
         public VideoSource Source;
-        public Codec Codec;
         public int Width;
         public int Height;
         public float Fps;
@@ -30,13 +29,13 @@ namespace Ml2Rec
 
         public static VideoOptions Cv(VideoSource source) => new VideoOptions
         {
-            Kind = VideoKind.RgbCv, Source = source, Codec = Codec.H265,
+            Kind = VideoKind.RgbCv, Source = source,
             Width = 1440, Height = 1080, Fps = 30, Label = "rgb_cv",
         };
 
         public static VideoOptions Mr(VideoSource source) => new VideoOptions
         {
-            Kind = VideoKind.RgbMr, Source = source, Codec = Codec.H265,
+            Kind = VideoKind.RgbMr, Source = source,
             Width = 1440, Height = 1080, Fps = 30, Label = "rgb_mr",
         };
     }
@@ -79,7 +78,7 @@ namespace Ml2Rec
                 {
                     Kind = o.Kind,
                     Source = o.Source,
-                    Codec = o.Codec,
+                    Codec = Codec.H265,
                     Width = (uint)o.Width,
                     Height = (uint)o.Height,
                     Fps = o.Fps,

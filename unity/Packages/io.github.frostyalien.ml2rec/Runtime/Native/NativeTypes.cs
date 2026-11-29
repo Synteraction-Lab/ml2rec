@@ -43,7 +43,6 @@ namespace Ml2Rec.Native
     public enum Codec : uint
     {
         H265 = 1,
-        H264 = 2,
     }
 
     public enum PixelFormat : uint

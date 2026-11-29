@@ -156,7 +156,7 @@ VideoPipeline::VideoPipeline(VideoStream& stream)
 VideoPipeline::~VideoPipeline() { stop(); }
 
 int VideoPipeline::start() {
-  const char* mime = stream_.isHevc() ? "video/hevc" : "video/avc";
+  const char* mime = "video/hevc";
   codec_ = AMediaCodec_createEncoderByType(mime);
   if (codec_ == nullptr) {
     LOGW("no encoder for %s", mime);
@@ -359,9 +359,7 @@ void VideoPipeline::onCaptureLost() { matcher_.lost(); }
 // ML2's encoder writes parameter sets that players misread: frames padded to 1472 columns without a
 // crop, and a limited colour range with no standard.
 const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size) {
-  const HevcFix fix = stream_.isHevc()
-                          ? fixHevcSps(data, *size, cfg_.width, cfg_.height, fixedData_)
-                          : HevcFix::kUnsupported;
+  const HevcFix fix = fixHevcSps(data, *size, cfg_.width, cfg_.height, fixedData_);
   if (fix == HevcFix::kUnsupported && !fixWarned_) {
     fixWarned_ = true;
     LOGW("%s: the stream keeps its own size and colour labels", stream_.label().c_str());
