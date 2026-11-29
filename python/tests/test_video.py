@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from ml2rec.reader import Recording
-from ml2rec.testing import read_code, write_packets
+from ml2rec.testing import frame_with_code, read_code, write_packets
 from ml2rec.video import VideoDecoder
 
 
@@ -50,6 +50,28 @@ def test_the_stream_crops_to_its_configuration(synthetic, monkeypatch):
         Recording, "configuration", lambda s, label: {**original(s, label), "image_width": 600}
     )
     assert Recording(synthetic).video("rgb_cv").frame(3).shape == (480, 600, 3)
+
+
+def test_a_stream_that_allows_reordering_gives_the_right_frames():
+    codec = av.CodecContext.create("libx265", "w")
+    codec.width, codec.height, codec.pix_fmt = 640, 480, "yuv420p"
+    codec.time_base, codec.framerate = Fraction(1, 30), Fraction(30, 1)
+    # B-frames allowed, so the decoder holds a picture back, but never chosen.
+    params = "keyint=15:min-keyint=15:bframes=1:b-adapt=1:bframe-bias=-100:scenecut=0"
+    codec.options = {"x265-params": f"{params}:repeat-headers=1:log-level=error"}
+    out = []
+    for i in range(30):
+        f = av.VideoFrame.from_ndarray(frame_with_code(i, 640, 480), format="rgb24")
+        f.pts = i
+        out += codec.encode(f)
+    out += codec.encode(None)
+    assert [p.pts for p in out] == list(range(30))
+    packets = [bytes(p) for p in out]
+    keys = [i for i, p in enumerate(out) if p.is_keyframe]
+    index = [i - max(k for k in keys if k <= i) for i in range(30)]
+    decoder = VideoDecoder("H.265", lambda i: packets[i], np.array(index), 640, 480)
+    for i in [*range(30), 20, 7, 3, 29, 28, 0, 14, 15]:
+        assert read_code(decoder.frame(i)) == i
 
 
 @pytest.mark.parametrize(("label", "expected"), [("full", 16), ("limited", 0)])

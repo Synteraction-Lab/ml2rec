@@ -42,18 +42,23 @@ class VideoDecoder:
             self._next = start
         image = None
         while self._next <= i:
-            frames = self._ctx.decode(av.Packet(self._packet(self._next)))
-            if self._next == i and frames:
-                image = self._crop(frames[-1])
+            packet = av.Packet(self._packet(self._next))
+            # A picture carries its packet's number. A stream may allow reordering without using it;
+            # the decoder then returns each picture late.
+            packet.pts = packet.dts = self._next
+            image = self._find(self._ctx.decode(packet), i)
             self._next += 1
         if image is None:
             # The decoder held the picture back; flushing releases it but ends the stream.
-            frames = self._ctx.decode(None)
+            image = self._find(self._ctx.decode(None), i)
             self._ctx = None
-            if not frames:
-                raise RuntimeError(f"decoder produced no picture for frame {i}")
-            image = self._crop(frames[-1])
-        return image
+        if image is None:
+            raise RuntimeError(f"decoder produced no picture for frame {i}")
+        return self._crop(image)
+
+    @staticmethod
+    def _find(frames: list[av.VideoFrame], i: int) -> av.VideoFrame | None:
+        return next((f for f in frames if f.pts == i), None)
 
     def _crop(self, frame: av.VideoFrame) -> np.ndarray:
         # The recorder marks the encoder's padding for cropping, so decoded frames already have the
