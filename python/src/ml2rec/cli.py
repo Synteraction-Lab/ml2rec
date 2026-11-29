@@ -1,4 +1,4 @@
-"""ml2rec command line: info, check."""
+"""ml2rec command line: info, check, view."""
 
 from __future__ import annotations
 
@@ -33,6 +33,13 @@ def cmd_check(args) -> int:
     return check_mod.LEVELS.index(result.status)
 
 
+def cmd_view(args) -> int:
+    from .view import view
+
+    view(args.path, max_frames=args.max_frames, save=args.save)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ml2rec")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -45,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", help="also write the result as JSON")
     p.add_argument("--every-frame", action="store_true", help="decode all video, not a sample")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("view", help="open the recording in Rerun")
+    p.add_argument("path")
+    p.add_argument("--max-frames", type=int, default=0, help="0 = all")
+    p.add_argument("--save", help="write an .rrd file instead of spawning the viewer")
+    p.set_defaults(func=cmd_view)
     args = parser.parse_args(argv)
     return args.func(args)
 
