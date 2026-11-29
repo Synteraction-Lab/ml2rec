@@ -1,6 +1,7 @@
-"""Writes timecode.html, a page that shows a 60 Hz frame counter as two ArUco markers
-(DICT_4X4_1000: low = n % 1000, high = n // 1000) plus the number in text. Open it full screen
-on a 60 Hz display and point the RGB camera at it.
+"""Writes timecode.html, a page that shows a counter running at 60 per second as two ArUco markers
+(DICT_4X4_1000: low = n % 1000, high = n // 1000) plus the number in text. Open it full screen on
+a display refreshing at 60 Hz or more and point the RGB camera at it. The counter follows the
+clock, not the refresh rate.
 
 usage: python tools/device/timecode_page.py out.html
 """
@@ -28,14 +29,14 @@ function marker(id, x, y, s) {
     if (BITS[id][r][k]) g.fillRect(x + (k + 1) * cell, y + (r + 1) * cell, cell, cell);
 }
 let n = 0;
-function frame() {
+function frame(now) {
+  n = Math.floor(now * 60 / 1000);
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   const s = Math.min(c.width / 2.6, c.height * 0.7);
   marker(n % 1000, c.width / 2 - s * 1.1, c.height * 0.08, s);
   marker(Math.floor(n / 1000) % 1000, c.width / 2 + s * 0.1, c.height * 0.08, s);
   g.fillStyle = '#000'; g.font = (c.height * 0.12) + 'px monospace'; g.textAlign = 'center';
   g.fillText(String(n), c.width / 2, c.height * 0.95);
-  n++;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
