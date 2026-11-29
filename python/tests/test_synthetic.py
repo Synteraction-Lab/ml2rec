@@ -54,6 +54,12 @@ def test_gaze_fields(synthetic):
     assert dt.max() < 25e6
 
 
+def test_the_index_counts_every_record(synthetic):
+    rec = Recording(synthetic)
+    for s in rec.streams:
+        assert rec.count(s.label) == len(rec.table(s.label)["record_timestamp_s"]) > 0
+
+
 def test_xr_time_pairs_convert_back(synthetic):
     rec = Recording(synthetic)
     g = rec.table("eye_gaze")

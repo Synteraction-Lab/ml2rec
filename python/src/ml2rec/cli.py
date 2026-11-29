@@ -15,8 +15,7 @@ def cmd_info(args) -> int:
     for key, value in sorted(rec.file_tags.items()):
         print(f"  {key} = {value}")
     for s in rec.streams:
-        n = len(rec.table(s.label)["record_timestamp_s"])
-        print(f"  {s.stream_id:7} {s.label:18} {s.flavor:26} {n} records")
+        print(f"  {s.stream_id:7} {s.label:18} {s.flavor:26} {rec.count(s.label)} records")
     return 0
 
 

@@ -79,13 +79,20 @@ class Recording:
         last = recs[len(recs) - 1]
         return dict(last.metadata_blocks[0]) if len(last.metadata_blocks) > 0 else {}
 
+    def count(self, label: str) -> int:
+        """The number of data records, from the file's index."""
+        return self._reader.get_records_count(self.stream(label).stream_id, pyvrs.RecordType.DATA)
+
     def table(self, label: str) -> dict:
         """Every data record's metadata as columns, plus `record_timestamp_s`."""
         if label in self._tables:
             return self._tables[label]
-        records = self._records(label)
-        rows = [dict(r.metadata_blocks[0]) for r in records if len(r.metadata_blocks) > 0]
-        table: dict = {"record_timestamp_s": np.asarray([r.timestamp for r in records])}
+        times, rows = [], []
+        for r in self._records(label):  # every step reads the record from the file
+            times.append(r.timestamp)
+            if len(r.metadata_blocks) > 0:
+                rows.append(dict(r.metadata_blocks[0]))
+        table: dict = {"record_timestamp_s": np.asarray(times)}
         if rows:
             for key in rows[0]:
                 table[key] = _column([row.get(key) for row in rows])
@@ -132,7 +139,7 @@ class VideoStream:
         return len(self._records)
 
     def packet(self, i: int) -> bytes:
-        return bytes(np.asarray(self._records[i].image_blocks[0]).tobytes())
+        return np.asarray(self._records[i].image_blocks[0]).tobytes()
 
     def frame(self, i: int) -> np.ndarray:
         return self._decoder.frame(i)
