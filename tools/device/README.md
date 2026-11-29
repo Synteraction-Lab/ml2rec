@@ -6,7 +6,8 @@ the repo root with the headset on USB, `adb devices` showing it, and the Python 
 
 `tools/device/run.sh NAME [key value ...] [--kill-after SECONDS]` force-stops the app, launches
 one run with the key/value pairs as intent extras, waits for it to finish, and pulls the results
-into `artifacts/device/<UTC>_<NAME>/` (git-ignored):
+into `artifacts/device/<UTC>_<NAME>/` (git-ignored). It exits 0 only if the app reported DONE, or was
+killed as asked, and the results were pulled:
 
 - `device/`: what the app wrote: `log.txt` (permissions, start status, final per-stream counts),
   `recording.vrs` and any probe reports. Read `log.txt` first.
@@ -43,6 +44,9 @@ prints at the end.
 | 9 | Full recording (3 min, on head) | `tools/device/run.sh full mode record rgb camera2 streams cv,mr duration 180` | `ml2rec check` gives PASS or WARN; temperatures in `metrics.csv` stay stable |
 | 10 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record rgb camera2 streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes to within 3 s of the kill (about 35 s of data) |
 | 11 | Permission prompt (1 min) | `adb shell pm revoke io.github.frostyalien.ml2rec.sample <permission>` for each permission in Setup, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
+
+`ml2rec check` fails the killed recordings of tests 4 and 10 (they were not stopped cleanly) and the
+eye gaze of desk runs (an unworn headset gives only low confidence). Both are expected.
 
 If Camera2 fails in test 5, run tests 8–10 with `rgb mlcamera`. Test 9 is too short to show heat
 build-up or slow memory growth; before long study sessions, repeat it once with `duration 600`

@@ -24,6 +24,13 @@ def fit():
     return load("frame_accuracy").fit_timecode
 
 
+def test_a_twin_without_readable_markers_does_not_match():
+    pytest.importorskip("cv2")
+    same_frame = load("frame_accuracy").same_frame
+    picture = np.full((480, 640, 3), 128, np.uint8)
+    assert not same_frame(picture, picture)
+
+
 def clean(n=300, rate=60.0):
     t = np.arange(n) / 30
     return np.floor(rate * t + 1234.3), t

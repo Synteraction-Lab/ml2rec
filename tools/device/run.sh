@@ -7,6 +7,7 @@
 # example: tools/device/run.sh s7 mode record rgb camera2 streams cv,mr duration 600
 # --kill-after force-stops the app after that many seconds (the kill test).
 # A run that is not done 120 s after its duration is stopped (LIMIT=seconds changes that).
+# Exits 0 only if the app reported DONE (or was killed as asked) and the results were pulled.
 # Results land in artifacts/device/<UTC>_<NAME>/ with logcat and 1 Hz device metrics.
 set -e
 cd "$(dirname "$0")/../.."
@@ -39,8 +40,10 @@ LOGCAT=$!
 trap 'kill $METRICS $LOGCAT 2>/dev/null || true' EXIT
 
 START=$(date +%s)
+STATUS=1
 LIMIT=${LIMIT:-$((${DURATION%.*} + 120))}
 RUN=""
+PULLED=""
 while true; do
   sleep 5
   LATEST=$(adb shell ls "$DEVICE_DIR" 2>/dev/null | tr -d '\r' | sort | tail -1)
@@ -48,6 +51,7 @@ while true; do
   if [ -n "$KILL_AFTER" ] && [ $(( $(date +%s) - START )) -ge "$KILL_AFTER" ]; then
     adb shell am force-stop "$PKG"
     echo "force-stopped after $KILL_AFTER s"
+    STATUS=0
     sleep 2
     break
   fi
@@ -57,7 +61,12 @@ while true; do
     sleep 2
     break
   fi
-  if [ -n "$RUN" ] && adb shell ls "$DEVICE_DIR/$RUN/done.json" > /dev/null 2>&1; then break; fi
+  if [ -n "$RUN" ] && adb shell ls "$DEVICE_DIR/$RUN/done.json" > /dev/null 2>&1; then
+    DONE=$(adb shell cat "$DEVICE_DIR/$RUN/done.json")
+    echo "$DONE"
+    case $DONE in *'"result":"DONE"'*) STATUS=0 ;; esac
+    break
+  fi
   if ! adb shell pidof "$PKG" > /dev/null 2>&1 && [ $(( $(date +%s) - START )) -gt 20 ]; then
     echo "the app is no longer running"
     break
@@ -67,10 +76,13 @@ if [ -n "$RUN" ]; then
   for attempt in 1 2 3; do
     if adb pull "$DEVICE_DIR/$RUN" "$OUT/device" > /dev/null; then
       echo "pulled $RUN -> $OUT/device"
+      PULLED=1
       break
     fi
     echo "pull failed (attempt $attempt)"
     sleep 5
   done
 fi
+[ -n "$PULLED" ] || STATUS=1
 echo "$OUT"
+exit $STATUS

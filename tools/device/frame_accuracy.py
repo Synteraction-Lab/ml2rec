@@ -3,7 +3,8 @@
 Pass if all hold:
  1. every output frame's presentation time matches its capture time exactly;
  2. outputs = inputs - counted drops;
- 3. every saved twin frame matches its decoded frame (same markers, PSNR >= 30 dB);
+ 3. every saved twin frame matches its decoded frame (same markers, readable in both, and
+    PSNR >= 30 dB);
  4. the decoded timecode agrees with capture time within one display frame (residual of a
     linear fit of marker count against capture time) and does not step. Frames whose code is far
     off the line are misread markers: they are counted, and more than MISREAD_LIMIT of the readable
@@ -52,6 +53,12 @@ def nv12_to_rgb(path: Path) -> np.ndarray:
 def psnr(a: np.ndarray, b: np.ndarray) -> float:
     mse = np.mean((a.astype(float) - b.astype(float)) ** 2)
     return 99.0 if mse == 0 else 10 * np.log10(255**2 / mse)
+
+
+def same_frame(decoded: np.ndarray, twin: np.ndarray) -> bool:
+    # Frames of a still scene all look alike, so without markers nothing tells them apart.
+    code = read_timecode(decoded)
+    return code is not None and code == read_timecode(twin) and psnr(decoded, twin) >= 30
 
 
 def fit_timecode(codes: np.ndarray, t_s: np.ndarray) -> dict:
@@ -118,8 +125,7 @@ def main() -> int:
             bad += 1
             continue
         decoded, twin = video.frame(j), nv12_to_rgb(path)
-        same = read_timecode(decoded) == read_timecode(twin) and psnr(decoded, twin) >= 30
-        bad += not same
+        bad += not same_frame(decoded, twin)
     print(f"3. twins matching their decoded frame: {len(twins) - bad}/{len(twins)}")
     ok &= bad == 0 and len(twins) > 0
 
