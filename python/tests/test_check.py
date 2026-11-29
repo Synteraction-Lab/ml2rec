@@ -28,6 +28,26 @@ def result(path, label):
     return {r.label: r for r in check(path).streams}[label]
 
 
+@pytest.mark.parametrize("part", [0.15, 0.5, 0.9])
+def test_a_recording_that_was_cut_off_fails(synthetic, tmp_path, part):
+    data = synthetic.read_bytes()
+    cut = tmp_path / "cut.vrs"
+    cut.write_bytes(data[: int(len(data) * part)])
+    result = check(cut)
+    assert result.status == "FAIL"
+    assert any("not stopped cleanly" in m for m in result.messages)
+
+
+def test_only_the_last_stats_record_says_clean_stop(synthetic):
+    marks = Recording(synthetic).table("stats")["clean_stop"]
+    assert list(marks) == [False] * (len(marks) - 1) + [True]
+
+
+def test_a_recording_without_streams_fails(synthetic, monkeypatch):
+    monkeypatch.setattr(Recording, "streams", [])
+    assert check(synthetic).status == "FAIL"
+
+
 def test_a_stream_without_records_fails(synthetic, monkeypatch):
     with_table(monkeypatch, "eye_gaze", lambda t: {"record_timestamp_s": np.zeros(0)})
     r = result(synthetic, "eye_gaze")

@@ -251,7 +251,7 @@ int Session::stop() {
     std::vector<const StreamCounters*> c;
     for (auto& s : streams_) c.push_back(&s->counters());
     return c;
-  }(), writer_.getBackgroundThreadQueueByteSize());
+  }(), writer_.getBackgroundThreadQueueByteSize(), true);
   const int status = writer_.waitForFileClosed();
   return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
 }
@@ -295,7 +295,7 @@ void Session::housekeeping() {
       s->updateHealth(monotonicNs());
     }
     checkFile();
-    stats_->write(monotonicNs(), counters, writer_.getBackgroundThreadQueueByteSize());
+    stats_->write(monotonicNs(), counters, writer_.getBackgroundThreadQueueByteSize(), false);
   }
 }
 

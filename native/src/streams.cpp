@@ -276,7 +276,7 @@ const Record* StatsStream::createConfigurationRecord() {
 }
 
 void StatsStream::write(int64_t tNs, const std::vector<const StreamCounters*>& counters,
-                        uint64_t queueBytes) {
+                        uint64_t queueBytes, bool cleanStop) {
   std::vector<uint64_t> in, written, dropped, bytes;
   for (const StreamCounters* c : counters) {
     in.push_back(c->framesIn.load());
@@ -295,6 +295,7 @@ void StatsStream::write(int64_t tNs, const std::vector<const StreamCounters*>& c
   data_.processUserCpuS.set(usage.ru_utime.tv_sec + usage.ru_utime.tv_usec * 1e-6);
   data_.processSystemCpuS.set(usage.ru_stime.tv_sec + usage.ru_stime.tv_usec * 1e-6);
   data_.processMaxRssKb.set(usage.ru_maxrss);
+  data_.cleanStop.set(cleanStop);
   createRecord(nsToSeconds(tNs), Record::Type::DATA, layout::Stats::kVersion,
                vrs::DataSource(data_));
   counters_.framesWritten++;

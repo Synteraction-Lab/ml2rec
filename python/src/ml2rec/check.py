@@ -1,5 +1,6 @@
 """Health check for a recording, modelled on Aria's VrsHealthCheck.
 
+A recording that was not stopped cleanly fails: its end is missing, whatever the rest looks like.
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
 A stream that recorded nothing, misses the start or the end of the recording, or holds only blank
@@ -181,6 +182,16 @@ def check(path: str | Path, thresholds: dict | None = None) -> CheckResult:
         status = "WARN"
     native = _native_drops(rec)
     labels = [s.label for s in rec.streams if s.label != "stats"]
+    if not labels:
+        messages.append("FAIL: no streams")
+        status = "FAIL"
+    stats = rec.table("stats") if rec.has("stats") else {}
+    if not np.any(stats.get("clean_stop", False)):
+        messages.append("FAIL: the recording was not stopped cleanly, so its end is missing")
+        status = "FAIL"
+    if not native:
+        messages.append("WARN: no drop counters")
+        status = max(status, "WARN", key=LEVELS.index)
     times = [t for t in (_times(rec, lab) for lab in labels) if len(t)]
     span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None
     results = []

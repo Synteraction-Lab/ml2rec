@@ -215,6 +215,7 @@ their `label`.
 | `process_user_cpu_s` | float64 |  |
 | `process_system_cpu_s` | float64 |  |
 | `process_max_rss_kb` | int64 |  |
+| `clean_stop` | bool | True only in the record written when the recording was stopped. A file without one was cut off (a crash, a kill, a full disk). |
 
 ### DummyData (version 1)
 

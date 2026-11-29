@@ -210,6 +210,8 @@ struct Stats : public vrs::AutoDataLayout {
   vrs::DataPieceValue<double> processUserCpuS{"process_user_cpu_s"};
   vrs::DataPieceValue<double> processSystemCpuS{"process_system_cpu_s"};
   vrs::DataPieceValue<int64_t> processMaxRssKb{"process_max_rss_kb"};
+  // True only in the record that Session::stop writes. A file without it was cut off.
+  vrs::DataPieceValue<vrs::Bool> cleanStop{"clean_stop"};
   vrs::AutoDataLayoutEnd end;
 };
 

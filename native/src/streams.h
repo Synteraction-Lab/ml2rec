@@ -92,7 +92,8 @@ class StatsStream : public StreamBase {
  public:
   StatsStream();
   void setLabels(std::vector<std::string> labels) { labels_ = std::move(labels); }
-  void write(int64_t tNs, const std::vector<const StreamCounters*>& counters, uint64_t queueBytes);
+  void write(int64_t tNs, const std::vector<const StreamCounters*>& counters, uint64_t queueBytes,
+             bool cleanStop);
 
  protected:
   const vrs::Record* createConfigurationRecord() override;
