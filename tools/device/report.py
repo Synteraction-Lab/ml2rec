@@ -48,13 +48,17 @@ def main() -> None:
         for name, a in rows.items():
             a = np.asarray(a, dtype=float)
             a = a[np.isfinite(a)]
-            print(f"| {name} | {pct(a, 50):.2f} | {pct(a, 95):.2f} | {pct(a, 99):.2f} | "
-                  f"{(a.max() if len(a) else float('nan')):.2f} |")
+            print(
+                f"| {name} | {pct(a, 50):.2f} | {pct(a, 95):.2f} | {pct(a, 99):.2f} | "
+                f"{(a.max() if len(a) else float('nan')):.2f} |"
+            )
         fps = 1e3 / np.median(dt) if len(dt) else float("nan")
         slow = int(np.sum(dt > 1.5 * 1e3 / 60))
         gc = np.asarray(u["gc_allocated_bytes"], dtype=float)
-        print(f"\nApp frame rate {fps:.1f} fps; {slow} frames over 25 ms; managed heap "
-              f"{gc[0] / 1e6:.1f} -> {gc[-1] / 1e6:.1f} MB.\n")
+        print(
+            f"\nApp frame rate {fps:.1f} fps; {slow} frames over 25 ms; managed heap "
+            f"{gc[0] / 1e6:.1f} -> {gc[-1] / 1e6:.1f} MB.\n"
+        )
     for s in rec.streams:
         if not s.stream_id.startswith("214-"):
             continue
@@ -66,12 +70,23 @@ def main() -> None:
         print(f"### {s.label} ({cfg.get('encoder_name', '?')}, {cfg.get('capture_source', '?')})\n")
         dur = (t[-1] - t[0]) * 1e-9 if len(t) > 1 else float("nan")
         print(f"- {len(t)} frames over {dur:.1f} s = {(len(t) - 1) / dur:.2f} fps")
-        print(f"- capture -> metadata arrival: median {pct(arrival, 50):.1f} ms, p99 {pct(arrival, 99):.1f}")
-        print(f"- capture -> record written: median {pct(written, 50):.1f} ms, p99 {pct(written, 99):.1f}")
-        print(f"- intrinsics valid {np.mean(v['intrinsics_valid']):.1%}, pose valid {np.mean(v['pose_valid']):.1%}")
+        print(
+            f"- capture -> metadata arrival: median {pct(arrival, 50):.1f} ms, "
+            f"p99 {pct(arrival, 99):.1f}"
+        )
+        print(
+            f"- capture -> record written: median {pct(written, 50):.1f} ms, "
+            f"p99 {pct(written, 99):.1f}"
+        )
+        print(
+            f"- intrinsics valid {np.mean(v['intrinsics_valid']):.1%}, "
+            f"pose valid {np.mean(v['pose_valid']):.1%}"
+        )
         raw = v["raw_capture_timestamp_ns"]
-        print(f"- raw time - capture time: median {pct((raw - t) * 1e-6, 50):.3f} ms "
-              f"(a constant offset is the clock offset; spread is jitter)\n")
+        print(
+            f"- raw time - capture time: median {pct((raw - t) * 1e-6, 50):.3f} ms "
+            f"(a constant offset is the clock offset; spread is jitter)\n"
+        )
     if rec.has("stats"):
         st = rec.table("stats")
         labels = rec.configuration("stats").get("stream_labels", [])
@@ -80,14 +95,16 @@ def main() -> None:
         mbps = np.diff(b) / np.diff(ts * 1e-9) / 1e6
         print(f"## Writer\n\n- record bytes: median {pct(mbps, 50):.2f} MB/s, max {mbps.max():.2f}")
         print(f"- writer queue: max {np.max(st['writer_queue_bytes']) / 1e6:.1f} MB")
-        cpu = (np.asarray(st["process_user_cpu_s"]) + np.asarray(st["process_system_cpu_s"]))
+        cpu = np.asarray(st["process_user_cpu_s"]) + np.asarray(st["process_system_cpu_s"])
         wall = (ts[-1] - ts[0]) * 1e-9
         print(f"- process CPU: {(cpu[-1] - cpu[0]) / wall:.2f} cores average\n")
         last = {k: st[k][-1] for k in ("frames_in", "frames_written", "frames_dropped")}
         print("| stream | in | written | dropped |\n|---|---|---|---|")
         for i, label in enumerate(labels):
-            print(f"| {label} | {last['frames_in'][i]} | {last['frames_written'][i]} | "
-                  f"{last['frames_dropped'][i]} |")
+            print(
+                f"| {label} | {last['frames_in'][i]} | {last['frames_written'][i]} | "
+                f"{last['frames_dropped'][i]} |"
+            )
         print()
     metrics = run / "metrics.csv"
     if metrics.exists():

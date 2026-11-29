@@ -12,8 +12,10 @@ import sys
 import cv2
 
 d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_1000)
-bits = [cv2.aruco.Dictionary.getBitsFromByteList(d.bytesList[i : i + 1], 4).astype(int).tolist()
-        for i in range(1000)]
+bits = [
+    cv2.aruco.Dictionary.getBitsFromByteList(d.bytesList[i : i + 1], 4).astype(int).tolist()
+    for i in range(1000)
+]
 html = """<!doctype html><html><head><meta charset="utf-8"><title>ml2rec timecode</title>
 <style>html,body{margin:0;background:#fff;height:100%;overflow:hidden}canvas{display:block}</style>
 </head><body><canvas id="c"></canvas><script>
