@@ -1,0 +1,88 @@
+"""The health check fails recordings that lost a stream, not only ones with gaps."""
+
+import numpy as np
+import pytest
+
+from ml2rec import check as check_module
+from ml2rec.check import check
+from ml2rec.reader import Recording, VideoStream
+
+
+def with_table(monkeypatch, label, edit):
+    original = Recording.table
+    monkeypatch.setattr(
+        Recording,
+        "table",
+        lambda self, lab: edit(original(self, lab)) if lab == label else original(self, lab),
+    )
+
+
+def keep(table, mask):
+    return {
+        k: [v[i] for i in np.flatnonzero(mask)] if isinstance(v, list) else v[mask]
+        for k, v in table.items()
+    }
+
+
+def result(path, label):
+    return {r.label: r for r in check(path).streams}[label]
+
+
+def test_a_stream_without_records_fails(synthetic, monkeypatch):
+    with_table(monkeypatch, "eye_gaze", lambda t: {"record_timestamp_s": np.zeros(0)})
+    r = result(synthetic, "eye_gaze")
+    assert r.status == "FAIL"
+    assert any("no data records" in m for m in r.messages)
+    assert check(synthetic).status == "FAIL"
+
+
+@pytest.mark.parametrize("label", ["rgb_cv", "eye_gaze", "head_pose"])
+@pytest.mark.parametrize("part", ["start", "end"])
+def test_a_stream_that_misses_the_start_or_the_end_fails(synthetic, monkeypatch, label, part):
+    limit = 0.5  # the synthetic recording is only 3 s long
+    thresholds = {**check_module.load_thresholds(), "edge_missing_s": limit}
+
+    def edit(t):
+        s = t["record_timestamp_s"]
+        half = (s[0] + s[-1]) / 2
+        return keep(t, s >= half if part == "start" else s <= half)
+
+    with_table(monkeypatch, label, edit)
+    r = {x.label: x for x in check(synthetic, thresholds).streams}[label]
+    assert r.status == "FAIL"
+    assert any(("starts" if part == "start" else "ends") in m for m in r.messages)
+
+
+def test_a_complete_stream_has_no_edge_message(synthetic):
+    assert not any(
+        "starts" in m or "ends" in m for r in check(synthetic).streams for m in r.messages
+    )
+
+
+@pytest.mark.parametrize("colour", [(3, 3, 3), (0, 135, 0)])  # black, and black with no chroma
+def test_blank_video_fails(synthetic, monkeypatch, colour):
+    blank = np.full((480, 640, 3), colour, np.uint8)
+    monkeypatch.setattr(VideoStream, "frame", lambda self, i: blank)
+    r = result(synthetic, "rgb_cv")
+    assert r.status == "FAIL"
+    assert any("blank" in m for m in r.messages)
+
+
+def test_one_dark_picture_is_not_blank_video(synthetic, monkeypatch):
+    original = VideoStream.frame
+    monkeypatch.setattr(
+        VideoStream,
+        "frame",
+        lambda self, i: np.zeros((480, 640, 3), np.uint8) if i == 0 else original(self, i),
+    )
+    assert not any("blank" in m for m in result(synthetic, "rgb_cv").messages)
+
+
+def test_video_that_cannot_be_decoded_fails(synthetic, monkeypatch):
+    def broken(self, i):
+        raise RuntimeError("decoder produced no picture")
+
+    monkeypatch.setattr(VideoStream, "frame", broken)
+    r = result(synthetic, "rgb_cv")
+    assert r.status == "FAIL"
+    assert any("decode" in m for m in r.messages)

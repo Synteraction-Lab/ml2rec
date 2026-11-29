@@ -2,6 +2,8 @@
 
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
+A stream that recorded nothing, misses the start or the end of the recording, or holds only blank
+pictures fails.
 Thresholds live in versioned JSON files; results are PASS, WARN or FAIL (exit codes 0, 1, 2).
 """
 
@@ -88,17 +90,45 @@ def _native_drops(rec: Recording) -> dict[str, tuple[int, int]]:
     return {lab: (int(d), int(n)) for lab, d, n in zip(labels, dropped, offered, strict=False)}
 
 
+def _check_pictures(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
+    video = rec.video(label)
+    keys = np.flatnonzero(np.asarray(video.table["image_key_frame_index"]) == 0)
+    if len(keys) == 0:
+        return
+    n = min(int(thresholds["blank_samples"]), len(keys))
+    picks = keys[np.linspace(0, len(keys) - 1, n).round().astype(int)]
+    try:
+        # Per channel: a flat colour is blank too, whatever its tint.
+        contrast = [float(video.frame(int(i)).std(axis=(0, 1)).max()) for i in np.unique(picks)]
+    except Exception as e:  # any decoder error means the video cannot be used
+        r.flag("FAIL", f"video does not decode: {e}")
+        return
+    if max(contrast) < thresholds["blank_contrast"]:
+        r.flag("FAIL", f"video is blank: {len(contrast)} of {len(contrast)} sampled pictures")
+
+
 def check_stream(
-    rec: Recording, label: str, thresholds: dict, native: dict[str, tuple[int, int]]
+    rec: Recording,
+    label: str,
+    thresholds: dict,
+    native: dict[str, tuple[int, int]],
+    span_ns: tuple[int, int] | None = None,
 ) -> StreamResult:
     s = rec.stream(label)
     r = StreamResult(label=label, stream_id=s.stream_id)
     t = _times(rec, label)
     r.samples = len(t)
     if r.samples == 0:
-        r.flag("WARN", "no data records")
+        r.flag("FAIL", "no data records")
         return r
     r.duration_s = float(t[-1] - t[0]) * 1e-9
+    if span_ns is not None:
+        late = (int(t.min()) - span_ns[0]) * 1e-9
+        early = (span_ns[1] - int(t.max())) * 1e-9
+        if late > thresholds["edge_missing_s"]:
+            r.flag("FAIL", f"starts {late:.1f} s after the recording")
+        if early > thresholds["edge_missing_s"]:
+            r.flag("FAIL", f"ends {early:.1f} s before the recording")
     dt = np.diff(t)
     r.out_of_order = int(np.sum(dt < 0))
     if r.out_of_order:
@@ -137,6 +167,7 @@ def check_stream(
         key = rec.table(label).get("image_key_frame_index")
         if key is not None and len(key) and int(key[0]) != 0:
             r.flag("FAIL", "first video record is not a keyframe")
+        _check_pictures(rec, label, r, thresholds)
     return r
 
 
@@ -149,11 +180,12 @@ def check(path: str | Path, thresholds: dict | None = None) -> CheckResult:
         messages.append("WARN: file tag device_type is not MagicLeap2")
         status = "WARN"
     native = _native_drops(rec)
+    labels = [s.label for s in rec.streams if s.label != "stats"]
+    times = [t for t in (_times(rec, lab) for lab in labels) if len(t)]
+    span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None
     results = []
-    for s in rec.streams:
-        if s.label in ("stats",):
-            continue
-        res = check_stream(rec, s.label, thresholds, native)
+    for label in labels:
+        res = check_stream(rec, label, thresholds, native, span)
         results.append(res)
         if LEVELS.index(res.status) > LEVELS.index(status):
             status = res.status
