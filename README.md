@@ -1,41 +1,99 @@
 # ml2rec
 
-A research data recorder for Magic Leap 2. It captures ML2 sensor streams through the SDK, stamps every sample on one clock, and writes them to [VRS](https://github.com/facebookresearch/vrs) files. Python tools read, sync, check and view the recordings.
+**Time-synced gaze, head pose and video recording for Magic Leap 2, built for HCI research.**
+
+![Status](https://img.shields.io/badge/status-pre--release-orange) ![Platform](https://img.shields.io/badge/platform-Magic%20Leap%202-blue) ![Unity](https://img.shields.io/badge/Unity-6000.0-black) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+
+A research data recorder for Magic Leap 2. It captures ML2 sensor streams through the SDK, stamps every sample on one clock, and writes them to [VRS](https://github.com/facebookresearch/vrs) files.
 
 ml2rec is inspired by Meta's [Project Aria](https://www.projectaria.com/). I wasn't lucky enough to get one of their research kits, so I decided to recreate the tooling on Magic Leap 2: recording profiles, VRS recordings, a time-query data provider, a health check and Rerun viewers.
 
-ml2rec refactors and expands my earlier internal ML2 capture code into a standalone project that is easier to maintain.
+ml2rec refactors and expands my earlier internal ML2 capture code, part of my project at [Synteraction Lab](https://synteraction.org/), into a standalone project that is easier to maintain.
 
-**Status: pre-release.** Milestone M0 (VRS on the headset, hardware video encoding, the native core) is in progress. Nothing here is usable yet.
+**Status: pre-release.** The feasibility tests on the headset are done ([results](docs/measurements/device-feasibility.md)); v0.1 is next.
 
-## Planned first release (v0.1)
+## Features
 
-- Streams: eye gaze (every field the SDK gives), eye calibration and headset fit, head pose, RGB video (pure world and mixed reality), device status.
-- Core:
-  - one clock (CLOCK_MONOTONIC) for every stream, with time-pair streams for the other clocks;
-  - tested recording presets;
-  - live per-stream health;
-  - an event API for apps;
-  - crash-safe VRS files.
-- Tools: a Python reader with time queries, gaze-to-frame sync and projection, a health check, and a Rerun viewer.
+Made for HCI research: eye-tracking studies, mixed reality interaction, usability tests and egocentric datasets. 🚧 marks what is still in development.
 
-More streams (depth, world and eye cameras, IMU, hands, audio, mesh and others) follow in tiers after v0.1. See [docs/design.md](docs/design.md).
+- **Time-synced at the sample level.** Every stream shares one nanosecond clock. Gaze is stamped when the eye tracker sampled it and video at the centre of each frame's exposure, and every frame stays paired with its own metadata. Conversion between the OpenXR, boot and UTC clocks is stable to within 10 µs. Gaze-to-video sync has a target of 5 ms or better (🚧 validation).
+- **High performance.** A native C++ core does the work, and pixels never enter C#. Recording two videos with gaze and head pose takes a median of 0.024 ms per frame on Unity's main thread, and the whole test app uses 0.31 of 8 logical cores.
+- **Hardware-encoded video.** H.265 on the AMD encoder, up to 40 Mb/s per stream. Going from 4.7 to 40 Mb/s added no measurable CPU load.
+- **The real world and the mixed reality view, together.** Record the clean camera image and what the wearer actually saw, with virtual content, at the same time.
+- **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. Projecting gaze onto the video: 🚧 v0.1.
+- **Customizable.** Choose streams, resolution, frame rate, bitrate and mixed reality mode, and add your own tags. Presets, an Inspector config and custom event streams: 🚧 v0.1.
+- **A toolchain, not just a recorder.** Read recordings as NumPy arrays, query by time, decode exact frames, check data quality with `ml2rec check` and replay in [Rerun](https://rerun.io) with `ml2rec view`.
 
-## Layout
+## Sensors
 
-| Path | Contents |
+| | Streams |
 |---|---|
-| `unity/` | Unity package (`Packages/`) and the sample recorder app |
-| `native/` | C++ core: VRS writer, encoders, queues, native capture (Android x86-64) |
-| `python/` | Reader, sync, geometry, health check, viewer |
-| `docs/` | Design, decisions, data format |
+| ✅ **Supported** | Eye gaze (combined and per eye), fixation point, pupil diameter, eye openness · gaze behavior (fixation, saccade, pursuit, blink) · head pose and velocity · RGB camera · mixed reality view |
+| 🚧 **v0.1** | Eye calibration and headset fit · device status · app state |
+| 📋 **Planned** | IMU · hands · controller · facial expression · scene mesh · markers · depth · world cameras · eye cameras · microphones · spatial anchors |
 
-## Tested platform
+## Quick start
 
-Magic Leap 2 on OS 1.12.1, with Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0 and OpenXR plugin 1.14.3. Other versions may work but are untested.
+Build the native library once with `unity/build_native.sh`, then use the package in `unity/Packages/io.github.frostyalien.ml2rec`. Enable the *Magic Leap 2* and *ml2rec recorder* OpenXR features, and request the permissions your streams need with `Ml2Rec.Permissions`.
+
+```csharp
+using System.IO;
+using Ml2Rec;
+using Ml2Rec.Native;
+using UnityEngine;
+
+var recorder = new Recorder();
+recorder.EnableXrStreams(XrStreams.All); // gaze, gaze behavior, head pose
+recorder.AddVideo(VideoOptions.Cv());    // real world
+recorder.AddVideo(VideoOptions.Mr());    // mixed reality
+recorder.Start(Path.Combine(Application.persistentDataPath, "recording.vrs"));
+gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
+// ...
+recorder.Stop();
+recorder.Dispose();
+```
+
+Then open the recording in Python (3.10–3.12):
+
+```bash
+pip install -e "python[view]"
+ml2rec check recording.vrs
+ml2rec view recording.vrs
+```
+
+```python
+from ml2rec.reader import Recording
+
+rec = Recording("recording.vrs")
+gaze = rec.table("eye_gaze")
+image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
+```
+
+## Roadmap
+
+**v0.1**
+- [ ] Gaze projected onto video
+- [ ] Stream resampling and sync in Python
+- [ ] Presets and Inspector configuration
+- [ ] Event API and live data access for your app
+- [ ] Full Rerun viewer and MP4 export
+
+**Later**
+- [ ] The planned sensors above
+- [ ] Sync with other devices (Wi-Fi or LSL)
+- [ ] Remote console
+- [ ] Gaze accuracy validation tasks
+- [ ] Face blurring for data sharing
+
+## Documentation
+
+- [Recording format](docs/format.md): every stream and field
+- [Design](docs/design.md): architecture and decisions
+- [Device measurements](docs/measurements/device-feasibility.md): what was measured on the headset, and what was not
+- [Device tests](tools/device/README.md): building, installing and testing on the headset
+
+Tested on Magic Leap 2 OS 1.12.0, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0 and OpenXR plugin 1.14.3.
 
 ## License
 
-[Apache License 2.0](LICENSE).
-
-The native core builds on [VRS](https://github.com/facebookresearch/vrs) (Apache-2.0) and [libopus](https://opus-codec.org/) (BSD-3-Clause). The Magic Leap SDK is not included; install it from Magic Leap.
+[Apache License 2.0](LICENSE). The native core builds on [VRS](https://github.com/facebookresearch/vrs) (Apache-2.0). The Magic Leap SDK is not included; install it from Magic Leap.
