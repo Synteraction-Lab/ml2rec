@@ -42,6 +42,7 @@ class Session {
   int32_t addStream(std::unique_ptr<StreamBase> stream);
   int startStreams(const std::string& path);
   void joinThreads();
+  void checkFile();
   void housekeeping();
   void pollEye();
   void writeClockPairs();
@@ -68,6 +69,7 @@ class Session {
 
   vrs::RecordFileWriter writer_;
   std::atomic<bool> running_{false};
+  std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
   std::thread eyePoll_;
   std::mutex wakeMutex_;

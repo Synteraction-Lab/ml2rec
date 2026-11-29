@@ -165,7 +165,9 @@ typedef struct ml2rec_frame_input {
   int64_t gc_allocated_bytes;   /* managed allocation counter, for the zero-allocation check */
 } ml2rec_frame_input;
 
-/* Reads and writes the head pose, and writes the Unity frame record. Main thread. */
+/* Reads and writes the head pose, and writes the Unity frame record. Main thread. ML2REC_ERR_IO once
+ * a write to the file has failed (checked once a second): every stream is then FAILED, and nothing
+ * more is recorded. */
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);
 
 /* ---- Video input ------------------------------------------------------------------------- */
@@ -226,7 +228,7 @@ typedef enum ml2rec_stream_state {
 
 typedef struct ml2rec_stream_stats {
   uint64_t frames_in;         /* frames offered by the source */
-  uint64_t frames_written;    /* records written */
+  uint64_t frames_written;    /* records handed to the file's writer, which writes about 2 s later */
   uint64_t frames_dropped;    /* dropped anywhere (no input buffer, unmatched output, backlog) */
   uint64_t bytes_written;
   int64_t last_t_ns;

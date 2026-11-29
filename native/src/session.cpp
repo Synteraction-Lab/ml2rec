@@ -268,6 +268,16 @@ void Session::writeClockPairs() {
   pair(realtime_, &realtimeNs);
 }
 
+// After a failed write VRS throws every later record away, so no stream is being recorded any more.
+void Session::checkFile() {
+  if (!fileFailed_ && writer_.getFileError() != 0) {
+    fileFailed_ = true;
+    for (auto& s : streams_) {
+      s->fail();
+    }
+  }
+}
+
 void Session::housekeeping() {
   nameThread("ml2rec-house");
   std::vector<const StreamCounters*> counters;
@@ -284,6 +294,7 @@ void Session::housekeeping() {
     for (auto& s : streams_) {
       s->updateHealth(monotonicNs());
     }
+    checkFile();
     stats_->write(monotonicNs(), counters, writer_.getBackgroundThreadQueueByteSize());
   }
 }
@@ -355,7 +366,7 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   }
   const float nativeMs = static_cast<float>(monotonicNs() - start) * 1e-6f;
   unity_->write(in, start, displayXr, displayTNs, nativeMs);
-  return ML2REC_OK;
+  return fileFailed_ ? ML2REC_ERR_IO : ML2REC_OK;
 }
 
 int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {

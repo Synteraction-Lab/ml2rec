@@ -241,7 +241,8 @@ namespace Ml2Rec.DeviceTest
                     sb.Append(cues[Math.Min(2, (int)(elapsed / duration * 3))]).Append("\n\n");
                 }
                 sb.Append(mode).Append("  ").Append((int)(Time.realtimeSinceStartupAsDouble - startedAt)).Append(" / ").Append((int)duration).Append(" s\n");
-                bool problem = false;
+                bool problem = recorder.FileFailed;
+                if (problem) sb.Append("THE FILE CANNOT BE WRITTEN\n");
                 for (int i = 0; i < recorder.StreamCount; ++i)
                 {
                     StreamStats st = recorder.GetStats(i);
@@ -250,7 +251,7 @@ namespace Ml2Rec.DeviceTest
                     string label = recorder.GetLabel(i);
                     if (!bad && !IsDataStream(label)) continue;
                     sb.Append(label).Append(": ").Append(st.FramesWritten).Append(" written, ").Append(st.FramesDropped).Append(" dropped");
-                    if (bad) sb.Append(st.State == StreamState.Failed ? "  DID NOT START" : "  NO DATA");
+                    if (bad) sb.Append(st.State == StreamState.Failed ? "  FAILED" : "  NO DATA");
                     sb.Append('\n');
                 }
                 status.color = problem ? Color.red : Color.white;
@@ -273,7 +274,7 @@ namespace Ml2Rec.DeviceTest
                 Log("stop failed: " + stop.Exception.GetBaseException().Message);
                 problems += " stop";
             }
-            recorder.Dispose();
+            Try("dispose", recorder.Dispose);  // throws again what a failed stop threw
             recorder = null;
             if (problems.Length > 0) Finish("FAIL", "streams without data: " + problems);
             else Finish("DONE", "recording finished");
@@ -304,7 +305,7 @@ namespace Ml2Rec.DeviceTest
             mlSources.Clear();
             if (recorder == null) return "";
             string problems = FinalStats();
-            recorder.Dispose();
+            Try("dispose", recorder.Dispose);
             recorder = null;
             return problems;
         }

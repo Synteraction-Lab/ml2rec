@@ -208,7 +208,7 @@ their `label`.
 |---|---|---|
 | `capture_timestamp_ns` | int64 |  |
 | `frames_in` | vector<uint64> |  |
-| `frames_written` | vector<uint64> |  |
+| `frames_written` | vector<uint64> | Records handed to the file's writer, which writes them about 2 s later. After a kill or a write error the file holds fewer. |
 | `frames_dropped` | vector<uint64> |  |
 | `bytes_written` | vector<uint64> |  |
 | `writer_queue_bytes` | uint64 | Bytes handed to the writer thread and not yet written. Records younger than 2 s wait elsewhere and are not counted. |

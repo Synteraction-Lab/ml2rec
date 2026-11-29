@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <signal.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -420,6 +422,39 @@ TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
   vrs::RecordFileReader reader;
   EXPECT_EQ(reader.openFile(path), 0);
   EXPECT_FALSE(reader.getIndex().empty());
+  std::remove(path.c_str());
+}
+
+TEST(Session, ReportsAFileThatCannotBeWritten) {
+  signal(SIGXFSZ, SIG_IGN);
+  rlimit original{};
+  getrlimit(RLIMIT_FSIZE, &original);
+  rlimit small = original;
+  small.rlim_cur = 1 << 20;
+  ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &small), 0);
+  const std::string path = tempPath("ml2rec_full");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_dummy_config dc{100, 16384};
+  int32_t id = -1;
+  ASSERT_EQ(ml2rec_session_add_dummy(s, &dc, &id), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  ml2rec_frame_input in{};
+  EXPECT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+  int32_t status = ML2REC_OK;
+  for (int i = 0; i < 80 && status == ML2REC_OK; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    status = ml2rec_session_write_frame(s, &in);
+  }
+  EXPECT_EQ(status, ML2REC_ERR_IO);
+  for (int32_t i = 0; i < ml2rec_session_stream_count(s); ++i) {
+    ml2rec_stream_stats st{};
+    ml2rec_session_get_stats(s, i, &st);
+    EXPECT_EQ(st.state, ML2REC_STREAM_FAILED) << i;
+  }
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_ERR_IO);
+  ml2rec_session_destroy(s);
+  setrlimit(RLIMIT_FSIZE, &original);
   std::remove(path.c_str());
 }
 

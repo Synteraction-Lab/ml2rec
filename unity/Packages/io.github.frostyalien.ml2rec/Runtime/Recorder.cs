@@ -56,6 +56,12 @@ namespace Ml2Rec
 
         public bool IsRunning => running;
 
+        /// <summary>
+        /// True once a write to the file has failed, for example because the disk is full. Every stream
+        /// is then Failed and nothing more is recorded. Known about a second after the write.
+        /// </summary>
+        public bool FileFailed { get; private set; }
+
         public Recorder()
         {
             if (!NativeMethods.Available) throw new PlatformNotSupportedException("ml2rec runs on Magic Leap 2 only");
@@ -137,7 +143,7 @@ namespace Ml2Rec
             input.MainThreadCaptureMs = (float)(lastCaptureTicks * 1000.0 / Stopwatch.Frequency);
             input.Reserved0 = 0;
             input.GcAllocatedBytes = GC.GetTotalMemory(false);
-            NativeMethods.ml2rec_session_write_frame(session, &input);
+            if (NativeMethods.ml2rec_session_write_frame(session, &input) == (int)Status.IO) FileFailed = true;
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
         }
 
