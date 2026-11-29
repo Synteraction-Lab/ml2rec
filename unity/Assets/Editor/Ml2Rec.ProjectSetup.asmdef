@@ -1,0 +1,14 @@
+{
+  "name": "Ml2Rec.ProjectSetup",
+  "references": [
+    "Ml2Rec.Runtime",
+    "Ml2Rec.DeviceTest",
+    "Unity.XR.OpenXR",
+    "Unity.XR.OpenXR.Editor",
+    "Unity.XR.Management",
+    "Unity.XR.Management.Editor"
+  ],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "autoReferenced": true
+}

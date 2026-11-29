@@ -1,0 +1,76 @@
+# Device tests
+
+Scripts that run the device test app on a Magic Leap 2 and check what it recorded. Run them from
+the repo root with the headset on USB, `adb devices` showing it, and the Python venv active
+(`source python/.venv/bin/activate`).
+
+`tools/device/run.sh NAME [key value ...] [--kill-after SECONDS]` force-stops the app, launches
+one run with the key/value pairs as intent extras, waits for it to finish, and pulls the results
+into `artifacts/device/<UTC>_<NAME>/` (git-ignored). It exits 0 only if the app reported DONE, or was
+killed as asked, and the results were pulled:
+
+- `device/`: what the app wrote: `log.txt` (permissions, start status, final per-stream counts)
+  and `recording.vrs`. Read `log.txt` first.
+- `logcat.txt`, and `metrics.csv` with CPU per core, app CPU, memory and temperatures at 1 Hz.
+
+## Setup
+
+    unity/build_native.sh                       # libml2rec.so into the Unity package
+    Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.Configure
+    Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildApk
+    adb install -r unity/Builds/ml2rec-device-test.apk
+    for p in android.permission.CAMERA com.magicleap.permission.EYE_TRACKING com.magicleap.permission.PUPIL_SIZE; do
+      adb shell pm grant io.github.frostyalien.ml2rec.sample $p; done
+
+Granting the permissions up front keeps a prompt from stalling the first runs. The last test
+checks the prompt itself.
+
+## Test plan (about 20 minutes)
+
+Run the tests in order; each assumes the ones before it passed. `<run>` is the folder `run.sh`
+prints at the end.
+
+| # | Test | Command | Pass when |
+|---|---|---|---|
+| 1 | Smoke (30 s, desk) | `tools/device/run.sh smoke mode record rgb none duration 30` | `log.txt` shows `start: Ok`; gaze and head counts are above zero; `ml2rec check <run>/device/recording.vrs` opens the file |
+| 2 | Managed allocation (1 min, desk) | `tools/device/run.sh heap mode heap` | `log.txt`: `WriteFrame` and `GetStats` allocate 0 B per call, and the control shows more than 100 B |
+| 3 | Video (2 min, desk) | `tools/device/run.sh video mode record streams cv,mr duration 120` | `ml2rec check --every-frame` finds no gap and no frame that does not decode; intrinsics and frame poses filled |
+| 4 | Eye data (45 s, on head) | `tools/device/run.sh eye mode record rgb none duration 45 cues 1` | follow the instructions on screen, eyes on the white dot; `python tools/device/field_table.py <run>/device/recording.vrs` shows the filled fields, the unique samples per second, and the gaze-to-dot angle for each part |
+| 5 | Full recording (3 min, on head) | `tools/device/run.sh full mode record streams cv,mr duration 180` | `ml2rec check` gives PASS or WARN; temperatures in `metrics.csv` stay stable |
+| 6 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes to within 3 s of the kill (about 35 s of data) |
+| 7 | Permission prompt (1 min) | `adb shell pm revoke io.github.frostyalien.ml2rec.sample <permission>` for each permission in Setup, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
+
+`ml2rec check` fails the killed recording of test 6 (it was not stopped cleanly) and the eye gaze of
+desk runs (an unworn headset gives only low confidence). Both are expected.
+
+Test 5 is too short to show heat build-up or slow memory growth; before long study sessions, repeat it
+once with `duration 600` (the desk is fine). After test 7, grant the permissions again as in Setup.
+Denying the camera on the headset also blocks it in app-ops, which
+`adb shell appops set --uid io.github.frostyalien.ml2rec.sample CAMERA allow` undoes.
+
+## Options
+
+`mode heap` (managed allocation; `phase` seconds per step) or `mode record` (gaze, head and RGB video)
+with:
+
+- `rgb camera2|none`, `streams cv`, `mr` or `cv,mr`
+- `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default 10 Mb/s at 1440x1080)
+- `duration` in seconds (default 600), `target 0` hides the fixation dot, `text 0` hides the
+  text while recording unless something fails, `quit 0` keeps the app open after the run
+
+## What the tests measure
+
+- **Managed allocation:** what the recorder's own calls allocate.
+- **Video:** CPU, drops, capture-to-metadata delay, intrinsics and frame pose filled or not, and the
+  offset between the raw and converted capture times (`python tools/device/report.py <run>`).
+- **Eye data:** which eye fields are filled (constants show as `constant`), unique samples per
+  second, poll-minus-sample latency, and whether the runtime's gaze in the world is placed with the head
+  pose at the sample time.
+
+## Known gaps
+
+- Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not the
+  OpenXR app space the gaze and head pose use. Relating the two comes later.
+- `gc_allocated_bytes` is the managed heap size, not an allocation counter. Unity and its packages
+  allocate about 1 KB per frame by themselves, so it is never flat; `mode heap` tests the recorder's
+  own calls.
