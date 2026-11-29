@@ -39,6 +39,11 @@ def test_padding_is_cropped_from_the_right(tmp_path):
     assert cropped.flags["C_CONTIGUOUS"]
 
 
+def test_other_codecs_are_an_error():
+    with pytest.raises(ValueError, match="H.264"):
+        VideoDecoder("H.264", lambda i: b"", np.zeros(1), 640, 480)
+
+
 def test_a_frame_smaller_than_configured_is_an_error(tmp_path):
     with pytest.raises(ValueError, match="672x480"):
         decoder(tmp_path, 700, 480).frame(0)

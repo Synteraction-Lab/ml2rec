@@ -22,7 +22,8 @@ class VideoDecoder:
         width: int,
         height: int,
     ):
-        self._codec_name = {"H.265": "hevc"}.get(codec_name, codec_name)
+        if codec_name != "H.265":
+            raise ValueError(f"cannot decode {codec_name} video: ml2rec records H.265")
         self._packet = packet
         self._key_index = np.asarray(key_index)
         self._width = width
@@ -37,7 +38,7 @@ class VideoDecoder:
         """RGB uint8 array of frame i."""
         start = self.keyframe_of(i)
         if self._ctx is None or not (start <= self._next <= i):
-            self._ctx = av.CodecContext.create(self._codec_name, "r")
+            self._ctx = av.CodecContext.create("hevc", "r")
             self._ctx.thread_type = "NONE"  # one frame out per packet, in order
             self._next = start
         image = None
