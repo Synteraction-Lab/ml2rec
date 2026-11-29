@@ -39,9 +39,6 @@ class GazeBehaviorStream : public StreamBase {
   GazeBehaviorStream();
   void write(const XrGazeBehaviorSample& sample);
 
- protected:
-  const vrs::Record* createConfigurationRecord() override;
-
  private:
   layout::GazeBehavior data_;
   int64_t lastXrTime_ = 0;
@@ -51,9 +48,6 @@ class HeadPoseStream : public StreamBase {
  public:
   HeadPoseStream();
   void write(const XrHeadSample& sample);
-
- protected:
-  const vrs::Record* createConfigurationRecord() override;
 
  private:
   layout::HeadPose data_;
@@ -80,9 +74,6 @@ class UnityFrameStream : public StreamBase {
   UnityFrameStream();
   void write(const ml2rec_frame_input& input, int64_t tNs, int64_t displayXrTime,
              int64_t displayTNs, float nativeWriteMs);
-
- protected:
-  const vrs::Record* createConfigurationRecord() override;
 
  private:
   layout::UnityFrame data_;
@@ -111,9 +102,6 @@ class DummyStream : public StreamBase {
   ~DummyStream() override;
   int start() override;
   void stop() override;
-
- protected:
-  const vrs::Record* createConfigurationRecord() override;
 
  private:
   void run();

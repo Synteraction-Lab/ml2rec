@@ -324,6 +324,9 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
   run(3500);
   EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_NO_DATA);
   EXPECT_EQ(state("head_pose"), ML2REC_STREAM_RUNNING);
+  ml2rec_stream_stats headStats{};
+  ml2rec_session_get_stats(s, index["head_pose"], &headStats);
+  EXPECT_GE(headStats.bytes_written, 80 * headStats.frames_written);
   EXPECT_EQ(state("stats"), ML2REC_STREAM_RUNNING);
 
   fake_xr::gEyeTrackerDenied = false;  // the permission is granted while recording

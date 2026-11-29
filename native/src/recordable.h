@@ -1,9 +1,10 @@
-// A VRS recordable with one configuration layout and one data layout.
+// A VRS recordable with at most one configuration layout and one data layout.
 #pragma once
 
 #include <atomic>
 #include <string>
 
+#include <vrs/DataLayout.h>
 #include <vrs/Recordable.h>
 
 #include "clock.h"
@@ -44,7 +45,7 @@ class StreamBase : public vrs::Recordable {
   const std::string& label() const { return label_; }
   StreamCounters& counters() { return counters_; }
 
-  // Called after the file is created and before data flows; stop() before the file closes.
+  // Called before the file is created; stop() before it closes.
   virtual int start() { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
   // A stream that failed or gave no data still says so afterwards.
   virtual void stop() {
@@ -79,6 +80,36 @@ class StreamBase : public vrs::Recordable {
  protected:
   const vrs::Record* createStateRecord() override {
     return createRecord(configTimeS_, vrs::Record::Type::STATE, 0);
+  }
+  // For streams without a configuration layout.
+  const vrs::Record* createConfigurationRecord() override {
+    return createRecord(configTimeS_, vrs::Record::Type::CONFIGURATION, 0);
+  }
+
+  // Declares a layout. Data records may carry a block of another type after it.
+  template <typename Layout>
+  void addLayout(vrs::Record::Type type, Layout& layout) {
+    addRecordFormat(type, Layout::kVersion, layout.getContentBlock(), {&layout});
+  }
+  template <typename Layout>
+  void addLayout(vrs::Record::Type type, Layout& layout, const vrs::ContentBlock& block) {
+    addRecordFormat(type, Layout::kVersion, layout.getContentBlock() + block, {&layout});
+  }
+
+  template <typename Layout>
+  const vrs::Record* writeConfiguration(double timeS, Layout& layout) {
+    return createRecord(timeS, vrs::Record::Type::CONFIGURATION, Layout::kVersion,
+                        vrs::DataSource(layout));
+  }
+
+  // Writes a data record of the layout, then the chunks, and counts it.
+  template <typename Layout, typename... Chunks>
+  void writeData(int64_t tNs, Layout& layout, const Chunks&... chunks) {
+    const vrs::DataSource source(layout, chunks...);
+    createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
+    counters_.framesWritten++;
+    counters_.bytesWritten += source.getDataSize();
+    counters_.lastTNs = tNs;
   }
 
   // A sensor sample taken before the session started would sort ahead of the configuration

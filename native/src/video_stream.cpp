@@ -78,10 +78,8 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
                                                              : "given by the caller");
   setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world)");
   setTag("intrinsics_order", "ML2 order: width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3");
-  addRecordFormat(Record::Type::CONFIGURATION, layout::ImageConfig::kVersion,
-                  config_.getContentBlock(), {&config_});
-  addRecordFormat(Record::Type::DATA, layout::ImageData::kVersion,
-                  data_.getContentBlock() + vrs::ContentBlock(vrs::ImageFormat::VIDEO), {&data_});
+  addLayout(Record::Type::CONFIGURATION, config_);
+  addLayout(Record::Type::DATA, data_, vrs::ContentBlock(vrs::ImageFormat::VIDEO));
 }
 
 VideoStream::~VideoStream() { stop(); }
@@ -100,8 +98,7 @@ const Record* VideoStream::createConfigurationRecord() {
   config_.bitrateBps.set(cfg_.bitrate_bps);
   config_.description.stage(cfg_.kind == ML2REC_VIDEO_RGB_MR ? "mixed reality composite"
                                                              : "RGB camera, CV stream");
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, layout::ImageConfig::kVersion,
-                      vrs::DataSource(config_));
+  return writeConfiguration(configTimeS_, config_);
 }
 
 int VideoStream::start() {
@@ -222,18 +219,12 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
       vrs::Point3Df(meta.position.x, meta.position.y, meta.position.z));
   data_.tMlworldCameraQxyzw.set(vrs::Point4Df(meta.orientation.x, meta.orientation.y,
                                               meta.orientation.z, meta.orientation.w));
+  const vrs::DataSourceChunk picture(data, size);
   if (keyframe && !codecConfig_.empty() && !startsWithParameterSets(data, size)) {
-    createRecord(tS, Record::Type::DATA, layout::ImageData::kVersion,
-                 vrs::DataSource(data_, vrs::DataSourceChunk(codecConfig_.data(), codecConfig_.size()),
-                                 vrs::DataSourceChunk(data, size)));
-    counters_.bytesWritten += codecConfig_.size();
+    writeData(meta.captureTNs, data_, vrs::DataSourceChunk(codecConfig_), picture);
   } else {
-    createRecord(tS, Record::Type::DATA, layout::ImageData::kVersion,
-                 vrs::DataSource(data_, vrs::DataSourceChunk(data, size)));
+    writeData(meta.captureTNs, data_, picture);
   }
-  counters_.framesWritten++;
-  counters_.bytesWritten += size;
-  counters_.lastTNs = meta.captureTNs;
   return ML2REC_OK;
 }
 

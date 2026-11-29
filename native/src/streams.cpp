@@ -33,9 +33,8 @@ EyeGazeStream::EyeGazeStream()
   setTag("world_frame", "OpenXR app space, right-handed, metres");
   setTag("timestamp_meaning", "eye tracker sample time (gaze pose time), CLOCK_MONOTONIC");
   setTag("units_unverified", "pupil_diameter, openness, eye_in_skull_xy");
-  addRecordFormat(Record::Type::CONFIGURATION, layout::EyeGazeConfig::kVersion,
-                  config_.getContentBlock(), {&config_});
-  addRecordFormat(Record::Type::DATA, layout::EyeGaze::kVersion, data_.getContentBlock(), {&data_});
+  addLayout(Record::Type::CONFIGURATION, config_);
+  addLayout(Record::Type::DATA, data_);
   config_.eyeWidthMax.set(layout::kNaNf);
   config_.eyeHeightMax.set(layout::kNaNf);
 }
@@ -47,15 +46,13 @@ void EyeGazeStream::setStaticData(float eyeWidthMax, float eyeHeightMax) {
 
 void EyeGazeStream::updateStaticData(float eyeWidthMax, float eyeHeightMax) {
   setStaticData(eyeWidthMax, eyeHeightMax);
-  createRecord(nsToSeconds(monotonicNs()), Record::Type::CONFIGURATION,
-               layout::EyeGazeConfig::kVersion, vrs::DataSource(config_));
+  writeConfiguration(nsToSeconds(monotonicNs()), config_);
 }
 
 const Record* EyeGazeStream::createConfigurationRecord() {
   config_.source.stage("XR_ML_eye_tracker");
   config_.nominalRateHz.set(60.0);
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, layout::EyeGazeConfig::kVersion,
-                      vrs::DataSource(config_));
+  return writeConfiguration(configTimeS_, config_);
 }
 
 void EyeGazeStream::write(const XrEyeSample& s) {
@@ -115,11 +112,7 @@ void EyeGazeStream::write(const XrEyeSample& s) {
   data_.posesXrResult.set(s.posesResult);
   data_.geometricXrResult.set(s.geometricResult);
   data_.pupilXrResult.set(s.pupilResult);
-  createRecord(nsToSeconds(tNs), Record::Type::DATA, layout::EyeGaze::kVersion,
-               vrs::DataSource(data_));
-  counters_.framesWritten++;
-  counters_.bytesWritten += data_.getFixedData().size();
-  counters_.lastTNs = tNs;
+  writeData(tNs, data_);
 }
 
 // ---- Gaze behaviour ---------------------------------------------------------------------------
@@ -128,12 +121,7 @@ GazeBehaviorStream::GazeBehaviorStream()
     : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/gaze_behavior",
                  "gaze_behavior") {
   setTag("units_unverified", "amplitude, direction, velocity");
-  addRecordFormat(Record::Type::DATA, layout::GazeBehavior::kVersion, data_.getContentBlock(),
-                  {&data_});
-}
-
-const Record* GazeBehaviorStream::createConfigurationRecord() {
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, 0);
+  addLayout(Record::Type::DATA, data_);
 }
 
 void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
@@ -154,10 +142,7 @@ void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
   data_.direction.set(s.direction);
   data_.velocity.set(s.velocity);
   data_.xrResult.set(s.result);
-  createRecord(nsToSeconds(s.tNs), Record::Type::DATA, layout::GazeBehavior::kVersion,
-               vrs::DataSource(data_));
-  counters_.framesWritten++;
-  counters_.lastTNs = s.tNs;
+  writeData(s.tNs, data_);
 }
 
 // ---- Head pose --------------------------------------------------------------------------------
@@ -166,11 +151,7 @@ HeadPoseStream::HeadPoseStream()
     : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/head", "head_pose") {
   setTag("pose", "T_world_head: OpenXR VIEW space located in the app space, right-handed, metres");
   setTag("timestamp_meaning", "the time the pose was located at (predicted display time)");
-  addRecordFormat(Record::Type::DATA, layout::HeadPose::kVersion, data_.getContentBlock(), {&data_});
-}
-
-const Record* HeadPoseStream::createConfigurationRecord() {
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, 0);
+  addLayout(Record::Type::DATA, data_);
 }
 
 void HeadPoseStream::write(const XrHeadSample& s) {
@@ -191,10 +172,7 @@ void HeadPoseStream::write(const XrHeadSample& s) {
   data_.linearVelocityInWorld.set(p3(s.linearVelocity));
   data_.angularVelocityInWorld.set(p3(s.angularVelocity));
   data_.xrResult.set(s.result);
-  createRecord(nsToSeconds(s.tNs), Record::Type::DATA, layout::HeadPose::kVersion,
-               vrs::DataSource(data_));
-  counters_.framesWritten++;
-  counters_.lastTNs = s.tNs;
+  writeData(s.tNs, data_);
 }
 
 // ---- Time pairs -------------------------------------------------------------------------------
@@ -204,39 +182,28 @@ TimeSyncStream::TimeSyncStream(uint16_t instance, std::string domain, double rat
       domain_(std::move(domain)),
       rateHz_(rateHz) {
   setTag("time_domain", domain_);
-  addRecordFormat(Record::Type::CONFIGURATION, layout::TimeSyncConfig::kVersion,
-                  config_.getContentBlock(), {&config_});
-  addRecordFormat(Record::Type::DATA, layout::TimeSyncData::kVersion, data_.getContentBlock(),
-                  {&data_});
+  addLayout(Record::Type::CONFIGURATION, config_);
+  addLayout(Record::Type::DATA, data_);
 }
 
 const Record* TimeSyncStream::createConfigurationRecord() {
   config_.domain.stage(domain_);
   config_.sampleRateHz.set(rateHz_);
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, layout::TimeSyncConfig::kVersion,
-                      vrs::DataSource(config_));
+  return writeConfiguration(configTimeS_, config_);
 }
 
 void TimeSyncStream::write(int64_t mono, int64_t domainNs) {
   counters_.framesIn++;
   data_.monotonicTimestampNs.set(mono);
   data_.domainTimestampNs.set(domainNs);
-  createRecord(nsToSeconds(mono), Record::Type::DATA, layout::TimeSyncData::kVersion,
-               vrs::DataSource(data_));
-  counters_.framesWritten++;
-  counters_.lastTNs = mono;
+  writeData(mono, data_);
 }
 
 // ---- Unity frames -----------------------------------------------------------------------------
 
 UnityFrameStream::UnityFrameStream()
     : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame", "unity_frame") {
-  addRecordFormat(Record::Type::DATA, layout::UnityFrame::kVersion, data_.getContentBlock(),
-                  {&data_});
-}
-
-const Record* UnityFrameStream::createConfigurationRecord() {
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, 0);
+  addLayout(Record::Type::DATA, data_);
 }
 
 void UnityFrameStream::write(const ml2rec_frame_input& in, int64_t tNs, int64_t displayXrTime,
@@ -254,25 +221,20 @@ void UnityFrameStream::write(const ml2rec_frame_input& in, int64_t tNs, int64_t 
   data_.mainThreadCaptureMs.set(in.main_thread_capture_ms);
   data_.nativeWriteFrameMs.set(nativeWriteMs);
   data_.gcAllocatedBytes.set(in.gc_allocated_bytes);
-  createRecord(nsToSeconds(tNs), Record::Type::DATA, layout::UnityFrame::kVersion,
-               vrs::DataSource(data_));
-  counters_.framesWritten++;
-  counters_.lastTNs = tNs;
+  writeData(tNs, data_);
 }
 
 // ---- Stats ------------------------------------------------------------------------------------
 
 StatsStream::StatsStream()
     : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/stats", "stats") {
-  addRecordFormat(Record::Type::CONFIGURATION, layout::StatsConfig::kVersion,
-                  config_.getContentBlock(), {&config_});
-  addRecordFormat(Record::Type::DATA, layout::Stats::kVersion, data_.getContentBlock(), {&data_});
+  addLayout(Record::Type::CONFIGURATION, config_);
+  addLayout(Record::Type::DATA, data_);
 }
 
 const Record* StatsStream::createConfigurationRecord() {
   config_.streamLabels.stage(labels_);
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, layout::StatsConfig::kVersion,
-                      vrs::DataSource(config_));
+  return writeConfiguration(configTimeS_, config_);
 }
 
 void StatsStream::write(int64_t tNs, const std::vector<const StreamCounters*>& counters,
@@ -296,10 +258,7 @@ void StatsStream::write(int64_t tNs, const std::vector<const StreamCounters*>& c
   data_.processSystemCpuS.set(usage.ru_stime.tv_sec + usage.ru_stime.tv_usec * 1e-6);
   data_.processMaxRssKb.set(usage.ru_maxrss);
   data_.cleanStop.set(cleanStop);
-  createRecord(nsToSeconds(tNs), Record::Type::DATA, layout::Stats::kVersion,
-               vrs::DataSource(data_));
-  counters_.framesWritten++;
-  counters_.lastTNs = tNs;
+  writeData(tNs, data_);
 }
 
 // ---- Dummy ------------------------------------------------------------------------------------
@@ -314,16 +273,10 @@ DummyStream::DummyStream(float rateHz, uint32_t bytesPerRecord)
     state = state * 1664525u + 1013904223u;
     b = static_cast<uint8_t>(state >> 24);
   }
-  addRecordFormat(Record::Type::DATA, layout::DummyData::kVersion,
-                  data_.getContentBlock() + vrs::ContentBlock(vrs::ContentType::CUSTOM),
-                  {&data_});
+  addLayout(Record::Type::DATA, data_, vrs::ContentBlock(vrs::ContentType::CUSTOM));
 }
 
 DummyStream::~DummyStream() { stop(); }
-
-const Record* DummyStream::createConfigurationRecord() {
-  return createRecord(configTimeS_, Record::Type::CONFIGURATION, 0);
-}
 
 int DummyStream::start() {
   StreamBase::start();
@@ -349,11 +302,7 @@ void DummyStream::run() {
     counters_.framesIn++;
     data_.captureTimestampNs.set(tNs);
     data_.sequence.set(sequence++);
-    createRecord(nsToSeconds(tNs), Record::Type::DATA, layout::DummyData::kVersion,
-                 vrs::DataSource(data_, vrs::DataSourceChunk(payload_.data(), payload_.size())));
-    counters_.framesWritten++;
-    counters_.bytesWritten += payload_.size();
-    counters_.lastTNs = tNs;
+    writeData(tNs, data_, vrs::DataSourceChunk(payload_));
     next += period;
     std::this_thread::sleep_until(next);
   }

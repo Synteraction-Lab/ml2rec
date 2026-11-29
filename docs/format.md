@@ -212,7 +212,7 @@ their `label`.
 | `frames_in` | vector<uint64> |  |
 | `frames_written` | vector<uint64> | Records handed to the file's writer, which writes them about 2 s later. After a kill or a write error the file holds fewer. |
 | `frames_dropped` | vector<uint64> |  |
-| `bytes_written` | vector<uint64> |  |
+| `bytes_written` | vector<uint64> | The records' contents, before compression. |
 | `writer_queue_bytes` | uint64 | Bytes handed to the writer thread and not yet written. Records younger than 2 s wait elsewhere and are not counted. |
 | `process_user_cpu_s` | float64 |  |
 | `process_system_cpu_s` | float64 |  |

@@ -230,7 +230,7 @@ typedef struct ml2rec_stream_stats {
   uint64_t frames_in;         /* frames offered by the source */
   uint64_t frames_written;    /* records handed to the file's writer, which writes about 2 s later */
   uint64_t frames_dropped;    /* dropped anywhere (no input buffer, unmatched output, backlog) */
-  uint64_t bytes_written;
+  uint64_t bytes_written;     /* the records' contents, before compression */
   int64_t last_t_ns;
   uint32_t state;             /* ml2rec_stream_state */
   uint32_t reserved0;
