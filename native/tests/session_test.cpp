@@ -360,6 +360,33 @@ TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
   std::remove(path.c_str());
 }
 
+TEST(Session, DestroyWaitsForAStopOnAnotherThread) {
+  fake_xr::install();
+  const std::string path = tempPath("ml2rec_destroy");
+  for (int i = 0; i < 20; ++i) {
+    ml2rec_session* s = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+    ml2rec_dummy_config dc{200, 4096};
+    int32_t id = -1;
+    ASSERT_EQ(ml2rec_session_add_dummy(s, &dc, &id), ML2REC_OK);
+    ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    std::atomic<bool> inStop{false};
+    int result = 1;
+    std::thread stopper([&] {
+      inStop = true;
+      result = ml2rec_session_stop(s);
+    });
+    while (!inStop) {
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ml2rec_session_destroy(s);
+    stopper.join();
+    EXPECT_EQ(result, ML2REC_OK);
+  }
+  std::remove(path.c_str());
+}
+
 TEST(Session, RejectsCodecsOtherThanH265) {
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);

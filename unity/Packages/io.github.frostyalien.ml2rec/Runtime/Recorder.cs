@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Ml2Rec.Native;
 using UnityEngine;
@@ -47,13 +48,13 @@ namespace Ml2Rec
     public sealed unsafe class Recorder : IDisposable
     {
         IntPtr session;
-        bool running;
+        volatile bool running;
+        readonly object submitLock = new object();
         Task stopping;
         long lastCaptureTicks;
         readonly FrameTiming[] timings = new FrameTiming[1];
 
         public bool IsRunning => running;
-        public IntPtr NativeSession => session;
 
         public Recorder()
         {
@@ -140,6 +141,24 @@ namespace Ml2Rec
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
         }
 
+        /// <summary>
+        /// A raw frame for a VideoSource.Buffer stream, on the camera's thread. Frames that arrive during
+        /// or after a stop are ignored. Allocates nothing and never waits.
+        /// </summary>
+        internal void SubmitFrame(int stream, ImageFrame* frame)
+        {
+            // Dispose holds the lock while it frees the native session.
+            if (!Monitor.TryEnter(submitLock)) return;
+            try
+            {
+                if (running) NativeMethods.ml2rec_video_submit_frame(session, stream, frame);
+            }
+            finally
+            {
+                Monitor.Exit(submitLock);
+            }
+        }
+
         /// <summary>Every stream of the session. The eye, head and housekeeping streams exist after Start.</summary>
         public int StreamCount => NativeMethods.ml2rec_session_stream_count(session);
 
@@ -157,8 +176,7 @@ namespace Ml2Rec
         }
 
         /// <summary>
-        /// Stops capture and closes the file, blocking for most of a second when cameras run. Stop any
-        /// MLCameraFrameSource first.
+        /// Stops capture and closes the file, blocking for most of a second when cameras run.
         /// </summary>
         public void Stop()
         {
@@ -186,8 +204,11 @@ namespace Ml2Rec
             }
             finally
             {
-                NativeMethods.ml2rec_session_destroy(session);
-                session = IntPtr.Zero;
+                lock (submitLock)
+                {
+                    NativeMethods.ml2rec_session_destroy(session);
+                    session = IntPtr.Zero;
+                }
             }
         }
 

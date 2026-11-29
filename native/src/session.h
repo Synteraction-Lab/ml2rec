@@ -47,6 +47,7 @@ class Session {
   void writeClockPairs();
 
   std::mutex mutex_;
+  std::mutex stopMutex_;  // held by stop() until the file is closed
   std::atomic<State> state_{State::kConfiguring};  // written under mutex_, read by any thread
   std::map<std::string, std::string> tags_;
   uint32_t xrFlags_ = 0;

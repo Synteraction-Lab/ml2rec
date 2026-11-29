@@ -77,6 +77,8 @@ ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* out_xr_time, int64_
 /* ---- Session ------------------------------------------------------------------------------ */
 
 ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out_session);
+/* Stops the session first, or waits for a stop on another thread. No other call may be running or
+ * follow. */
 ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
 /* File tags. Set before start. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
@@ -145,7 +147,8 @@ ML2REC_API int32_t ml2rec_session_add_dummy(ml2rec_session* s, const ml2rec_dumm
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
 /* Stops capture, drains encoders and closes the file. Blocks until the file is closed. */
 /* Stops the streams and closes the file. Takes most of a second with cameras. May run on any thread:
- * stop calling write_frame and submit_frame first; get_stats stays valid until destroy. */
+ * stop calling write_frame first; submit_frame drops its frames from then on, and get_stats stays
+ * valid until destroy. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
 
 /* ---- Per-frame input (one call per Unity frame) ------------------------------------------ */

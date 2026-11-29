@@ -126,9 +126,12 @@ int VideoStream::start() {
 
 void VideoStream::stop() {
 #if defined(ML2REC_ANDROID_PIPELINE)
-  if (pipeline_) {
-    pipeline_->stop();
-    pipeline_.reset();
+  {
+    std::lock_guard<std::mutex> lock(submitMutex_);
+    if (pipeline_) {
+      pipeline_->stop();
+      pipeline_.reset();
+    }
   }
 #endif
   StreamBase::stop();
@@ -136,7 +139,9 @@ void VideoStream::stop() {
 
 int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
 #if defined(ML2REC_ANDROID_PIPELINE)
-  if (pipeline_ && source_ == ML2REC_SOURCE_BUFFER) {
+  // Only a stop holds this: the frame is too late, and the camera thread must not wait.
+  std::unique_lock<std::mutex> lock(submitMutex_, std::try_to_lock);
+  if (lock.owns_lock() && pipeline_ && source_ == ML2REC_SOURCE_BUFFER) {
     return pipeline_->submitFrame(frame);
   }
 #endif

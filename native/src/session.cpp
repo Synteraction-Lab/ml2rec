@@ -40,11 +40,8 @@ Session::Session() {
   tags_["time_domain"] = "CLOCK_MONOTONIC";
 }
 
-Session::~Session() {
-  if (state_ == State::kRunning) {
-    stop();
-  }
-}
+// Waits for a stop on another thread.
+Session::~Session() { stop(); }
 
 int Session::setTag(const std::string& key, const std::string& value) {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -235,6 +232,7 @@ void Session::joinThreads() {
 }
 
 int Session::stop() {
+  std::lock_guard<std::mutex> stopping(stopMutex_);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ != State::kRunning) {

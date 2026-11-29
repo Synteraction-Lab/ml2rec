@@ -118,7 +118,7 @@ namespace Ml2Rec
             frame.Gain = double.NaN;
             fixed (ImageFrame* f = &frame)
             {
-                NativeMethods.ml2rec_video_submit_frame(recorder.NativeSession, stream, f);
+                recorder.SubmitFrame(stream, f);
             }
         }
 
