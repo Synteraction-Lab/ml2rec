@@ -155,33 +155,49 @@ namespace Ml2Rec.DeviceTest
             {
                 sb.Clear();
                 sb.Append(mode).Append("  ").Append((int)(Time.realtimeSinceStartupAsDouble - startedAt)).Append(" / ").Append((int)duration).Append(" s\n");
-                foreach (var (label, id) in streams)
+                bool problem = false;
+                for (int i = 0; i < recorder.StreamCount; ++i)
                 {
-                    StreamStats st = recorder.GetStats(id);
-                    sb.Append(label).Append(": ").Append(st.FramesWritten).Append(" written, ").Append(st.FramesDropped).Append(" dropped\n");
+                    StreamStats st = recorder.GetStats(i);
+                    bool bad = st.State == StreamState.Failed || st.State == StreamState.NoData;
+                    problem |= bad;
+                    string label = recorder.GetLabel(i);
+                    if (!bad && !IsDataStream(label)) continue;
+                    sb.Append(label).Append(": ").Append(st.FramesWritten).Append(" written, ").Append(st.FramesDropped).Append(" dropped");
+                    if (bad) sb.Append(st.State == StreamState.Failed ? "  DID NOT START" : "  NO DATA");
+                    sb.Append('\n');
                 }
+                status.color = problem ? Color.red : Color.white;
                 Show(sb.ToString());
                 yield return new WaitForSeconds(0.5f);
             }
-            StopRecording();
-            Finish("DONE", "recording finished");
+            string problems = StopRecording();
+            if (problems.Length > 0) Finish("FAIL", "streams without data: " + problems);
+            else Finish("DONE", "recording finished");
         }
 
-        void StopRecording()
+        static bool IsDataStream(string label) => !label.StartsWith("time_") && label != "stats" && label != "unity_frame";
+
+        /// <summary>Stops the session. Returns the streams that failed or recorded nothing.</summary>
+        string StopRecording()
         {
             foreach (var s in mlSources) s.Dispose();
             mlSources.Clear();
-            if (recorder == null) return;
+            if (recorder == null) return "";
             var sb = new StringBuilder();
-            foreach (var (label, id) in streams)
+            var problems = new List<string>();
+            for (int i = 0; i < recorder.StreamCount; ++i)
             {
-                StreamStats st = recorder.GetStats(id);
+                string label = recorder.GetLabel(i);
+                StreamStats st = recorder.GetStats(i);
                 sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} bytes {st.BytesWritten} state {st.State}\n");
+                if (st.State == StreamState.Failed || st.State == StreamState.NoData || st.FramesWritten == 0) problems.Add(label);
             }
             recorder.Stop();
             recorder.Dispose();
             recorder = null;
             Log("final stats\n" + sb);
+            return string.Join(", ", problems);
         }
 
         void Update()
