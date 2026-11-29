@@ -1,5 +1,6 @@
 #include "video_stream.h"
 
+#include <cmath>
 #include <cstring>
 
 #include <vrs/Compressor.h>
@@ -36,7 +37,8 @@ int firstNalType(const uint8_t* d, size_t n, bool hevc) {
 }
 
 // The encoder's target when the caller gives no bitrate.
-constexpr float kDefaultBitsPerPixel = 0.1f;
+// 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate.
+constexpr double kDefaultBitsPerPixel = 10e6 / (1440.0 * 1080.0 * 30.0);
 
 const char* sourceName(uint32_t source) {
   switch (source) {
@@ -64,7 +66,8 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
   cfg_.label = nullptr;
   cfg_.twin_dir = nullptr;
   if (cfg_.bitrate_bps == 0 && source_ != ML2REC_SOURCE_ENCODED) {
-    cfg_.bitrate_bps = static_cast<uint32_t>(cfg_.width * cfg_.height * cfg_.fps * kDefaultBitsPerPixel);
+    cfg_.bitrate_bps = static_cast<uint32_t>(
+        std::llround(static_cast<double>(cfg_.width) * cfg_.height * cfg_.fps * kDefaultBitsPerPixel));
   }
   setCompression(vrs::CompressionPreset::None);  // already compressed
   setTag("capture_source", sourceName(source_));

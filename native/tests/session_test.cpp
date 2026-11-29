@@ -231,7 +231,7 @@ TEST(Session, SavesTheBitrateItUses) {
     reader.setStreamPlayer(id, &collector);
   }
   reader.readAllRecords();
-  EXPECT_NEAR(counts.bitrateBps["magicleap2/rgb_cv"], 4665600, 1);
+  EXPECT_NEAR(counts.bitrateBps["magicleap2/rgb_cv"], 10000000, 1);
   EXPECT_EQ(counts.bitrateBps["magicleap2/rgb_mr"], 20000000u);
   std::remove(path.c_str());
 }
