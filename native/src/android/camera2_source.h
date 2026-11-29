@@ -38,8 +38,6 @@ class Camera2Source {
                                  const ACameraMetadata* result);
   static void onCaptureFailed(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
                               ACameraCaptureFailure*);
-  static void onBufferLost(void* ctx, ACameraCaptureSession*, ACaptureRequest*, ANativeWindow*,
-                           int64_t);
   static void onImage(void* ctx, AImageReader* reader);
   void handleResult(const ACameraMetadata* result);
   // Twin frames come from camera id 0, which shares the sensor with id 1: the same frames with

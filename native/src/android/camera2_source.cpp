@@ -77,7 +77,8 @@ int Camera2Source::start(ANativeWindow* encoderSurface, bool withTap) {
   captureCallbacks_.context = this;
   captureCallbacks_.onCaptureCompleted = &Camera2Source::onCaptureCompleted;
   captureCallbacks_.onCaptureFailed = &Camera2Source::onCaptureFailed;
-  captureCallbacks_.onCaptureBufferLost = &Camera2Source::onBufferLost;
+  // A lost buffer needs no callback: its capture result still arrives and counts the frame, which
+  // is dropped when the encoder never produces it.
   int sequence = 0;
   st = ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_,
                                                  &sequence);
@@ -199,11 +200,6 @@ void Camera2Source::onCaptureCompleted(void* ctx, ACameraCaptureSession*, ACaptu
 
 void Camera2Source::onCaptureFailed(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
                                     ACameraCaptureFailure*) {
-  static_cast<Camera2Source*>(ctx)->pipeline_.onCaptureLost();
-}
-
-void Camera2Source::onBufferLost(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
-                                 ANativeWindow*, int64_t) {
   static_cast<Camera2Source*>(ctx)->pipeline_.onCaptureLost();
 }
 

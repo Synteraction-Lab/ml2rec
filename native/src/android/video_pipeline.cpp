@@ -26,7 +26,8 @@ constexpr int32_t kColorFormatYuv420SemiPlanar = 21;  // NV12
 constexpr int32_t kColorFormatSurface = 0x7F000789;
 constexpr uint32_t kBufferFlagKeyFrame = 1;
 constexpr int32_t kBitrateModeVbr = 1;
-constexpr size_t kMaxPendingMetas = 256;
+// A Camera2 capture result can arrive after its encoded frame; wait this long for it.
+constexpr std::chrono::milliseconds kCaptureResultWait{200};
 
 // Copies a YUV_420_888 or NV12 frame into an NV12 buffer with the given stride and slice height.
 void copyToNv12(const uint8_t* const planes[3], const uint32_t rowStride[3],
@@ -147,7 +148,8 @@ void TwinWriter::run() {
 
 // ---- VideoPipeline ----------------------------------------------------------------------------
 
-VideoPipeline::VideoPipeline(VideoStream& stream) : stream_(stream), cfg_(stream.config()) {}
+VideoPipeline::VideoPipeline(VideoStream& stream)
+    : stream_(stream), cfg_(stream.config()), matcher_(stream.counters()) {}
 
 VideoPipeline::~VideoPipeline() { stop(); }
 
@@ -275,37 +277,6 @@ void VideoPipeline::stop() {
   twin_.reset();
 }
 
-void VideoPipeline::pushMeta(int64_t ptsUs, const FrameMeta& meta) {
-  {
-    std::lock_guard<std::mutex> lock(metaMutex_);
-    if (metas_.size() >= kMaxPendingMetas) {
-      metas_.pop_front();  // the encoder never produced it
-      stream_.counters().framesDropped++;
-    }
-    metas_.push_back({ptsUs, meta});
-  }
-  metaCv_.notify_one();
-}
-
-bool VideoPipeline::takeMeta(int64_t ptsUs, FrameMeta* out, bool wait) {
-  std::unique_lock<std::mutex> lock(metaMutex_);
-  auto find = [&] {
-    // Entries older than ptsUs belong to frames the encoder skipped: count them as drops.
-    while (!metas_.empty() && metas_.front().ptsUs < ptsUs) {
-      metas_.pop_front();
-      stream_.counters().framesDropped++;
-    }
-    return !metas_.empty() && metas_.front().ptsUs == ptsUs;
-  };
-  // A Camera2 capture result can arrive after its encoded frame; wait briefly for it.
-  if (!find() && (!wait || !metaCv_.wait_for(lock, std::chrono::milliseconds(200), find))) {
-    return false;
-  }
-  *out = metas_.front().meta;
-  metas_.pop_front();
-  return true;
-}
-
 // The caller stops its camera before stopping the session, so no frame arrives during stop().
 int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   StreamCounters& c = stream_.counters();
@@ -361,7 +332,7 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   copyToNv12(f.plane_data, f.plane_row_stride, f.plane_pixel_stride, f.width, f.height, buf,
              inputStride_, inputSliceHeight_, f.pixel_format);
   const int64_t ptsUs = meta.captureTNs / 1000;
-  pushMeta(ptsUs, meta);
+  matcher_.add(ptsUs, meta);
   AMediaCodec_queueInputBuffer(codec_, idx, 0, needed, ptsUs, 0);
   if (twin_ && (submitted_ % cfg_.twin_every_n) == 0) {
     twin_->offer(f.plane_data, f.plane_row_stride, f.plane_pixel_stride, f.raw_capture_time_ns);
@@ -371,14 +342,10 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
 }
 
 void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
-  stream_.counters().framesIn++;
-  pushMeta(ptsUs, meta);
+  matcher_.captured(ptsUs, meta);
 }
 
-void VideoPipeline::onCaptureLost() {
-  stream_.counters().framesIn++;
-  stream_.counters().framesDropped++;
-}
+void VideoPipeline::onCaptureLost() { matcher_.lost(); }
 
 // Camera frames use the full 0-255 range, but ML2's encoder labels its streams limited (16-235)
 // even when asked for full, so players would stretch the contrast.
@@ -392,7 +359,8 @@ void VideoPipeline::labelFullRange(uint8_t* data, size_t size) {
 }
 
 void VideoPipeline::drain() {
-  const bool camera2 = stream_.source() == ML2REC_SOURCE_CAMERA2;
+  const auto metaWait = stream_.source() == ML2REC_SOURCE_CAMERA2 ? kCaptureResultWait
+                                                                : std::chrono::milliseconds(0);
   int64_t giveUpNs = 0;  // set once the input has ended: stop waiting for end-of-stream then
   while (true) {
     AMediaCodecBufferInfo info{};
@@ -427,11 +395,10 @@ void VideoPipeline::drain() {
       if (data != nullptr && info.size > 0) stream_.setCodecConfig(data, info.size);
     } else if (info.size > 0 && data != nullptr) {
       FrameMeta meta;
-      if (takeMeta(info.presentationTimeUs, &meta, camera2)) {
+      if (matcher_.take(info.presentationTimeUs, &meta, metaWait)) {
         stream_.writeEncoded(data, info.size, (info.flags & kBufferFlagKeyFrame) != 0,
                              info.presentationTimeUs, meta);
       } else {
-        stream_.counters().framesDropped++;
         LOGW("%s: no capture metadata for pts %lld", stream_.label().c_str(),
              static_cast<long long>(info.presentationTimeUs));
       }
@@ -442,6 +409,7 @@ void VideoPipeline::drain() {
       break;
     }
   }
+  matcher_.finish();
 }
 
 }  // namespace ml2rec

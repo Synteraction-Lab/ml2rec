@@ -4,13 +4,13 @@
 
 #include <atomic>
 #include <condition_variable>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "frame_matcher.h"
 #include "ml2rec/ml2rec.h"
 #include "video_stream.h"
 
@@ -66,14 +66,8 @@ class VideoPipeline {
   uint32_t twinEveryN() const { return cfg_.twin_every_n; }
 
  private:
-  struct Pending {
-    int64_t ptsUs;
-    FrameMeta meta;
-  };
   void drain();
   void labelFullRange(uint8_t* data, size_t size);
-  bool takeMeta(int64_t ptsUs, FrameMeta* out, bool wait);
-  void pushMeta(int64_t ptsUs, const FrameMeta& meta);
   void requestSync();
 
   VideoStream& stream_;
@@ -88,9 +82,7 @@ class VideoPipeline {
   bool loggedMicroseconds_ = false;
   bool rangeWarned_ = false;
 
-  std::mutex metaMutex_;
-  std::condition_variable metaCv_;
-  std::deque<Pending> metas_;
+  FrameMatcher matcher_;
 
   std::atomic<bool> running_{false};
   std::atomic<bool> inputEnded_{false};

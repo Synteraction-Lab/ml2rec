@@ -31,6 +31,7 @@ set(ML2REC_SOURCES
   src/clock.cpp
   src/session.cpp
   src/streams.cpp
+  src/frame_matcher.cpp
   src/hevc_sps.cpp
   src/video_stream.cpp
   src/xr_reader.cpp
@@ -68,7 +69,9 @@ if(ML2REC_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
   add_executable(ml2rec_tests
+    tests/frame_matcher_test.cpp
     tests/hevc_sps_test.cpp
+    src/frame_matcher.cpp
     src/hevc_sps.cpp
     tests/session_test.cpp
     tests/abi_test.cpp)
