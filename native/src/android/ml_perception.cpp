@@ -64,9 +64,13 @@ int64_t MlPerception::mlTimeToMonotonicNs(int64_t mlTime) {
   return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
 }
 
-bool MlPerception::rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation) {
+void MlPerception::prepare() {
   std::lock_guard<std::mutex> lock(mutex_);
   load();
+  startTrackers();
+}
+
+bool MlPerception::startTrackers() {
   if (framePose_ == nullptr || headCreate_ == nullptr || cvCreate_ == nullptr) {
     return false;
   }
@@ -82,7 +86,13 @@ bool MlPerception::rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orienta
       if (cvResult_ != 0) cv_ = 0;
     }
   }
-  if (head_ == 0 || cv_ == 0) {
+  return head_ != 0 && cv_ != 0;
+}
+
+bool MlPerception::rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  load();
+  if (!startTrackers()) {
     return false;
   }
   MLTransform t{};

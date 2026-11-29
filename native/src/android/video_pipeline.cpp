@@ -369,6 +369,7 @@ const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size
 
 void VideoPipeline::drain() {
   nameThread("ml2rec-encode");
+  MlPerception::get().prepare();
   const auto metaWait = stream_.source() == ML2REC_SOURCE_CAMERA2 ? kCaptureResultWait
                                                                 : std::chrono::milliseconds(0);
   int64_t giveUpNs = 0;  // set once the input has ended: stop waiting for end-of-stream then

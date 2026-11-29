@@ -14,6 +14,8 @@ class MlPerception {
  public:
   static MlPerception& get();
 
+  // Loads the library and starts the trackers, so the first frame's callback does not have to.
+  void prepare();
   // MLTime -> CLOCK_MONOTONIC ns, or 0 when the conversion is unavailable.
   int64_t mlTimeToMonotonicNs(int64_t mlTime);
   // The RGB camera pose at mlTime in ML's world frame. False if unavailable.
@@ -24,6 +26,7 @@ class MlPerception {
  private:
   MlPerception() = default;
   void load();
+  bool startTrackers();
 
   std::mutex mutex_;
   bool loaded_ = false;
