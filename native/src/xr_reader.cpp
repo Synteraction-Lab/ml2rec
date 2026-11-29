@@ -162,7 +162,7 @@ int64_t XrReader::toMonotonicNs(int64_t xrTime) {
   if (XR_FAILED(x.timeToTimespec(x.instance, xrTime, &ts))) {
     return 0;
   }
-  return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+  return timespecToNs(ts);
 }
 
 int64_t XrReader::monotonicNsToXrTime(int64_t tNs) {

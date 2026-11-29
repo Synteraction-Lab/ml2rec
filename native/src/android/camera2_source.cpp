@@ -1,6 +1,5 @@
 #include "android/camera2_source.h"
 
-#include <android/log.h>
 #include <camera/NdkCameraMetadataTags.h>
 #include <media/NdkImage.h>
 
@@ -9,14 +8,21 @@
 #include <mutex>
 #include <string>
 
+#include "android/logging.h"
 #include "android/ml_perception.h"
 #include "android/video_pipeline.h"
 #include "clock.h"
 
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ml2rec", __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "ml2rec", __VA_ARGS__)
-
 namespace ml2rec {
+namespace {
+
+// Whether the metadata has at least `count` values for the tag.
+bool find(const ACameraMetadata* metadata, uint32_t tag, uint32_t count,
+          ACameraMetadata_const_entry* out) {
+  return ACameraMetadata_getConstEntry(metadata, tag, out) == ACAMERA_OK && out->count >= count;
+}
+
+}  // namespace
 
 Camera2Source::Camera2Source(VideoPipeline& pipeline, const ml2rec_video_config& config)
     : pipeline_(pipeline), cfg_(config), mr_(config.kind == ML2REC_VIDEO_RGB_MR) {}
@@ -32,9 +38,7 @@ int Camera2Source::start(ANativeWindow* encoderSurface, bool withTap) {
   ACameraMetadata* chars = nullptr;
   if (ACameraManager_getCameraCharacteristics(manager_, id.c_str(), &chars) == ACAMERA_OK) {
     ACameraMetadata_const_entry e{};
-    if (ACameraMetadata_getConstEntry(chars, ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE, &e) ==
-            ACAMERA_OK &&
-        e.count > 0) {
+    if (find(chars, ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE, 1, &e)) {
       timestampSource_ = e.data.u8[0];
     }
     ACameraMetadata_free(chars);
@@ -216,8 +220,7 @@ void Camera2Source::onCaptureFailed(void* ctx, ACameraCaptureSession*, ACaptureR
 void Camera2Source::handleResult(const ACameraMetadata* result) {
   ACameraMetadata_const_entry e{};
   int64_t sensorTs = 0;
-  if (ACameraMetadata_getConstEntry(result, ACAMERA_SENSOR_TIMESTAMP, &e) == ACAMERA_OK &&
-      e.count > 0) {
+  if (find(result, ACAMERA_SENSOR_TIMESTAMP, 1, &e)) {
     sensorTs = e.data.i64[0];
   }
   if (sensorTs == 0) {
@@ -227,23 +230,18 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
   FrameMeta meta;
   meta.rawTimeNs = sensorTs;
   meta.arrivalTNs = monotonicNs();
-  if (ACameraMetadata_getConstEntry(result, ACAMERA_SYNC_FRAME_NUMBER, &e) == ACAMERA_OK &&
-      e.count > 0) {
+  if (find(result, ACAMERA_SYNC_FRAME_NUMBER, 1, &e)) {
     meta.frameNumber = static_cast<uint64_t>(e.data.i64[0]);
   }
-  if (ACameraMetadata_getConstEntry(result, ACAMERA_SENSOR_EXPOSURE_TIME, &e) == ACAMERA_OK &&
-      e.count > 0) {
+  if (find(result, ACAMERA_SENSOR_EXPOSURE_TIME, 1, &e)) {
     meta.exposureS = static_cast<double>(e.data.i64[0]) * 1e-9;
   }
-  if (ACameraMetadata_getConstEntry(result, ACAMERA_SENSOR_SENSITIVITY, &e) == ACAMERA_OK &&
-      e.count > 0) {
+  if (find(result, ACAMERA_SENSOR_SENSITIVITY, 1, &e)) {
     meta.gain = static_cast<double>(e.data.i32[0]) / 100.0;  // ISO 100 = gain 1
   }
   // [StartOfFrameTransfer, CentreOfExposure, EndOfFrameTransfer, ExternalCameraSync] in MLTime.
   int64_t centreMlTime = 0;
-  if (ACameraMetadata_getConstEntry(result, mr_ ? kTagMrMlTimeTimestamps : kTagCvMlTimeTimestamps,
-                                    &e) == ACAMERA_OK &&
-      e.count >= 2) {
+  if (find(result, mr_ ? kTagMrMlTimeTimestamps : kTagCvMlTimeTimestamps, 2, &e)) {
     centreMlTime = e.data.i64[1];
   }
   if (centreMlTime > 0) {
@@ -258,12 +256,10 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
     meta.captureTimeSource = layout::CaptureTimeSource::kSensorTimestamp;
     meta.captureMlTimeNs = 0;
     meta.captureTNs = timestampSource_ == ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
-                          ? sensorTs - (boottimeNs() - monotonicNs())
+                          ? boottimeToMonotonicNs(sensorTs)
                           : sensorTs;
   }
-  if (ACameraMetadata_getConstEntry(result, mr_ ? kTagMrIntrinsics : kTagCvIntrinsics, &e) ==
-          ACAMERA_OK &&
-      e.count >= 12) {
+  if (find(result, mr_ ? kTagMrIntrinsics : kTagCvIntrinsics, 12, &e)) {
     // One set of 12 per configured stream; pick the one matching our size.
     for (size_t i = 0; i < e.count / 12; ++i) {
       const float* set = e.data.f + i * 12;

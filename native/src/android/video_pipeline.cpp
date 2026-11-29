@@ -1,6 +1,5 @@
 #include "android/video_pipeline.h"
 
-#include <android/log.h>
 #include <android/native_window.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
@@ -12,13 +11,11 @@
 #include <cstring>
 
 #include "android/camera2_source.h"
+#include "android/logging.h"
 #include "android/ml_perception.h"
 #include "clock.h"
 #include "hevc_sps.h"
 #include "thread_name.h"
-
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ml2rec", __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "ml2rec", __VA_ARGS__)
 
 namespace ml2rec {
 namespace {
@@ -63,7 +60,7 @@ int64_t toMonotonic(int64_t raw, uint32_t source) {
     case ML2REC_TIME_MLTIME:
       return MlPerception::get().mlTimeToMonotonicNs(raw);
     case ML2REC_TIME_BOOTTIME:
-      return raw - (boottimeNs() - monotonicNs());
+      return boottimeToMonotonicNs(raw);
     default:
       return raw;
   }
@@ -155,6 +152,7 @@ VideoPipeline::VideoPipeline(VideoStream& stream)
 
 VideoPipeline::~VideoPipeline() { stop(); }
 
+// On a failure the destructor frees what was made.
 int VideoPipeline::start() {
   const char* mime = "video/hevc";
   codec_ = AMediaCodec_createEncoderByType(mime);
@@ -192,20 +190,14 @@ int VideoPipeline::start() {
   AMediaFormat_delete(format);
   if (st != AMEDIA_OK) {
     LOGW("encoder configure failed: %d", st);
-    AMediaCodec_delete(codec_);
-    codec_ = nullptr;
     return ML2REC_ERR_DEVICE;
   }
   if (camera2 && AMediaCodec_createInputSurface(codec_, &inputSurface_) != AMEDIA_OK) {
     LOGW("encoder input surface failed");
-    AMediaCodec_delete(codec_);
-    codec_ = nullptr;
     return ML2REC_ERR_DEVICE;
   }
   if (AMediaCodec_start(codec_) != AMEDIA_OK) {
     LOGW("encoder start failed");
-    AMediaCodec_delete(codec_);
-    codec_ = nullptr;
     return ML2REC_ERR_DEVICE;
   }
   if (!camera2) {

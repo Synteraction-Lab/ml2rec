@@ -1,9 +1,9 @@
 #include "ml_perception.h"
 
-#include <android/log.h>
 #include <dlfcn.h>
 #include <time.h>
 
+#include "android/logging.h"
 #include "clock.h"
 
 namespace ml2rec {
@@ -42,7 +42,7 @@ void MlPerception::load() {
   loaded_ = true;
   lib_ = dlopen("libperception.magicleap.so", RTLD_NOW | RTLD_LOCAL);
   if (lib_ == nullptr) {
-    __android_log_print(ANDROID_LOG_WARN, "ml2rec", "libperception.magicleap.so: %s", dlerror());
+    LOGW("libperception.magicleap.so: %s", dlerror());
     return;
   }
   convertTime_ = dlsym(lib_, "MLTimeConvertMLTimeToSystemTime");
@@ -61,7 +61,7 @@ int64_t MlPerception::mlTimeToMonotonicNs(int64_t mlTime) {
   if (reinterpret_cast<ConvertFn>(convertTime_)(mlTime, &ts) != 0) {
     return 0;
   }
-  return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+  return timespecToNs(ts);
 }
 
 void MlPerception::prepare() {

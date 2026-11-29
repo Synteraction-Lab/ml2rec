@@ -22,6 +22,8 @@ using vrs::Record;
 
 namespace {
 
+constexpr int kVps = 32;  // a video parameter set: the first of the parameter sets
+
 // H.265 type of the first NAL unit after an Annex-B start code, or -1.
 int firstNalType(const uint8_t* d, size_t n) {
   for (size_t i = 0; i + 3 < n; ++i) {
@@ -59,22 +61,21 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
                  config.label != nullptr ? config.label
                  : config.kind == ML2REC_VIDEO_RGB_MR ? "rgb_mr" : "rgb_cv"),
       cfg_(config),
-      source_(config.source),
       twinDir_(config.twin_dir != nullptr ? config.twin_dir : ""),
       backlog_(std::move(backlog)) {
   cfg_.label = nullptr;
   cfg_.twin_dir = nullptr;
-  if (cfg_.bitrate_bps == 0 && source_ != ML2REC_SOURCE_ENCODED) {
+  if (cfg_.bitrate_bps == 0 && cfg_.source != ML2REC_SOURCE_ENCODED) {
     cfg_.bitrate_bps = static_cast<uint32_t>(
         std::llround(static_cast<double>(cfg_.width) * cfg_.height * cfg_.fps * kDefaultBitsPerPixel));
   }
   setCompression(vrs::CompressionPreset::None);  // already compressed
-  setTag("capture_source", sourceName(source_));
+  setTag("capture_source", sourceName(cfg_.source));
   setTag("timestamp_meaning", "CLOCK_MONOTONIC; capture_time_source says what moment");
   // ML2 reports the timestamp source UNKNOWN: Camera2 promises no comparable clock.
-  setTag("raw_time_clock", source_ == ML2REC_SOURCE_CAMERA2
+  setTag("raw_time_clock", cfg_.source == ML2REC_SOURCE_CAMERA2
                                ? "Camera2 SENSOR_TIMESTAMP, source UNKNOWN"
-                           : source_ == ML2REC_SOURCE_BUFFER ? "MLTime"
+                           : cfg_.source == ML2REC_SOURCE_BUFFER ? "MLTime"
                                                              : "given by the caller");
   setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world)");
   setTag("intrinsics_order", "ML2 order: width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3");
@@ -94,7 +95,7 @@ const Record* VideoStream::createConfigurationRecord() {
   config_.pixelFormat.set(static_cast<uint32_t>(vrs::PixelFormat::RGB8));
   config_.videoCodecName.stage("H.265");
   config_.encoderName.stage(encoderName_);
-  config_.captureSource.stage(sourceName(source_));
+  config_.captureSource.stage(sourceName(cfg_.source));
   config_.bitrateBps.set(cfg_.bitrate_bps);
   config_.description.stage(cfg_.kind == ML2REC_VIDEO_RGB_MR ? "mixed reality composite"
                                                              : "RGB camera, CV stream");
@@ -104,7 +105,7 @@ const Record* VideoStream::createConfigurationRecord() {
 int VideoStream::start() {
   StreamBase::start();
 #if defined(ML2REC_ANDROID_PIPELINE)
-  if (source_ == ML2REC_SOURCE_BUFFER || source_ == ML2REC_SOURCE_CAMERA2) {
+  if (cfg_.source == ML2REC_SOURCE_BUFFER || cfg_.source == ML2REC_SOURCE_CAMERA2) {
     pipeline_ = std::make_unique<VideoPipeline>(*this);
     const int status = pipeline_->start();
     if (status != ML2REC_OK) {
@@ -114,7 +115,7 @@ int VideoStream::start() {
     }
   }
 #else
-  if (source_ != ML2REC_SOURCE_ENCODED) {
+  if (cfg_.source != ML2REC_SOURCE_ENCODED) {
     fail();
     return ML2REC_ERR_UNSUPPORTED;
   }
@@ -139,7 +140,7 @@ int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
 #if defined(ML2REC_ANDROID_PIPELINE)
   // Only a stop holds this: the frame is too late, and the camera thread must not wait.
   std::unique_lock<std::mutex> lock(submitMutex_, std::try_to_lock);
-  if (lock.owns_lock() && pipeline_ && source_ == ML2REC_SOURCE_BUFFER) {
+  if (lock.owns_lock() && pipeline_ && cfg_.source == ML2REC_SOURCE_BUFFER) {
     return pipeline_->submitFrame(frame);
   }
 #endif
@@ -148,10 +149,6 @@ int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
 
 void VideoStream::setCodecConfig(const uint8_t* data, size_t size) {
   codecConfig_.assign(data, data + size);
-}
-
-bool VideoStream::startsWithParameterSets(const uint8_t* data, size_t size) const {
-  return firstNalType(data, size) == 32;  // VPS
 }
 
 void VideoStream::encodedFrameLost() {
@@ -218,7 +215,7 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
   data_.tMlworldCameraTxyz.set(p3(meta.position));
   data_.tMlworldCameraQxyzw.set(q4(meta.orientation));
   const vrs::DataSourceChunk picture(data, size);
-  if (keyframe && !codecConfig_.empty() && !startsWithParameterSets(data, size)) {
+  if (keyframe && !codecConfig_.empty() && firstNalType(data, size) != kVps) {
     writeData(meta.captureTNs, data_, vrs::DataSourceChunk(codecConfig_), picture);
   } else {
     writeData(meta.captureTNs, data_, picture);

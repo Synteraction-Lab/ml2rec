@@ -45,7 +45,7 @@ class VideoStream : public StreamBase {
   int start() override;
   void stop() override;
 
-  uint32_t source() const { return source_; }
+  uint32_t source() const { return cfg_.source; }
   // Raw frames from the caller (MLCamera path). Camera thread; safe against a concurrent stop().
   int submitFrame(const ml2rec_image_frame& frame);
   // One encoded frame. Called by one thread at a time (the encoder's drain thread, or the caller).
@@ -66,10 +66,8 @@ class VideoStream : public StreamBase {
 
  private:
   int dropEncoded(int status);
-  bool startsWithParameterSets(const uint8_t* data, size_t size) const;
 
   ml2rec_video_config cfg_;
-  uint32_t source_;
   std::string twinDir_;
   std::string encoderName_;
   BacklogFn backlog_;

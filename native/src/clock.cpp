@@ -1,14 +1,12 @@
 #include "clock.h"
 
-#include <time.h>
-
 namespace ml2rec {
 namespace {
 
 int64_t readClock(clockid_t id) {
   timespec ts{};
   clock_gettime(id, &ts);
-  return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+  return timespecToNs(ts);
 }
 
 }  // namespace
