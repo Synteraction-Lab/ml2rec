@@ -41,11 +41,12 @@ prints at the end.
 | 8 | Frame accuracy (2 min, desk) | `python tools/device/timecode_page.py timecode.html`, open it full screen at 60 Hz, aim the headset at it, then `tools/device/run.sh frames mode record rgb camera2 streams cv twin 10 duration 120` | `python tools/device/frame_accuracy.py <run>` prints PASS for all four conditions |
 | 9 | Full recording (3 min, on head) | `tools/device/run.sh full mode record rgb camera2 streams cv,mr duration 180` | `ml2rec check` gives PASS or WARN; temperatures in `metrics.csv` stay stable |
 | 10 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record rgb camera2 streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes to within 3 s of the kill (about 35 s of data) |
-| 11 | Permission prompt (1 min) | `adb shell pm reset-permissions -p io.github.frostyalien.ml2rec.sample`, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
+| 11 | Permission prompt (1 min) | `adb shell pm revoke io.github.frostyalien.ml2rec.sample <permission>` for each permission in Setup, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
 
 If Camera2 fails in test 5, run tests 8–10 with `rgb mlcamera`. Test 9 is too short to show heat
 build-up or slow memory growth; before long study sessions, repeat it once with `duration 600`
-(the desk is fine).
+(the desk is fine). After test 11, grant the permissions again as in Setup. Denying the camera on the
+headset also blocks it in app-ops, which `adb shell appops set --uid io.github.frostyalien.ml2rec.sample CAMERA allow` undoes.
 
 ## Options
 
@@ -78,7 +79,6 @@ build-up or slow memory growth; before long study sessions, repeat it once with 
 
 ## Known gaps
 
-- Nothing here has run on a headset yet. Expect fixes on the first day.
 - Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not the
   OpenXR app space the gaze and head pose use. Relating the two comes later.
 - `gc_allocated_bytes` is the managed heap size, not an allocation counter; a flat line means no
