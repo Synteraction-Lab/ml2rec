@@ -71,6 +71,7 @@ class VideoPipeline {
     FrameMeta meta;
   };
   void drain();
+  void labelFullRange(uint8_t* data, size_t size);
   bool takeMeta(int64_t ptsUs, FrameMeta* out, bool wait);
   void pushMeta(int64_t ptsUs, const FrameMeta& meta);
   void requestSync();
@@ -85,6 +86,7 @@ class VideoPipeline {
   int32_t inputSliceHeight_ = 0;
   uint64_t submitted_ = 0;
   bool loggedMicroseconds_ = false;
+  bool rangeWarned_ = false;
 
   std::mutex metaMutex_;
   std::condition_variable metaCv_;

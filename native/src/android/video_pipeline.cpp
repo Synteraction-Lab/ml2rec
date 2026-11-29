@@ -14,6 +14,7 @@
 #include "android/camera2_source.h"
 #include "android/ml_perception.h"
 #include "clock.h"
+#include "hevc_sps.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ml2rec", __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "ml2rec", __VA_ARGS__)
@@ -379,6 +380,17 @@ void VideoPipeline::onCaptureLost() {
   stream_.counters().framesDropped++;
 }
 
+// Camera frames use the full 0-255 range, but ML2's encoder labels its streams limited (16-235)
+// even when asked for full, so players would stretch the contrast.
+void VideoPipeline::labelFullRange(uint8_t* data, size_t size) {
+  const bool unsupported =
+      !stream_.isHevc() || setHevcFullRange(data, size) == HevcRange::kUnsupported;
+  if (unsupported && !rangeWarned_) {
+    rangeWarned_ = true;
+    LOGW("%s: the stream keeps its own colour range label", stream_.label().c_str());
+  }
+}
+
 void VideoPipeline::drain() {
   const bool camera2 = stream_.source() == ML2REC_SOURCE_CAMERA2;
   int64_t giveUpNs = 0;  // set once the input has ended: stop waiting for end-of-stream then
@@ -406,7 +418,11 @@ void VideoPipeline::drain() {
     }
     size_t size = 0;
     uint8_t* buf = AMediaCodec_getOutputBuffer(codec_, idx, &size);
-    const uint8_t* data = buf != nullptr ? buf + info.offset : nullptr;
+    uint8_t* data = buf != nullptr ? buf + info.offset : nullptr;
+    if (data != nullptr && info.size > 0 &&
+        (info.flags & (AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG | kBufferFlagKeyFrame)) != 0) {
+      labelFullRange(data, static_cast<size_t>(info.size));
+    }
     if (info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) {
       if (data != nullptr && info.size > 0) stream_.setCodecConfig(data, info.size);
     } else if (info.size > 0 && data != nullptr) {

@@ -27,7 +27,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
 | `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
 | `head_pose` | 371-1 | `magicleap2/head` | none | `HeadPose` |
-| `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265 or H.264, Annex-B; keyframes start with their parameter sets) |
+| `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265 or H.264, Annex-B; keyframes start with their parameter sets; camera frames are full range, 0-255, and H.265 streams are labelled so) |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |

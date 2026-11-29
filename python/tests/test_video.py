@@ -1,7 +1,9 @@
 """Frames come back at the configured size, whatever size the encoder padded them to."""
 
 import struct
+from fractions import Fraction
 
+import av
 import numpy as np
 import pytest
 
@@ -48,3 +50,18 @@ def test_the_stream_crops_to_its_configuration(synthetic, monkeypatch):
         Recording, "configuration", lambda s, label: {**original(s, label), "image_width": 600}
     )
     assert Recording(synthetic).video("rgb_cv").frame(3).shape == (480, 600, 3)
+
+
+@pytest.mark.parametrize(("label", "expected"), [("full", 16), ("limited", 0)])
+def test_colours_follow_the_range_label(label, expected):
+    codec = av.CodecContext.create("libx265", "w")
+    codec.width, codec.height, codec.pix_fmt = 640, 480, "yuv420p"
+    codec.time_base, codec.framerate = Fraction(1, 30), Fraction(30, 1)
+    codec.options = {"x265-params": f"range={label}:repeat-headers=1:log-level=error"}
+    yuv = np.full((720, 640), 128, np.uint8)
+    yuv[:480] = 16  # dark grey in full range, black in limited range
+    source = av.VideoFrame.from_ndarray(yuv, format="yuv420p")
+    source.pts = 0
+    packet = b"".join(bytes(p) for p in codec.encode(source) + codec.encode(None))
+    frame = VideoDecoder("H.265", lambda i: packet, np.zeros(1), 640, 480).frame(0)
+    assert abs(float(frame.mean()) - expected) < 2

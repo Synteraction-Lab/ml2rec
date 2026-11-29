@@ -14,8 +14,10 @@ import argparse
 import sys
 from pathlib import Path
 
+import av
 import cv2
 import numpy as np
+from av.video.reformatter import ColorRange
 
 from ml2rec.reader import Recording
 
@@ -36,7 +38,9 @@ def read_timecode(rgb: np.ndarray):
 def nv12_to_rgb(path: Path) -> np.ndarray:
     w, h = map(int, path.stem.split("_")[-1].split("x"))
     yuv = np.fromfile(path, dtype=np.uint8).reshape(h * 3 // 2, w)
-    return cv2.cvtColor(yuv, cv2.COLOR_YUV2RGB_NV12)
+    frame = av.VideoFrame.from_ndarray(yuv, format="nv12")
+    frame.color_range = ColorRange.JPEG  # camera frames are full range
+    return frame.to_ndarray(format="rgb24")
 
 
 def psnr(a: np.ndarray, b: np.ndarray) -> float:
