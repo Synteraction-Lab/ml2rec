@@ -1,23 +1,17 @@
 #include "frame_matcher.h"
 
-#include <algorithm>
-
 namespace ml2rec {
-namespace {
 
-constexpr size_t kMaxPending = 256;
-constexpr size_t kMaxUnmatched = 64;
-
-}  // namespace
+void FrameMatcher::push(int64_t ptsUs, const FrameMeta& meta) {
+  if (pending_.push({ptsUs, meta})) {
+    drop(1);  // the encoder never produced the oldest
+  }
+}
 
 void FrameMatcher::add(int64_t ptsUs, const FrameMeta& meta) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (pending_.size() >= kMaxPending) {
-      pending_.pop_front();  // the encoder never produced it
-      drop(1);
-    }
-    pending_.push_back({ptsUs, meta});
+    push(ptsUs, meta);
   }
   cv_.notify_one();
 }
@@ -25,14 +19,13 @@ void FrameMatcher::add(int64_t ptsUs, const FrameMeta& meta) {
 void FrameMatcher::captured(int64_t ptsUs, const FrameMeta& meta) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    const auto late = std::find(unmatched_.begin(), unmatched_.end(), ptsUs);
-    if (late != unmatched_.end()) {
-      unmatched_.erase(late);  // already counted when its encoded frame was dropped
-      return;
+    if (unmatched_.remove(ptsUs)) {
+      return;  // already counted when its encoded frame was dropped
     }
+    counters_.framesIn++;
+    push(ptsUs, meta);
   }
-  counters_.framesIn++;
-  add(ptsUs, meta);
+  cv_.notify_one();
 }
 
 void FrameMatcher::lost() {
@@ -44,7 +37,7 @@ bool FrameMatcher::take(int64_t ptsUs, FrameMeta* out, std::chrono::milliseconds
   std::unique_lock<std::mutex> lock(mutex_);
   const auto find = [&] {
     while (!pending_.empty() && pending_.front().ptsUs < ptsUs) {
-      pending_.pop_front();
+      pending_.pop();
       drop(1);
     }
     return !pending_.empty() && pending_.front().ptsUs == ptsUs;
@@ -52,14 +45,11 @@ bool FrameMatcher::take(int64_t ptsUs, FrameMeta* out, std::chrono::milliseconds
   if (!cv_.wait_for(lock, timeout, find)) {
     counters_.framesIn++;
     drop(1);
-    if (unmatched_.size() >= kMaxUnmatched) {
-      unmatched_.pop_front();
-    }
-    unmatched_.push_back(ptsUs);
+    unmatched_.push(ptsUs);
     return false;
   }
   *out = pending_.front().meta;
-  pending_.pop_front();
+  pending_.pop();
   return true;
 }
 

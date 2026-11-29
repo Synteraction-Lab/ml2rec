@@ -137,3 +137,30 @@ TEST(FrameMatcher, AddLeavesCountingToTheCaller) {
   m.finish();
   expectCounts(c, 1, 1, 0);
 }
+
+TEST(FixedQueue, KeepsOrderWhileItWrapsAndDropsTheOldest) {
+  ml2rec::FixedQueue<int, 3> q;
+  EXPECT_TRUE(q.empty());
+  for (int i = 0; i < 3; ++i) EXPECT_FALSE(q.push(i));
+  EXPECT_TRUE(q.push(3));  // 0 goes
+  EXPECT_EQ(q.size(), 3u);
+  EXPECT_EQ(q.front(), 1);
+  EXPECT_FALSE(q.remove(0));
+  EXPECT_TRUE(q.remove(2));
+  EXPECT_FALSE(q.push(4));
+  for (int expected : {1, 3, 4}) {
+    ASSERT_FALSE(q.empty());
+    EXPECT_EQ(q.front(), expected);
+    q.pop();
+  }
+  EXPECT_TRUE(q.empty());
+}
+
+TEST(FrameMatcher, CountsTheFramesThatDoNotFit) {
+  StreamCounters c;
+  FrameMatcher m(c);
+  for (int64_t t = 0; t < 300; ++t) m.captured(t, meta(t + 1));
+  EXPECT_EQ(c.framesDropped.load(), 300u - 256u);
+  m.finish();
+  expectCounts(c, 300, 0, 300);
+}

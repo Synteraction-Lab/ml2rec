@@ -6,9 +6,9 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <mutex>
 
+#include "fixed_queue.h"
 #include "recordable.h"
 #include "video_stream.h"
 
@@ -35,16 +35,18 @@ class FrameMatcher {
 
  private:
   struct Pending {
-    int64_t ptsUs;
+    int64_t ptsUs = 0;
     FrameMeta meta;
   };
+  void push(int64_t ptsUs, const FrameMeta& meta);
   void drop(size_t n) { counters_.framesDropped += n; }
 
   StreamCounters& counters_;
   std::mutex mutex_;
   std::condition_variable cv_;
-  std::deque<Pending> pending_;
-  std::deque<int64_t> unmatched_;  // frames take() gave up on; their results may still arrive
+  // Fixed: frames are added on camera callback threads, which must not allocate.
+  FixedQueue<Pending, 256> pending_;
+  FixedQueue<int64_t, 64> unmatched_;  // frames take() gave up on; their results may still arrive
 };
 
 }  // namespace ml2rec
