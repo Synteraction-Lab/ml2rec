@@ -122,7 +122,7 @@ their `label`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `tracker_timestamp_ns` | int64 | The tracker's sample time (the gaze pose's time), and the time the poses were queried for (the moment of the poll; world-frame poses use it). |
+| `tracker_timestamp_ns` | int64 | The tracker's sample time, which every gaze pose belongs to, and the time the poses were queried for (the moment of the poll). |
 | `tracker_xr_time_ns` | int64 |  |
 | `query_timestamp_ns` | int64 |  |
 | `query_xr_time_ns` | int64 |  |
@@ -137,10 +137,7 @@ their `label`.
 | `fixation_valid` | bool |  |
 | `fixation_confidence` | uint8 |  |
 | `fixation_point_in_head_m` | float32[3] |  |
-| `gaze_at_sample_time_valid` | bool | The combined gaze located again at the tracker's own sample time (pose-timing check). |
-| `gaze_origin_at_sample_time_in_head_m` | float32[3] |  |
-| `gaze_direction_at_sample_time_in_head` | float32[3] |  |
-| `gaze_in_world_valid` | bool | The combined gaze in the app space at the query time. |
+| `gaze_in_world_valid` | bool | The combined gaze in the app space, placed by the runtime with the head pose at the tracker's sample time (measured). |
 | `gaze_origin_in_world_m` | float32[3] |  |
 | `gaze_direction_in_world` | float32[3] |  |
 | `poses_xr_result` | int32 |  |

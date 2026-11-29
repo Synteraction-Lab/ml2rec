@@ -90,9 +90,6 @@ void EyeGazeStream::write(const XrEyeSample& s) {
   data_.fixationValid.set(s.fixation.valid);
   data_.fixationConfidence.set(s.fixation.confidence);
   data_.fixationPointInHeadM.set(p3(s.fixation.position));
-  data_.gazeAtSampleTimeValid.set(s.atSampleTimeValid);
-  data_.gazeOriginAtSampleTimeInHeadM.set(p3(s.atSampleTimeOrigin));
-  data_.gazeDirectionAtSampleTimeInHead.set(p3(s.atSampleTimeDirection));
   data_.gazeInWorldValid.set(s.worldValid);
   data_.gazeOriginInWorldM.set(p3(s.worldOrigin));
   data_.gazeDirectionInWorld.set(p3(s.worldDirection));

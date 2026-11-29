@@ -192,7 +192,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 | Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | image layouts plus range mode (M3) |
 | IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; BOOTTIME converted, raw time kept (M2) |
 | Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (M3) |
-| Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze re-located at the sample time and in the world |
+| Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
 | Gaze behaviour | `GazeRecordableClass` (373-2), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
 | Head pose | `PoseRecordableClass` (371-1), `magicleap2/head` | data_layout | `HeadPose`: `T_world_head`, velocities, OpenXR location flags |
 | Hands | `PoseRecordableClass` (371), `magicleap2/hand` | data_layout | 26 joint poses, radii, validity (M2) |
@@ -415,7 +415,7 @@ The Inspector shows, live:
 
 | Output | Needs | Improves with | Capture-time items |
 |---|---|---|---|
-| Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time (or the pose the SDK used); Unbounded origin |
+| Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time; Unbounded origin |
 | Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame |
 | Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | whether `GetFramePose` covers the MR stream is [unverified]; checked in M0 |
 | Fixations and saccades (offline, head-compensated) | eye poses, head pose | IMU (later tier) for fast head motion | — |
@@ -458,7 +458,11 @@ The Inspector shows, live:
 
 **Projection.** Assign gaze to regions in 3D, as the angle between the gaze ray and the region. This avoids camera parallax. Projection into an image uses a real depth: a mesh or depth hit first, then the vergence point within ~1 m, otherwise the sample is flagged. A fixed depth of 1.5 m errs by 3.8° at 0.5 m and 0.95° at 1 m.
 
-**Eye pose timing.** The SDK gives poses at the predicted display time. Either request them head-relative (VIEW space) through our own call, or log the head pose used and re-locate gaze at the sample time offline. M0 decides which.
+**Eye pose timing** (settled 2026-11-29, measured on the headset). Every gaze pose belongs to the tracker's sample time (`tracker_timestamp_ns`), whatever time it was asked for.
+- The core asks for the poses at the moment of the poll, about 20 ms after the sample, and gets the newest sample in the head frame (VIEW space).
+- Asking at the sample's own time returns the sample before it (one step, 16.7 ms, older), so the core does not do that.
+- The runtime's gaze in the app space equals the head pose at the sample time times the head-frame gaze (median 0.04-0.11 deg; 0.48 deg with the head pose at the time of the poll). To place gaze in the world offline, interpolate the head pose to the sample time.
+- A constant offset of a few milliseconds is not excluded.
 
 **Privacy.** Eye data are biometric, and video and audio capture bystanders. ML2 policy requires notice, affirmative consent and a visible indicator whenever eye data leave the device.
 

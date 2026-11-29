@@ -1,8 +1,8 @@
 """What the eye tracker actually fills, and how eye poses behave in time.
 
 Prints, for every eye-gaze field: how often it is valid or non-zero, its range, whether it is
-constant, and the unique sample rate. Then the pose-timing check: the angle between the gaze
-located at the query (poll) time and at the tracker's own sample time, against head speed.
+constant, and the unique sample rate. Then the pose-timing check: whether the gaze in the world is
+placed with the head pose at the tracker's sample time or at the poll time.
 
 usage: python tools/device/field_table.py RUN_DIR/device/recording.vrs
 """
@@ -46,6 +46,44 @@ def target_in_app_space(rec: Recording) -> np.ndarray | None:
     return np.array([x, y, -z])  # Unity is left-handed, OpenXR right-handed
 
 
+def rotate(q: np.ndarray, v: np.ndarray) -> np.ndarray:
+    u, w = q[:, :3], q[:, 3:]
+    return v + 2 * np.cross(u, np.cross(u, v) + w * v)
+
+
+def head_rotation_at(rec: Recording, t: np.ndarray) -> np.ndarray:
+    """Head orientations (xyzw) interpolated to the times t, which must lie inside the stream."""
+    h = rec.table("head_pose")
+    ht, q = h["capture_timestamp_ns"], np.asarray(h["T_world_head_qxyzw"], float)
+    i = np.clip(np.searchsorted(ht, t), 1, len(ht) - 1)
+    a, b = q[i - 1], q[i]
+    b = np.where(np.sum(a * b, axis=1, keepdims=True) < 0, -b, b)
+    f = ((t - ht[i - 1]) / (ht[i] - ht[i - 1]))[:, None]
+    q = a * (1 - f) + b * f
+    return q / np.linalg.norm(q, axis=1, keepdims=True)
+
+
+def world_placement(rec: Recording, g: dict) -> None:
+    """Which head pose places the gaze in the world: the one at the sample or at the poll time."""
+    h = rec.table("head_pose")
+    ht = h["capture_timestamp_ns"]
+    head_speed = np.degrees(np.linalg.norm(h["angular_velocity_in_world_rad_per_s"], axis=1))
+    inside = (g["tracker_timestamp_ns"] > ht[0]) & (g["query_timestamp_ns"] < ht[-1])
+    fast = inside & (np.interp(g["tracker_timestamp_ns"], ht, head_speed) > 20)
+    ok = fast & np.asarray(g["gaze_in_world_valid"], bool)
+    if not ok.any():
+        print("\nthe head never turned faster than 20 deg/s: gaze placement not checked")
+        return
+    gaze, world = g["gaze_direction_in_head"][ok], g["gaze_direction_in_world"][ok]
+    print(
+        "\ngaze in the world against head pose x head-frame gaze, "
+        f"head above 20 deg/s ({ok.sum()} samples):"
+    )
+    for name in ("tracker", "query"):
+        error = angle_deg(rotate(head_rotation_at(rec, g[f"{name}_timestamp_ns"][ok]), gaze), world)
+        print(f"  head pose at the {name} time: median {np.median(error):.3f} deg")
+
+
 def eye_test_parts(rec: Recording, g: dict, target: np.ndarray) -> None:
     """The three cues of `cues 1`: hold still, turn, nod, a third of the recording each."""
     h = rec.table("head_pose")
@@ -54,14 +92,8 @@ def eye_test_parts(rec: Recording, g: dict, target: np.ndarray) -> None:
     third = (t - t[0]) / (t[-1] - t[0] + 1) * 3
     to_target = target - g["gaze_origin_in_world_m"]
     error = angle_deg(g["gaze_direction_in_world"], to_target)
-    diff = angle_deg(g["gaze_direction_in_head"], g["gaze_direction_at_sample_time_in_head"])
-    valid = np.asarray(g["gaze_in_world_valid"], bool) & np.asarray(
-        g["gaze_at_sample_time_valid"], bool
-    )
-    print(
-        "\n| part | head speed (median, deg/s) | gaze to dot (median, p90, deg) | "
-        "query vs sample (median, p95, deg) |\n|---|---|---|---|"
-    )
+    valid = np.asarray(g["gaze_in_world_valid"], bool)
+    print("\n| part | head speed (median, deg/s) | gaze to dot (median, p90, deg) |\n|---|---|---|")
     for i, name in enumerate(("hold still", "turn", "nod")):
         k = valid & (third >= i) & (third < i + 1)
         if not k.any():
@@ -69,8 +101,7 @@ def eye_test_parts(rec: Recording, g: dict, target: np.ndarray) -> None:
         s = np.interp(t[k], h["capture_timestamp_ns"], speed)
         print(
             f"| {name} | {np.median(s):.1f} | {np.median(error[k]):.2f}, "
-            f"{np.percentile(error[k], 90):.2f} | {np.median(diff[k]):.2f}, "
-            f"{np.percentile(diff[k], 95):.2f} |"
+            f"{np.percentile(error[k], 90):.2f} |"
         )
 
 
@@ -94,34 +125,18 @@ def main() -> None:
         f"\nquery (poll) time - tracker sample time: median {np.median(lag_ms):.1f} ms, "
         f"p5 {np.percentile(lag_ms, 5):.1f}, p95 {np.percentile(lag_ms, 95):.1f}"
     )
-    ok = np.asarray(g["gaze_at_sample_time_valid"], dtype=bool)
-    if ok.any():
-        at_query = g["gaze_direction_in_head"][ok]
-        at_sample = g["gaze_direction_at_sample_time_in_head"][ok]
-        diff = angle_deg(at_query, at_sample)
-        print(
-            f"\nhead-frame gaze, query time vs sample time: median {np.median(diff):.3f} deg, "
-            f"p95 {np.percentile(diff, 95):.3f}, max {diff.max():.3f} ({ok.sum()} samples)"
-        )
-        if rec.has("head_pose"):
-            h = rec.table("head_pose")
-            speed = np.degrees(np.linalg.norm(h["angular_velocity_in_world_rad_per_s"], axis=1))
-            speed_at = np.interp(t[ok], h["capture_timestamp_ns"], speed)
-            if np.std(speed_at) > 0 and np.std(diff) > 0:
-                r = np.corrcoef(speed_at, diff)[0, 1]
-                print(
-                    f"correlation with head angular speed: r = {r:.2f}. If head-frame gaze "
-                    "differs with head speed, the runtime re-locates eye poses at the query time."
-                )
-    else:
-        print("\nno sample-time poses: the runtime returned the same time for query and sample")
+    if rec.has("head_pose"):
+        world_placement(rec, g)
     target = target_in_app_space(rec)
     if target is not None and rec.has("head_pose"):
         eye_test_parts(rec, g, target)
     if rec.has("gaze_behavior"):
         b = rec.table("gaze_behavior")
         types, counts = np.unique(b["behavior_type"], return_counts=True)
-        print("\ngaze behaviour types:", dict(zip(types.tolist(), counts.tolist(), strict=False)))
+        print(
+            "\ngaze behaviour types:",
+            dict(zip(types.tolist(), counts.tolist(), strict=False)),
+        )
 
 
 if __name__ == "__main__":

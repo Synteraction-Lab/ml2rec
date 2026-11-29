@@ -104,8 +104,8 @@ struct EyeSide : public vrs::DataLayoutStruct {
 
 struct EyeGaze : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
-  // The tracker's sample time (the gaze pose's time), and the time the poses were queried for
-  // (the moment of the poll; world-frame poses use it).
+  // The tracker's sample time, which every gaze pose belongs to, and the time the poses were
+  // queried for (the moment of the poll).
   vrs::DataPieceValue<int64_t> trackerTimestampNs{"tracker_timestamp_ns"};
   vrs::DataPieceValue<int64_t> trackerXrTimeNs{"tracker_xr_time_ns"};
   vrs::DataPieceValue<int64_t> queryTimestampNs{"query_timestamp_ns"};
@@ -122,13 +122,8 @@ struct EyeGaze : public vrs::AutoDataLayout {
   vrs::DataPieceValue<vrs::Bool> fixationValid{"fixation_valid"};
   vrs::DataPieceValue<uint8_t> fixationConfidence{"fixation_confidence"};
   vrs::DataPieceValue<vrs::Point3Df> fixationPointInHeadM{"fixation_point_in_head_m"};
-  // The combined gaze located again at the tracker's own sample time (pose-timing check).
-  vrs::DataPieceValue<vrs::Bool> gazeAtSampleTimeValid{"gaze_at_sample_time_valid"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeOriginAtSampleTimeInHeadM{
-      "gaze_origin_at_sample_time_in_head_m"};
-  vrs::DataPieceValue<vrs::Point3Df> gazeDirectionAtSampleTimeInHead{
-      "gaze_direction_at_sample_time_in_head"};
-  // The combined gaze in the app space at the query time.
+  // The combined gaze in the app space, placed by the runtime with the head pose at the tracker's
+  // sample time (measured).
   vrs::DataPieceValue<vrs::Bool> gazeInWorldValid{"gaze_in_world_valid"};
   vrs::DataPieceValue<vrs::Point3Df> gazeOriginInWorldM{"gaze_origin_in_world_m"};
   vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInWorld{"gaze_direction_in_world"};

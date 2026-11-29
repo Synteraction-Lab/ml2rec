@@ -253,18 +253,6 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
       targets[i]->tNs = toMonotonicNs(p.time);
       targets[i]->confidence = static_cast<uint8_t>(p.confidence);
     }
-    // The pose-timing check: locate the gaze again at the tracker's own sample time.
-    const XrEyeTrackerPoseML& g = poses.pose[XR_EYE_TRACKER_POSE_TYPE_GAZE_ML];
-    if (g.valid == XR_TRUE && g.time > 0 && g.time != xrTime) {
-      XrEyeTrackerPosesML atSample;
-      if (XR_SUCCEEDED(
-              x.poses(x.viewSpace, g.time, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &atSample)) &&
-          atSample.pose[0].valid == XR_TRUE) {
-        out->atSampleTimeValid = true;
-        out->atSampleTimeOrigin = toVec(atSample.pose[0].pose.position);
-        out->atSampleTimeDirection = forward(toQuat(atSample.pose[0].pose.orientation));
-      }
-    }
     if (x.appSpace != XR_NULL_HANDLE) {
       XrEyeTrackerPosesML inWorld;
       if (XR_SUCCEEDED(x.poses(x.appSpace, xrTime, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &inWorld)) &&

@@ -46,8 +46,6 @@ struct XrEyeSample {
   bool pupilValid[2] = {false, false};
   int64_t pupilTNs[2] = {0, 0};
   float pupilDiameter[2] = {0, 0};
-  bool atSampleTimeValid = false;
-  Vec3f atSampleTimeOrigin, atSampleTimeDirection;
   bool worldValid = false;
   Vec3f worldOrigin, worldDirection;
 };

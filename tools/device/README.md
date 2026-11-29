@@ -77,8 +77,8 @@ headset also blocks it in app-ops, which `adb shell appops set --uid io.github.f
   pose filled or not, and the offset between the raw and converted capture times. The logcat
   line `VCamTimestamp is in microseconds` settles the unit of MLCamera's timestamp.
 - **Eye data:** which eye fields are filled (constants show as `constant`), unique samples per
-  second, display-minus-sample latency, and whether head-frame gaze changes with head speed when
-  re-located at the sample time.
+  second, poll-minus-sample latency, and whether the runtime's gaze in the world is placed with the head pose
+  at the sample time.
 - **Frame accuracy:** the four pass conditions in `docs/design.md`; misread markers are counted and limited to 10%, printed as PASS or FAIL.
 
 ## Known gaps
