@@ -17,9 +17,6 @@
     "camera_pose": { "warn": 0.9, "fail": 0.0 }
   },
   "nominal_rate_hz": {
-    "eye_gaze": 60.0,
-    "head_pose": 60.0,
-    "time_BOOTTIME": 1.0,
-    "time_REALTIME": 1.0
+    "head_pose": 60.0
   }
 }

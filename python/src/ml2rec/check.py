@@ -75,7 +75,7 @@ def _nominal_rate(rec: Recording, label: str, thresholds: dict) -> float | None:
     if label in thresholds["nominal_rate_hz"]:
         return float(thresholds["nominal_rate_hz"][label])
     config = rec.configuration(label)
-    rate = config.get("nominal_rate") or config.get("nominal_rate_hz")
+    rate = config.get("nominal_rate_hz") or config.get("sample_rate_hz")
     return float(rate) if rate else None
 
 

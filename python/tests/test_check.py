@@ -48,6 +48,13 @@ def test_a_recording_without_streams_fails(synthetic, monkeypatch):
     assert check(synthetic).status == "FAIL"
 
 
+def test_rates_come_from_the_recording(synthetic):
+    rates = {r.label: r.nominal_rate_hz for r in check(synthetic).streams}
+    assert rates["eye_gaze"] == rates["head_pose"] == 60
+    assert rates["rgb_cv"] == 30
+    assert all(rate == 1 for label, rate in rates.items() if label.startswith("time_"))
+
+
 def test_a_stream_without_records_fails(synthetic, monkeypatch):
     with_table(monkeypatch, "eye_gaze", lambda t: {"record_timestamp_s": np.zeros(0)})
     r = result(synthetic, "eye_gaze")
