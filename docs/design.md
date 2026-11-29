@@ -146,7 +146,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 | `Calibration` | A manifest block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size). RGB intrinsics and pose also go per frame, because they change frame to frame |
 | Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call makes the core read the low-rate OpenXR streams itself; image and audio buffers go native to native, never through C# |
 | `Events` API | `Mark(name, payload)`, `BeginSpan(name, payload)` / `EndSpan`, `RegisterStream(schema)` for app-defined tables. Trials are spans the app defines; the library doesn't know what a trial is |
-| Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for the RGB streams the library records; the app may own Main instead, and then the library records CV only (decision 7) |
+| Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for RGB CV when MR is not recorded; the app may own Main instead, and then the library records CV only (decision 7) |
 | Stream modules | One per row of the section 2 table |
 | Optional modules (separate assemblies) | Gaze validation tasks (V1–V3, section 5); remote console; an LSL link. Each is its own decision |
 | Sample app | A bare recorder scene: pick a preset, start, stop, discard, see the per-stream health lights. It doubles as the test bed |
@@ -419,7 +419,7 @@ The Inspector shows, live:
 | Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame |
 | Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | whether `GetFramePose` covers the MR stream is [unverified]; checked in M0 |
 | Fixations and saccades (offline, head-compensated) | eye poses, head pose | IMU (later tier) for fast head motion | — |
-| Live frame leases | the RGB stream, recorded by the library | — | — |
+| Live frame leases | RGB CV recorded by the library, MR not recorded (decision 7) | — | — |
 | Health check | whatever was recorded | — | — |
 
 **The resolver** runs in the Inspector, at session start and in Python.
@@ -529,18 +529,20 @@ Open decisions show the current recommendation in brackets.
    - **The library owns only the sensors its preset records.** Everything else stays free for the app to open itself.
    - **The RGB camera is one physical camera with two logical streams:** Main (Camera2 id 0, or id 3 for MR composite, which evicts Main) and CV (id 1). They can be open together, but they share frame rate and exposure.
    - **The app developer chooses who owns Main**, through a session option (`MainCameraOwner = Library | App`):
-     - **Library** (default; v0.1 preset `cv_mr`): the library records RGB CV *and* MR composite. The app gets frames through CPU leases (below) and must not open the camera.
+     - **Library** (default; v0.1 preset `cv_mr`): the library records RGB CV *and* MR composite. The app must not open the camera, and gets no live frames while MR is recorded (below).
      - **App** (v0.1 preset `cv_only`): the app opens Main for its own preview, capture or MR, and **the library does not record Main/MR**. It records CV only. Because the two streams share frame rate and exposure, any change the app makes shows up in the per-frame exposure, gain and timing data, and is journalled as a config event.
      - Either way, holding CV disables the SDK's marker tracking on the RGB camera; world-camera marker tracking is unaffected.
    - **Start check.** If a camera the preset needs is already held (by the app, the system recorder or Device Stream), the start check fails loudly and names the holder. It never records a black or stolen feed.
    - **Low-rate live samples:** `TryGetLatest(out T)`, a per-frame event, and `TryGetGazeAt(t_ns)`. The last one interpolates a short gaze ring buffer to any time, such as a frame's capture time.
-   - **CPU frame leases, in v0.1, for the RGB streams the library records:**
-     - **Opt-in, with no cost unless an app subscribes.** The recording path stays camera buffer → encoder input, one copy. A subscription adds one copy per frame (or per Nth frame, with decimation) into a small native ring.
+   - **CPU frame leases, in v0.1, for RGB CV while MR is not recorded** (revised 2026-11-29 after device tests):
+     - **Route:** a reader on the Main camera (id 0) beside the CV recording, so this variant owns Main. It gives the same picture at the same sensor timestamp as CV (checked with a raw copy of every 10th frame; the full rate is not measured yet).
+     - **Not with MR:** opening MR (id 3) shuts down id 0, and a second output on the CV camera does not work beside the encoder: one of the two stays black. Asking for leases while MR is recorded fails the start check with that reason. Recording CV and MR together is not affected.
+     - **Opt-in, with no cost unless an app subscribes.** The recording path stays camera → encoder input Surface, with no CPU copy. A subscription adds one copy per frame (or per Nth frame, with decimation) into a small native ring.
      - `TryAcquireLatestFrame(out FrameLease)` returns read-only `NativeArray<byte>` views of the YUV planes. The lease metadata (`t_ns`, intrinsics, distortion, `T_world_camera` at exposure) uses the same struct as the recorded frame layout, the way Aria's live and recorded data share types. `lease.Dispose()` returns the slot.
      - **Never blocks recording.** Leases held past the ring's capacity mean the app gets no new frames; the misses are counted as `app_frames_skipped`. Recording continues on its own buffers.
      - "Live frames on" is a preset variant, measured in the same 30-minute device run.
      - Apps never get managed `byte[]` frames. Neither form feeds the encoder.
-   - **Later:** a GPU texture path on the same ring (render-thread upload through a native rendering plugin, plus a YUV→RGB shader).
+   - **Later:** live CV frames while MR is recorded, to be tried through a GPU texture between the camera and the encoder (untested; it must keep the frame-accuracy test passing), and a GPU texture path on the same ring (render-thread upload through a native rendering plugin, plus a YUV→RGB shader).
 8. **Event API.** **Settled 2026-11-29: generic, with no trial concept.**
    - **Marks:** `Mark(name, payload, t_ns?)`, a single instant with an optional JSON payload.
    - **Spans:** `BeginSpan(name, payload, t_ns?) → id` and `EndSpan(id, payload, t_ns?)`, for anything with a duration. Studies decide what spans mean (trials, blocks, rests); the library doesn't.
