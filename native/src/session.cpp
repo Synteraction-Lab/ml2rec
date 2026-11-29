@@ -117,6 +117,21 @@ int Session::start(const std::string& path) {
   if (state_ != State::kConfiguring) {
     return ML2REC_ERR_STATE;
   }
+  try {
+    return startStreams(path);
+  } catch (...) {
+    // Half started: nothing may keep running, and it cannot be started again.
+    state_ = State::kStopped;
+    joinThreads();
+    for (auto& s : streams_) {
+      s->stop();
+    }
+    writer_.waitForFileClosed();
+    throw;
+  }
+}
+
+int Session::startStreams(const std::string& path) {
   if (xrFlags_ & ML2REC_XR_EYE_GAZE) {
     auto s = std::make_unique<EyeGazeStream>();
     eye_ = s.get();
@@ -208,14 +223,7 @@ int Session::start(const std::string& path) {
   return result;
 }
 
-int Session::stop() {
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (state_ != State::kRunning) {
-      return ML2REC_ERR_STATE;
-    }
-    state_ = State::kStopped;
-  }
+void Session::joinThreads() {
   running_ = false;
   wake_.notify_all();
   if (housekeeping_.joinable()) {
@@ -224,6 +232,17 @@ int Session::stop() {
   if (eyePoll_.joinable()) {
     eyePoll_.join();
   }
+}
+
+int Session::stop() {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_ != State::kRunning) {
+      return ML2REC_ERR_STATE;
+    }
+    state_ = State::kStopped;
+  }
+  joinThreads();
   // Stopping the cameras takes about a second, and the pairs are due once a second.
   writeClockPairs();
   for (auto& s : streams_) {

@@ -112,7 +112,7 @@ namespace Ml2Rec
         public Status Start(string vrsPath)
         {
             var status = (Status)NativeMethods.ml2rec_session_start(session, vrsPath);
-            if (status == Status.IO || status == Status.State || status == Status.InvalidArg)
+            if (status == Status.IO || status == Status.State || status == Status.InvalidArg || status == Status.Internal)
                 throw new InvalidOperationException($"start: {status} {NativeMethods.LastError()}");
             running = true;
             return status;

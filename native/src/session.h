@@ -40,6 +40,8 @@ class Session {
   enum class State { kConfiguring, kRunning, kStopped };
 
   int32_t addStream(std::unique_ptr<StreamBase> stream);
+  int startStreams(const std::string& path);
+  void joinThreads();
   void housekeeping();
   void pollEye();
   void writeClockPairs();
