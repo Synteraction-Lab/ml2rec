@@ -52,7 +52,6 @@ namespace Ml2Rec.Native
             {
                 (1, sizeof(VideoConfig), nameof(VideoConfig)),
                 (2, sizeof(ImageFrame), nameof(ImageFrame)),
-                (3, sizeof(EncodedFrame), nameof(EncodedFrame)),
                 (4, sizeof(FrameInput), nameof(FrameInput)),
                 (5, sizeof(StreamStats), nameof(StreamStats)),
                 (6, sizeof(XrHandles), nameof(XrHandles)),

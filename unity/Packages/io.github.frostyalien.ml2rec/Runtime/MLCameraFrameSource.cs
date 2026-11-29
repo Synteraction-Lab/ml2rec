@@ -95,7 +95,6 @@ namespace Ml2Rec
                 else frame.Plane2 = data;
                 frame.PlaneRowStride[i] = has ? output.Planes[i].Stride : 0;
                 frame.PlanePixelStride[i] = has ? output.Planes[i].PixelStride : 0;
-                frame.PlaneSize[i] = has ? output.Planes[i].Size : 0;
             }
             if (extras.Intrinsics.HasValue)
             {

@@ -141,11 +141,9 @@ typedef struct ml2rec_dummy_config {
 ML2REC_API int32_t ml2rec_session_add_dummy(ml2rec_session* s, const ml2rec_dummy_config* config,
                                             int32_t* out_stream);
 
-/* Opens the file, writes configuration records and starts capture threads. */
 /* Opens the file and starts the streams. Cameras (source CAMERA2) open in the background: one that
  * cannot be opened shows as ML2REC_STREAM_FAILED in its stats, not in the return value. */
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
-/* Stops capture, drains encoders and closes the file. Blocks until the file is closed. */
 /* Stops the streams and closes the file. Takes most of a second with cameras. May run on any thread:
  * stop calling write_frame first; submit_frame drops its frames from then on, and get_stats stays
  * valid until destroy. */
@@ -189,7 +187,6 @@ typedef struct ml2rec_image_frame {
   const uint8_t* plane_data[3];
   uint32_t plane_row_stride[3];
   uint32_t plane_pixel_stride[3];
-  uint32_t plane_size[3];
   uint32_t width;
   uint32_t height;
   uint32_t pixel_format;        /* ml2rec_pixel_format */

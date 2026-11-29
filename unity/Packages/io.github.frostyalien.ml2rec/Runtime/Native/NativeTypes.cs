@@ -85,7 +85,6 @@ namespace Ml2Rec.Native
         public IntPtr Plane2;
         public fixed uint PlaneRowStride[3];
         public fixed uint PlanePixelStride[3];
-        public fixed uint PlaneSize[3];
         public uint Width;
         public uint Height;
         public PixelFormat PixelFormat;
@@ -94,17 +93,6 @@ namespace Ml2Rec.Native
         public fixed float Intrinsics[12];
         public double ExposureS;
         public double Gain;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct EncodedFrame
-    {
-        public long CaptureTNs;
-        public long RawCaptureTimeNs;
-        public ulong FrameNumber;
-        public IntPtr Data;
-        public uint Size;
-        public uint IsKeyframe;
     }
 
     [StructLayout(LayoutKind.Sequential)]
