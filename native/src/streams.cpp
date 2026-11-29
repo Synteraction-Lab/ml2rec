@@ -45,6 +45,12 @@ void EyeGazeStream::setStaticData(float eyeWidthMax, float eyeHeightMax) {
   config_.eyeHeightMax.set(eyeHeightMax);
 }
 
+void EyeGazeStream::updateStaticData(float eyeWidthMax, float eyeHeightMax) {
+  setStaticData(eyeWidthMax, eyeHeightMax);
+  createRecord(nsToSeconds(monotonicNs()), Record::Type::CONFIGURATION,
+               layout::EyeGazeConfig::kVersion, vrs::DataSource(config_));
+}
+
 const Record* EyeGazeStream::createConfigurationRecord() {
   config_.source.stage("XR_ML_eye_tracker");
   config_.nominalRateHz.set(60.0);

@@ -24,6 +24,8 @@ constexpr int64_t kTrackerPeriodNs = 16666667;
 constexpr int64_t kTrackerLatencyNs = 50000000;
 inline XrTime gDisplayTime = 0;
 inline int64_t gTrackerCalls = 0;
+// The static data fails this many times before it succeeds, like a tracker still starting up.
+inline int gStaticDataFailures = 0;
 
 // The time of the latest tracker sample available now, as this call reports it.
 inline XrTime trackerSampleTime() {
@@ -78,6 +80,10 @@ inline XrResult XRAPI_CALL createEyeTracker(XrSession, const XrEyeTrackerCreateI
 
 inline XrResult XRAPI_CALL staticData(XrEyeTrackerML, const XrEyeTrackerStaticDataGetInfoML*,
                                       XrEyeTrackerStaticDataML* d) {
+  if (gStaticDataFailures > 0) {
+    --gStaticDataFailures;
+    return XR_ERROR_RUNTIME_FAILURE;
+  }
   d->eyeWidthMax = 0.03f;
   d->eyeHeightMax = 0.02f;
   return XR_SUCCESS;

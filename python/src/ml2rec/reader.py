@@ -72,10 +72,12 @@ class Recording:
         return self._reader.filtered_by_fields(stream_ids={sid}, record_types={record_type})
 
     def configuration(self, label: str) -> dict:
+        """The stream's latest configuration; values that arrive late come in a second record."""
         recs = self._records(label, "configuration")
-        if len(recs) == 0 or len(recs[0].metadata_blocks) == 0:
+        if len(recs) == 0:
             return {}
-        return dict(recs[0].metadata_blocks[0])
+        last = recs[len(recs) - 1]
+        return dict(last.metadata_blocks[0]) if len(last.metadata_blocks) > 0 else {}
 
     def table(self, label: str) -> dict:
         """Every data record's metadata as columns, plus `record_timestamp_s`."""

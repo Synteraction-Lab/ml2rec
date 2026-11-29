@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <thread>
@@ -37,6 +38,7 @@ struct Counts {
   // Record times per stream, by record type.
   std::map<vrs::StreamId, std::vector<double>> dataTimes;
   std::map<vrs::StreamId, double> configTime;
+  std::vector<float> eyeWidthMax;  // one per eye configuration record
 };
 
 class Collector : public vrs::RecordFormatStreamPlayer {
@@ -44,13 +46,17 @@ class Collector : public vrs::RecordFormatStreamPlayer {
   explicit Collector(Counts& c) : c_(c) {}
   bool processRecordHeader(const vrs::CurrentRecord& r, vrs::DataReference& ref) override {
     if (r.recordType == vrs::Record::Type::CONFIGURATION) {
-      c_.configTime[r.streamId] = r.timestamp;
+      c_.configTime.emplace(r.streamId, r.timestamp);  // the first one
     } else if (r.recordType == vrs::Record::Type::DATA) {
       c_.dataTimes[r.streamId].push_back(r.timestamp);
     }
     return RecordFormatStreamPlayer::processRecordHeader(r, ref);
   }
   bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType == vrs::Record::Type::CONFIGURATION) {
+      auto* width = dl.findDataPieceValue<float>("eye_width_max");
+      if (width != nullptr) c_.eyeWidthMax.push_back(width->get());
+    }
     if (r.recordType == vrs::Record::Type::DATA &&
         r.streamId.getTypeId() == vrs::RecordableTypeId::RgbCameraRecordableClass) {
       auto* idx = dl.findDataPieceValue<uint32_t>("image_key_frame_index");
@@ -155,10 +161,38 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
   EXPECT_EQ(count(vrs::RecordableTypeId::RgbCameraRecordableClass, "magicleap2/rgb_cv"), 30);
   EXPECT_EQ(count(vrs::RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame"), 30);
   EXPECT_GE(count(vrs::RecordableTypeId::TimeRecordableClass, "magicleap2/time"), 4);
+  ASSERT_EQ(counts.eyeWidthMax.size(), 1u);
+  EXPECT_FLOAT_EQ(counts.eyeWidthMax[0], 0.03f);
   ASSERT_EQ(counts.keyIndex.size(), 30u);
   for (size_t i = 0; i < counts.keyIndex.size(); ++i) {
     EXPECT_EQ(counts.keyIndex[i], i % 10);
   }
+  std::remove(path.c_str());
+}
+
+TEST(Session, WritesEyeStaticDataThatArrivesLate) {
+  fake_xr::install();
+  fake_xr::gStaticDataFailures = 3;
+  const std::string path = tempPath("ml2rec_static");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  Counts counts;
+  Collector collector(counts);
+  for (auto id : reader.getStreams()) {
+    reader.setStreamPlayer(id, &collector);
+  }
+  reader.readAllRecords();
+  ASSERT_EQ(counts.eyeWidthMax.size(), 2u);
+  EXPECT_TRUE(std::isnan(counts.eyeWidthMax[0]));
+  EXPECT_FLOAT_EQ(counts.eyeWidthMax[1], 0.03f);
   std::remove(path.c_str());
 }
 

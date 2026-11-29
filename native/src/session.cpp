@@ -156,6 +156,15 @@ int Session::start(const std::string& path) {
       result = st;  // the session keeps running; the stream reports its failure in its stats
     }
   }
+  // Creating the file writes the configuration records, so the eye size limits are read first. If
+  // the tracker is not ready yet, pollEye() adds them later.
+  if (eye_ != nullptr) {
+    float w = 0, h = 0;
+    if (XrReader::get().staticData(&w, &h)) {
+      eye_->setStaticData(w, h);
+      eyeStaticDataWritten_ = true;
+    }
+  }
   const int status = writer_.createFileAsync(path);
   if (status != 0) {
     for (auto& s : streams_) {
@@ -250,7 +259,7 @@ void Session::pollEye() {
           if (!eyeStaticDataWritten_) {
             float w = 0, h = 0;
             if (xr.staticData(&w, &h)) {
-              eye_->setStaticData(w, h);
+              eye_->updateStaticData(w, h);
               eyeStaticDataWritten_ = true;
             }
           }

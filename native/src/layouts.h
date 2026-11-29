@@ -64,6 +64,8 @@ struct EyeGazeConfig : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
   vrs::DataPieceString source{"source"};
   vrs::DataPieceValue<double> nominalRateHz{"nominal_rate_hz"};
+  // NaN until the tracker reports it. If that is after the session started, a second
+  // configuration record carries it: use the latest one.
   vrs::DataPieceValue<float> eyeWidthMax{"eye_width_max"};
   vrs::DataPieceValue<float> eyeHeightMax{"eye_height_max"};
   vrs::AutoDataLayoutEnd end;

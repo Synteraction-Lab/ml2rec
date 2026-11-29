@@ -85,7 +85,7 @@ their `label`.
 |---|---|---|
 | `source` | string |  |
 | `nominal_rate_hz` | float64 |  |
-| `eye_width_max` | float32 |  |
+| `eye_width_max` | float32 | NaN until the tracker reports it. If that is after the session started, a second configuration record carries it: use the latest one. |
 | `eye_height_max` | float32 |  |
 
 ### EyeSide (per-eye group in EyeGaze)

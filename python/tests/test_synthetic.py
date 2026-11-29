@@ -28,6 +28,12 @@ def test_streams_and_tags(synthetic):
     assert rec.stream("eye_gaze").stream_id == "373-1"
 
 
+def test_eye_size_limits_are_in_the_configuration(synthetic):
+    config = Recording(synthetic).configuration("eye_gaze")
+    assert config["eye_width_max"] == pytest.approx(0.03)
+    assert config["eye_height_max"] == pytest.approx(0.02)
+
+
 def test_gaze_fields(synthetic):
     g = Recording(synthetic).table("eye_gaze")
     assert len(g["tracker_timestamp_ns"]) > 100

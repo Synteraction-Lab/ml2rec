@@ -19,7 +19,10 @@ constexpr int64_t kSameSampleNs = 1000000;
 class EyeGazeStream : public StreamBase {
  public:
   EyeGazeStream();
+  // Before the file is created: goes into the first configuration record.
   void setStaticData(float eyeWidthMax, float eyeHeightMax);
+  // While recording: writes another configuration record, which replaces the first.
+  void updateStaticData(float eyeWidthMax, float eyeHeightMax);
   void write(const XrEyeSample& sample);
 
  protected:
