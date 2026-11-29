@@ -29,7 +29,8 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 
 ### Configuration
 - Every stream is optional. Code never assumes another stream is being recorded: check the resolved config, and handle its absence.
-- A new stream or derived output declares its requirements, enhancers and capture-time items in the shared dependency registry (`docs/design.md`, section 4.6). The Unity and Python sides read the same registry; never duplicate dependency logic in code.
+- A new stream or derived output declares its requirements, enhancers and capture-time items in the shared dependency registry (`docs/design.md`, section 4.6). The Unity and Python sides read the same registry; never write a dependency, conflict or requirement into code.
+- The resolver is the one exception to "write it once": it exists in C# and in Python as a small function over the registry. A change to one is a change to both, with a case added to the shared resolver cases that both test suites run.
 - The resolver may add non-sensitive requirements (settings, metadata, head pose). It never enables RGB/MR video, eye images or audio by itself.
 
 ### Data
