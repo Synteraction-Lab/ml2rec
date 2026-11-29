@@ -70,11 +70,12 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
   }
   setCompression(vrs::CompressionPreset::None);  // already compressed
   setTag("capture_source", sourceName(source_));
-  setTag("timestamp_meaning", source_ == ML2REC_SOURCE_CAMERA2
-                                  ? "centre of exposure (Camera2 vendor tag), CLOCK_MONOTONIC"
-                                  : "MLCamera VCam timestamp, CLOCK_MONOTONIC");
-  setTag("raw_time_clock", source_ == ML2REC_SOURCE_CAMERA2 ? "camera2_sensor_timestamp"
-                                                             : "mltime");
+  setTag("timestamp_meaning", "CLOCK_MONOTONIC; capture_time_source says what moment");
+  // ML2 reports the timestamp source UNKNOWN: Camera2 promises no comparable clock.
+  setTag("raw_time_clock", source_ == ML2REC_SOURCE_CAMERA2
+                               ? "Camera2 SENSOR_TIMESTAMP, source UNKNOWN"
+                           : source_ == ML2REC_SOURCE_BUFFER ? "MLTime"
+                                                             : "given by the caller");
   setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world)");
   setTag("intrinsics_order", "ML2 order: width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3");
   addRecordFormat(Record::Type::CONFIGURATION, layout::ImageConfig::kVersion,
@@ -199,6 +200,8 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
     ++keyFrameIndex_;
   }
   data_.captureTimestampNs.set(meta.captureTNs);
+  data_.captureTimeSource.set(static_cast<uint8_t>(meta.captureTimeSource));
+  data_.captureMlTimeNs.set(meta.captureMlTimeNs);
   data_.rawCaptureTimestampNs.set(meta.rawTimeNs);
   data_.arrivalTimestampNs.set(meta.arrivalTNs);
   data_.writeTimestampNs.set(monotonicNs());

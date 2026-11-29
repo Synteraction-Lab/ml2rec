@@ -248,11 +248,15 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
   }
   if (centreMlTime > 0) {
     meta.captureTNs = MlPerception::get().mlTimeToMonotonicNs(centreMlTime);
+    meta.captureTimeSource = layout::CaptureTimeSource::kCentreOfExposure;
+    meta.captureMlTimeNs = centreMlTime;
     meta.poseValid =
         MlPerception::get().rgbCameraPose(centreMlTime, &meta.position, &meta.orientation);
   }
   if (meta.captureTNs == 0) {
     // No vendor time: the sensor timestamp, BOOTTIME-based when the source is REALTIME.
+    meta.captureTimeSource = layout::CaptureTimeSource::kSensorTimestamp;
+    meta.captureMlTimeNs = 0;
     meta.captureTNs = timestampSource_ == ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
                           ? sensorTs - (boottimeNs() - monotonicNs())
                           : sensorTs;

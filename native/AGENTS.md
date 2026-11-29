@@ -13,7 +13,7 @@ This directory builds `libml2rec.so` for Android x86-64 (API 29). It contains:
 - Sensor callback threads never allocate, lock a contended mutex, or block. They copy at most once into a preallocated slot and hand off.
 - Each stream owns a bounded queue. When it is full, drop the frame and increment that stream's drop counter.
 - `AMediaCodec`:
-  - Set the presentation time to the capture `t_ns`/1000, and match outputs to capture metadata by that value, never by order.
+  - Match outputs to capture metadata by presentation time, never by order. It is the capture `t_ns`/1000 for frames the core queues; for a surface the camera sets it, to the sensor timestamp.
   - Set `max-bframes` = 0.
   - Request a sync frame at start, after resume, and after any reconfiguration.
   - Confirm with `AMediaCodec_getName` that the codec is hardware, and log the name.

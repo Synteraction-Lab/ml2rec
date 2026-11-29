@@ -315,6 +315,10 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
       }
     }
   }
+  if (f.time_source == ML2REC_TIME_MLTIME) {
+    meta.captureTimeSource = layout::CaptureTimeSource::kVCamTimestamp;
+    meta.captureMlTimeNs = mlTime;
+  }
   meta.frameNumber = f.frame_number;
   meta.exposureS = f.exposure_s;
   meta.gain = f.gain;

@@ -16,6 +16,8 @@ namespace ml2rec {
 // Everything known about a frame at capture time. Kept until its encoded output appears.
 struct FrameMeta {
   int64_t captureTNs = 0;
+  layout::CaptureTimeSource captureTimeSource = layout::CaptureTimeSource::kCaller;
+  int64_t captureMlTimeNs = 0;
   int64_t rawTimeNs = 0;
   int64_t arrivalTNs = 0;
   uint64_t frameNumber = 0;

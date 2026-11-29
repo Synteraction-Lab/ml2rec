@@ -19,6 +19,13 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 // Never change an existing field; add new ones and bump the layout's version. docs/format.md is
 // the specification.
 
+enum class CaptureTimeSource : uint8_t {
+  kCaller = 0,            // given with the encoded frame
+  kCentreOfExposure = 1,  // Magic Leap's Camera2 vendor tag
+  kSensorTimestamp = 2,   // Camera2's sensor timestamp, when the vendor tag is missing
+  kVCamTimestamp = 3,     // MLCamera
+};
+
 struct ImageConfig : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
   vrs::DataPieceString deviceType{"device_type"};
@@ -39,7 +46,11 @@ struct ImageConfig : public vrs::AutoDataLayout {
 struct ImageData : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
-  // In the clock named by the stream tag raw_time_clock.
+  // What capture_timestamp_ns is: a CaptureTimeSource.
+  vrs::DataPieceValue<uint8_t> captureTimeSource{"capture_time_source"};
+  // The MLTime capture_timestamp_ns was converted from; 0 if it was not.
+  vrs::DataPieceValue<int64_t> captureMlTimeNs{"capture_mltime_ns"};
+  // The camera's own timestamp, described by the stream tag raw_time_clock.
   vrs::DataPieceValue<int64_t> rawCaptureTimestampNs{"raw_capture_timestamp_ns"};
   vrs::DataPieceValue<int64_t> arrivalTimestampNs{"arrival_timestamp_ns"};
   vrs::DataPieceValue<int64_t> writeTimestampNs{"write_timestamp_ns"};
