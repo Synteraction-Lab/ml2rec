@@ -21,14 +21,63 @@ def load(name):
 @pytest.fixture(scope="module")
 def fit():
     pytest.importorskip("cv2")
-    return load("frame_accuracy").fit_timecode
+    f = load("frame_accuracy").fit_timecode
+    return lambda codes, t: f([[c % 1000] for c in codes], t)
 
 
-def test_a_twin_without_readable_markers_does_not_match():
+def noise(seed):
+    return np.random.default_rng(seed).integers(0, 255, (90, 120, 3), np.uint8)
+
+
+def test_a_twin_matches_its_own_frame_only():
     pytest.importorskip("cv2")
     same_frame = load("frame_accuracy").same_frame
-    picture = np.full((480, 640, 3), 128, np.uint8)
-    assert not same_frame(picture, picture)
+    before, own, after = noise(1), noise(2), noise(3)
+    twin = np.clip(own.astype(int) + 2, 0, 255).astype(np.uint8)
+    assert same_frame(own, twin, [before, after])
+    assert not same_frame(before, twin, [own])  # the frame before it
+    assert not same_frame(own, noise(4), [before, after])
+    assert not same_frame(own, twin, [own])  # a still scene cannot tell them apart
+
+
+def page(n):
+    """What the timecode page shows at count n."""
+    import cv2
+
+    tool = load("timecode_page")
+    d = cv2.aruco.getPredefinedDictionary(tool.DICTIONARY)
+    img = np.full((240, 480), 255, np.uint8)
+    for x, marker in zip((30, 270), tool.marker_ids(n), strict=True):
+        img[30:210, x : x + 180] = cv2.aruco.generateImageMarker(d, marker, 180)
+    return img.astype(float)
+
+
+def exposure(middle_s, length_s):
+    """A picture of the page, blended over the exposure like the camera does."""
+    start, end = (middle_s - length_s / 2) * 60, (middle_s + length_s / 2) * 60
+    total = np.zeros((240, 480))
+    for n in range(int(np.floor(start)), int(np.floor(end)) + 1):
+        weight = min(end, n + 1) - max(start, n)
+        if weight > 0:
+            total += weight * (page(n) / 255) ** 2.2
+    grey = 255 * (total / (end - start)) ** (1 / 2.2)
+    grey = np.clip(grey + np.random.default_rng(0).normal(0, 3, grey.shape), 0, 255)
+    return np.repeat(grey.astype(np.uint8)[:, :, None], 3, axis=2)
+
+
+@pytest.mark.parametrize("phase", [0.0, 0.13, 0.25, 0.5, 0.75, 0.9])
+@pytest.mark.parametrize("length_ms", [8.33, 16.66])
+def test_the_timecode_is_readable_whatever_the_phase(phase, length_ms):
+    pytest.importorskip("cv2")
+    tool = load("frame_accuracy")
+    t = 8.2 + np.arange(45) / 30 + phase / 60  # the markers repeat within this time
+    read = [tool.counts(tool.read_markers(exposure(x, length_ms / 1e3))) for x in t]
+    ok = [bool(r) for r in read]
+    assert np.mean(ok) >= 0.9
+    f = tool.fit_timecode([r for r in read if r], (t - t[0])[ok])
+    assert f["misread"] == 0
+    assert f["worst_ms"] <= 1000 / 60
+    assert f["step_ms"] < 5
 
 
 def clean(n=300, rate=60.0):
