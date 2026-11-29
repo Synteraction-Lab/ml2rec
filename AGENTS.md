@@ -18,7 +18,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - Low-rate streams cross into native code as packed blittable structs, in one P/Invoke per Unity frame, never one per field or per sample.
 - The Unity main thread spends at most 0.5 ms per frame on recording.
 - Sensor callbacks never block. Every stream has a bounded queue; when it is full, drop the frame and count it.
-- Video goes to the AMD hardware encoder (H.265/H.264 via NDK `AMediaCodec`) within the session budget. Never software-encode video on the device.
+- Video goes to the AMD hardware encoder (H.265 via NDK `AMediaCodec`) within the session budget. Never software-encode video on the device.
 - A performance claim needs a device measurement: CPU per core, main-thread ms, app fps, temperature over the run, write MB/s, drops. Put the numbers in the commit or PR.
 
 ### Timing
@@ -33,14 +33,14 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - The resolver may add non-sensitive requirements (settings, metadata, head pose). It never enables RGB/MR video, eye images or audio by itself.
 
 ### Data
-- Recordings are VRS files. Use Aria's DataLayouts (projectaria_tools `core/data_provider/data_layout/`) wherever a stream fits, as a superset when ML2 has extra fields. Use `ManualDataLayout` only where no Aria layout fits.
+- Recordings are VRS files with ml2rec's own layouts, specified in `docs/format.md`. Keep VRS's standard stream class IDs and its DataLayout conventions for image, codec and key-frame fields.
 - Never change the type, unit or meaning of an existing field. VRS matches fields by type and label, so add a new field instead.
 - Field labels are lowercase snake_case with units in the name (`t_ns`, `depth_m`, `rate_hz`). Transforms are named `T_a_b` (maps b into a). Quaternion order is part of the name (`qxyzw`).
 - Keep `device_type` = `MagicLeap2`. Never write tags or flavors that claim an Aria device.
 - Recordings, eye images, audio and any other participant data never go into git.
 
 ### Public content
-- Docs, comments and commit messages are public. Never name or describe earlier internal projects, their code, issues or recordings, or unpublished research. Say only that ml2rec grew from earlier internal capture code.
+- Docs, comments and commit messages are public. Never name or describe earlier internal projects, their code, issues or recordings, or unpublished research. Say only that ml2rec grew from earlier internal capture code. One exception: the README intro may say that code is part of the owner's project at Synteraction Lab, with a link to https://synteraction.org/.
 
 ## Code style and comments
 Keep comments to a strict minimum.
@@ -55,10 +55,10 @@ Each language's rules are in its directory's `AGENTS.md`.
 Commit messages, issues and docs outlive the code. Cite a function, type, field or file by name. Avoid line numbers and positional phrasing ("the block above").
 
 ## Platform
-Tested on ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. If you test another version, record it with the results.
+Tested on ML2 OS 1.12.0, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR plugin 1.14.3, Android API 29, x86-64. If you test another version, record it with the results.
 
 ## Workflow
-- Build and test commands go here once M0 sets them up.
+- Build commands are in `native/AGENTS.md` and `unity/AGENTS.md`; on-device tests are in `tools/device/README.md`.
 - Unity builds, NDK builds and device runs are slow. Redirect their output to a file in `artifacts/` (gitignored) and read that file. Never pipe it through `tail`, `grep` or `head`; that forces a rerun to see anything else.
 - Never push, tag, publish a release, or change the repository's visibility without explicit approval from the user.
 
@@ -68,7 +68,7 @@ Tested on ML2 OS 1.12.1, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0, OpenXR p
 - Keep refactors, formatting, dependency changes and features in separate commits. Code and its tests go together.
 - A recording-format change (layout, writer, reader, spec) lands in one commit.
 - Vendored code (VRS, libopus) gets its own `build` commit with its version; our patches to it are separate.
-- M0 spike code stays on `spike/*` branches. Only findings (`docs/measurements/`) and production code reach `main`.
+- Spike code stays on `spike/*` branches. Only findings (`docs/measurements/`) and production code reach `main`.
 - Messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
   - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`.
   - Scopes: `unity`, `native`, `python`, `format`, `docs`, `agents`.

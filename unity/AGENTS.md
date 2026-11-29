@@ -1,6 +1,6 @@
 # Unity (C#) instructions
 
-This directory holds the Unity package (`Packages/`) and the sample recorder app. C# owns configuration, lifecycle, and the low-rate OpenXR reads: eye tracker, user calibration, head pose, and, after v0.1, face, controller and hands. Everything high-bandwidth lives in `native/`.
+This directory holds the Unity package (`Packages/`) and the sample recorder app. C# owns configuration, lifecycle and control. It does not read sensor data: the native core reads the OpenXR streams (eye tracker, head pose, and later calibration, face, controller and hands) through the handles `Ml2RecFeature` hands over, and everything high-bandwidth lives in `native/`.
 
 ## Capture path rules
 - Never subscribe to `MLCamera.OnRawVideoFrameAvailable`. In SDK 2.6.0 it allocates a managed `byte[]` per plane per frame and copies the pixels into it. Use `OnRawVideoFrameAvailable_NativeCallbackThread` and pass `DataPtr` to native code inside the callback, or capture natively.
@@ -9,7 +9,7 @@ This directory holds the Unity package (`Packages/`) and the sample recorder app
 - Structs that cross into native code are blittable, `[StructLayout(LayoutKind.Sequential)]`, and mirrored exactly by a C struct in `native/`. Field order, types and padding are part of the ABI. A test checks the sizes on both sides.
 - Callbacks called from native code are static and marked `[AOT.MonoPInvokeCallback]` (IL2CPP).
 - No LINQ, `foreach` over interfaces, boxing, string interpolation, or closures in per-frame code. Allocate in `Start` or on session start.
-- Read OpenXR state once per frame, in one place, and batch all low-rate samples into a single native call.
+- One native call per Unity frame (`Recorder.WriteFrame`) makes the core read the head pose; a core thread polls the eye tracker. Never read sensor data in C# to pass it down.
 
 ## Style
 - Use the standard .NET naming conventions.
