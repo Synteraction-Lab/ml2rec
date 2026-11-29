@@ -123,7 +123,15 @@ namespace Ml2Rec.DeviceTest
                     o.TwinEveryN = s == "cv" ? ArgI("twin", 0) : 0;
                     o.TwinDir = Path.Combine(runDir, "twin_" + o.Label);
                     videoOptions.Add(o);
-                    streams.Add((o.Label, recorder.AddVideo(o)));
+                    try
+                    {
+                        streams.Add((o.Label, recorder.AddVideo(o)));
+                    }
+                    catch (Exception e)
+                    {
+                        Finish("FAIL", $"{o.Label}: {e.Message}".Replace("\"", "'"));
+                        yield break;
+                    }
                 }
             }
             string vrsPath = Path.Combine(runDir, "recording.vrs");
