@@ -569,7 +569,7 @@ Open decisions show the current recommendation in brackets.
      - **Opt-in, with no cost unless an app subscribes.** The recording path stays camera → encoder input Surface, with no CPU copy. A subscription adds one copy per frame (or per Nth frame, with decimation) into a small native ring.
      - `TryAcquireLatestFrame(out FrameLease)` returns read-only `NativeArray<byte>` views of the YUV planes. The lease metadata (`t_ns`, intrinsics, distortion, `T_world_camera` at exposure) uses the same struct as the recorded frame layout, the way Aria's live and recorded data share types. `lease.Dispose()` returns the slot.
      - **Never blocks recording.** Leases held past the ring's capacity mean the app gets no new frames; the misses are counted as `app_frames_skipped`. Recording continues on its own buffers.
-     - "Live frames on" is a preset variant, measured in the same 30-minute device run.
+     - "Live frames on" is a preset variant, measured in its own shorter device run (decision 19).
      - Apps never get managed `byte[]` frames. Neither form feeds the encoder.
    - **Later:** live CV frames while MR is recorded, to be tried through a GPU texture between the camera and the encoder (untested; it must keep the frame-accuracy test passing), and a GPU texture path on the same ring (render-thread upload through a native rendering plugin, plus a YUV→RGB shader).
 8. **Event API.** **Settled 2026-11-29: generic, with no trial concept.**
