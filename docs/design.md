@@ -2,9 +2,9 @@
 
 The design and decision log for ml2rec. This file has been the source of truth since 2026-11-29. Section 8 lists the decisions. Decisions 1–15 were settled on 2026-11-29. New ones get added there, with a recommendation in brackets until they are settled.
 
-**Model: Project Aria.** Meta's Aria tools (the VRS format, recording profiles, projectaria_tools, the VRS health check, Rerun viewers) are the closest existing version of what ml2rec builds. We follow their concepts and their VRS data layouts, for Magic Leap 2.
+**Model: Project Aria.** Meta's Aria tools (the VRS format, recording profiles, projectaria_tools, the VRS health check, Rerun viewers) are the closest existing version of what ml2rec builds. We follow their concepts, with our own VRS layouts shaped to Magic Leap 2 (decision 4).
 
-ml2rec refactors and expands earlier internal Magic Leap 2 capture code into a standalone project that is easier to maintain. The research behind these decisions is kept outside this repository. Facts marked [unverified] still need checking.
+ml2rec refactors and expands earlier internal Magic Leap 2 capture code into a standalone project that is easier to maintain. The research behind these decisions is kept outside this repository. Facts marked [unverified] still need checking; what has been measured on the headset is in `docs/measurements/`.
 
 ## 1. Scope
 
@@ -65,9 +65,9 @@ The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last releas
 - While the app holds the CV camera, the SDK's marker tracking on the RGB camera is unavailable. Marker tracking on the world cameras is unaffected.
 - Changing world-camera exposure can break controller tracking.
 - MR composite and CV share exposure and frame rate.
-- Which Pixel Sensor streams can run together with CV RGB is **untested**. That is the first spike (M1).
+- Which Pixel Sensor streams can run together with CV RGB is **untested**. The M2 stream survey tests it.
 
-**Bandwidth.** Raw rates by arithmetic. Compression is not yet measured.
+**Bandwidth.** Raw rates by arithmetic. Measured on the headset: CV and MR together at 1440×1080, 30 fps and 10 Mb/s each, with gaze and head pose, take 2.5 MB/s, about 9.2 GB per hour.
 
 | Stream | Raw | Per hour |
 |---|---|---|
@@ -81,7 +81,7 @@ Everything raw at once is about 175 MB/s, or ~630 GB/h, against a 256 GB disk an
 
 **Clocks.**
 - MLTime and XrTime are one clock. `MagicLeapFeature.ConvertXrTimeToSystemTime` maps it to CLOCK_MONOTONIC.
-- Android sensors use CLOCK_BOOTTIME, which equals MONOTONIC plus time spent suspended.
+- Android sensors are documented as CLOCK_BOOTTIME (MONOTONIC plus time spent suspended). On ML2 the IMU's clock ran 30-37 s ahead of BOOTTIME, by a different amount after each boot, and drifted about 10-20 ppm, so it needs its own time-pair fit. Camera2 reports the timestamp source UNKNOWN.
 - Unity time has no documented mapping, so it is logged against MONOTONIC every frame.
 - `MLTime.ConvertSystemTimeToMLTime` in SDK 2.6.0 has a nanosecond bug, so avoid it.
 - The SDK wrapper evaluates eye poses at the *next predicted display time* in app space, not at the sample time (`MagicLeapEyeTracker.cs:166-167`).
@@ -102,7 +102,6 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 3. **Timestamps say what they mean** (Aria).
    - Each stream records in the manifest what its timestamp marks (for example, exposure start, middle or end) and a time offset, which defaults to 0 and is filled in by validation.
    - Image frames carry capture, callback-arrival, enqueue and write times.
-   - What `MLCamera`'s timestamp marks is unknown, so M1 measures it.
 4. **Every stream follows one contract.** A stream module declares:
    - a fixed stream name;
    - a schema with its own ID and version, and with each field's name, type and unit;
@@ -121,7 +120,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 7. **Apps log through the same pipe.** Marks, spans and custom tabular streams go through the same clock and writers.
 8. **Valid flags per field, and where each value came from** (Aria).
    - Every eye field gets its own valid flag, and ML2's raw confidence is kept as is.
-   - The manifest says whether each field is measured, derived, a constant, or not produced. M1 fills this table for SDK 2.6.0, because some fields may turn out to be constants.
+   - The manifest says whether each field is measured, derived, a constant, or not produced. The measured table for SDK 2.6.0 is in `docs/measurements/device-feasibility.md`.
    - Thresholds are applied offline, never at capture.
 9. **Fail loudly.**
    - Each stream must pass a start check: permission granted, feature enabled, first sample within a timeout.
@@ -144,9 +143,9 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 | `Streams` | Registry, start checks, conflict table, budget check, health counters |
 | `Presets` | Named JSON presets; resolving and validating custom configs |
 | `Calibration` | A manifest block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size). RGB intrinsics and pose also go per frame, because they change frame to frame |
-| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim: per Unity frame, one call carries all low-rate samples as packed structs; image and audio buffers go native to native, never through C# |
+| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call makes the core read the low-rate OpenXR streams itself; image and audio buffers go native to native, never through C# |
 | `Events` API | `Mark(name, payload)`, `BeginSpan(name, payload)` / `EndSpan`, `RegisterStream(schema)` for app-defined tables. Trials are spans the app defines; the library doesn't know what a trial is |
-| Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for the RGB streams the library records; the app may own Main instead, and then the library records CV only (decision 7) |
+| Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for RGB CV when MR is not recorded; the app may own Main instead, and then the library records CV only (decision 7) |
 | Stream modules | One per row of the section 2 table |
 | Optional modules (separate assemblies) | Gaze validation tasks (V1–V3, section 5); remote console; an LSL link. Each is its own decision |
 | Sample app | A bare recorder scene: pick a preset, start, stop, discard, see the per-stream health lights. It doubles as the test bed |
@@ -174,53 +173,50 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - image size and pixel format come from VRS's DataLayout Conventions fields in the configuration record;
 - record time is `t_ns` (MONOTONIC) in seconds.
 
-**Layout policy** (settled, decision 4).
-- **Use Aria's own DataLayouts** (projectaria_tools `core/data_provider/data_layout/`) and VRS's standard stream class IDs wherever a stream fits.
-- **When ML2 has more fields, use a superset.** We clone the Aria layout and add the ML2 fields. VRS matches fields by type and label, so Aria's readers ignore the extras and still read the rest.
-- **Only when no Aria layout fits**, define a `ManualDataLayout`, reusing Aria's field names and units where they apply.
-- **Labels** are snake_case, units are SI, and transforms are named `T_a_b`.
+**Layout policy** (settled, decision 4; revised 2026-11-29).
+- **Our own layouts, shaped to what ML2 provides.** Each stream has one ml2rec layout, specified in `docs/format.md` and versioned on its own. There are no fields that ML2 never fills.
+- **VRS's own pieces are kept:** its standard stream class IDs, and its DataLayout conventions for image size, pixel format, codec and key frames, which VRS's video handling relies on.
+- **Labels** are snake_case and say their units (`_ns`, `_m`, `_px`, `_rad_per_s`); transforms are named `T_a_b` (mapping b into a) with `_txyz_m` and `_qxyzw` parts.
+- **Frames:** `head` is OpenXR's VIEW space, `world` is the OpenXR app space, and `mlworld` is Magic Leap's perception world. Poses are stored as the runtime gives them, right-handed; nothing is converted to Unity's left-handed frame.
+- projectaria_tools is not a target (settled 2026-11-29): it is not used to read ml2rec data. The layouts borrow Aria's naming habits, not its field sets.
 
-**Stream map.** "Superset" means Aria's layout plus ML2 fields. All of this is checked against the source; whether Aria's tools accept each stream is tested in M0.
+**Stream map.**
 
-| ML2 stream | VRS stream class (ID) | Record format | Layout | Fit |
-|---|---|---|---|---|
-| RGB CV | `RgbCameraRecordableClass` (214-1) | data_layout + image/jpg | Aria `ImageSensorConfig/DataRecordMetadata`, plus per-frame intrinsics and distortion, `T_world_camera`, raw VCam time | Superset |
-| MR composite | `RgbCameraRecordableClass` (214-2) | data_layout + image/jpg | same | Superset |
-| World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/raw grey8 or image/jpg | Aria image layouts, plus exposure stream index | Superset |
-| Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | Aria image layouts | Fits |
-| Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | Aria image layouts, plus range mode | Superset. projectaria_tools doesn't map class 209; vrsplayer and pyvrs read it |
-| IMU | `SlamImuData` (1202-1) | data_layout | Aria `MotionSensorConfig/DataRecordMetadata` (m/s², rad/s), BOOTTIME converted, raw time kept | Superset |
-| Magnetometer | `SlamMagnetometerData` (1203-1) | data_layout | Aria motion layout (tesla) | Fits |
-| Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | Aria `AudioConfig/AudioDataRecordMetadata`: Gen 2's `audio_format` = Opus and `stereo_pair_count` config fields; per-block `hardware_capture_timestamp_ns`, sample index and `capture_timestamps_ns` | Fits (same format as Aria Gen 2) |
-| Eye gaze | `GazeRecordableClass` (373-1) | data_layout | Aria `EyeGaze` layout (per-eye origin and direction, pupil diameter, blink, per-field valid flags, `valid_score`, convergence distance, IPD, field provenance), plus ML2's 3-level confidence, openness, eye-in-skull position, fixation point, pose-evaluation time | Superset |
-| Gaze behaviour | `GazeRecordableClass` (373-2, own flavor) | data_layout | Manual | Own |
-| Head pose | `PoseRecordableClass` (371, flavor `magicleap2/head`) | data_layout | Manual, reusing Aria VIO field names (`txyz_odometry_device`, `qxyzw_odometry_device`, velocities) | Own. Not Aria's VIO flavor: projectaria_tools' VIO player throws without an Aria calibration containing `imu-left` |
-| Hands | `PoseRecordableClass` (371, flavor `magicleap2/hand`) | data_layout | Manual: 26 joint poses, radii, validity | Own. Aria's hand layout stores joint angles for its own hand model, not joint poses |
-| Controller | `ControllerRecordableClass` (305) | data_layout | Manual | Own |
-| Face blend shapes | class to choose in M0 | data_layout | Manual | Own |
-| Battery, temperature | Aria battery-status (502-1), `TemperatureRecordableClass` (246-1) | data_layout | Aria `BatteryStatus` and `Temperature` layouts; unfilled fields NaN | Fits |
-| Time pairs | `TimeRecordableClass` (285-n, one instance per domain) | data_layout | Aria `TimeSyncMetadata` (`monotonic_timestamp_ns`, `real_timestamp_ns`, `broadcaster_id`), domain in a stream tag | Fits: this *is* our time-pair stream |
-| Mesh | `MeshRecordableClass` (374) | data_layout + custom (PLY bytes) | Manual | Own |
-| Calibration and fit, markers, anchors, localization | `EventRecordableClass` (320) / `PoseRecordableClass`, own flavors | data_layout | Manual | Own |
-| Unity frame timing, app state, journal, app marks and spans, app streams | `EventRecordableClass` (320), own flavors | data_layout | Manual | Own |
+| ML2 stream | VRS stream class (ID), flavor | Record format | Layout |
+|---|---|---|---|
+| RGB CV | `RgbCameraRecordableClass` (214-1), `magicleap2/rgb_cv` | data_layout + image/video (H.265) | `ImageConfig`, `ImageData`: capture, raw and arrival times, exposure, key frame, per-frame intrinsics and distortion, `T_mlworld_camera` |
+| MR composite | `RgbCameraRecordableClass` (214-2), `magicleap2/rgb_mr` | same | same |
+| World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/video or image/raw grey8 | image layouts plus exposure stream index (M3) |
+| Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | image layouts (M3) |
+| Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | image layouts plus range mode (M3) |
+| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; BOOTTIME converted, raw time kept (M2) |
+| Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (M3) |
+| Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
+| Gaze behaviour | `GazeRecordableClass` (373-2), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
+| Head pose | `PoseRecordableClass` (371-1), `magicleap2/head` | data_layout | `HeadPose`: `T_world_head`, velocities, OpenXR location flags |
+| Hands | `PoseRecordableClass` (371), `magicleap2/hand` | data_layout | 26 joint poses, radii, validity (M2) |
+| Controller | `ControllerRecordableClass` (305) | data_layout | (M2) |
+| Face blend shapes | class to choose in M2 | data_layout | (M2) |
+| Battery, temperature | `BatteryRecordableClass`, `TemperatureRecordableClass` | data_layout | unfilled fields NaN (M1) |
+| Time pairs | `TimeRecordableClass` (285-n, one per domain), `magicleap2/time` | data_layout | `TimeSyncConfig` (domain), `TimeSyncData` (`monotonic_timestamp_ns`, `domain_timestamp_ns`) |
+| Mesh | `MeshRecordableClass` (374) | data_layout + custom (PLY bytes) | (M2) |
+| Calibration and fit, markers, anchors, localization | `EventRecordableClass` (320) / `PoseRecordableClass`, own flavors | data_layout | (M1, M2) |
+| Unity frame timing, stats, app marks and spans, app streams | `EventRecordableClass` (320), `ml2rec/unity_frame`, `ml2rec/stats`, own flavors | data_layout | `UnityFrame`, `Stats`; app streams through `ManualDataLayout` |
 
 **What stays ours, and why:**
-- **Honest device type.** `device_type` stays `MagicLeap2`, and no Aria flavor that claims an Aria device is used. projectaria_tools then warns and falls back to its Gen 1 stream table. It still reads streams by class (image, IMU, audio, gaze, time) but labels only some of them. Our reader uses our own labels from stream tags.
-- **Calibration.**
-  - Aria's `calib_json` cannot hold ML2's RGB model: Aria has no OpenCV radial-tangential pinhole, only Linear, Spherical, KB3, Fisheye62, Fisheye624 and FisheyeCubicPlusRd4. ML2's RGB intrinsics also change per frame.
-  - So calibration goes in our own tag (`ml2_calib_json`) plus per-frame fields.
-  - An Aria-format `calib_json` gets added only if M0 shows the world-camera fisheye maps onto Fisheye624 [unverified].
+- **Honest device type.** `device_type` stays `MagicLeap2`, and no flavor claims an Aria device.
+- **Calibration** goes in our own tag (`ml2_calib_json`) plus per-frame fields, because ML2's RGB intrinsics change frame to frame.
 
-**Conventions (Aria):**
+**Conventions:**
 - Transforms are named `T_a_b`, mapping b into a.
-- Quaternion order is written into every column name (`qx, qy, qz, qw`).
+- Quaternion order is written into every field name (`qxyzw`).
 - A pixel coordinate is the centre of a unit square.
-- Unity's left-handed frame is converted once, in Python, and nowhere else.
-- No invented "between the eyes" frame: Aria's own CPF exists only in CAD, and Meta advises against it. Gaze stays in the head (VIEW) frame, with every transform logged.
+- Unity's left-handed frame is never stored. Poses keep OpenXR's right-handed frames.
+- No invented "between the eyes" frame. Gaze stays in the head (VIEW) frame, with every transform logged.
 
 ### 4.4 Offline side (Python package)
 
-- **Reader:** built on pyvrs. projectaria_tools is a cross-check for the streams that use Aria layouts. The API is modelled on projectaria_tools' data provider:
+- **Reader:** built on pyvrs. The API is modelled on projectaria_tools' data provider:
   - `get(stream, t_ns, domain, BEFORE | AFTER | CLOSEST)`, with Aria's defined behaviour before the first sample and after the last;
   - `iter_all()` returns every stream in `t_ns` order, with options to trim the start and end, subsample, and pick streams;
   - typed getters, with interpolating getters beside the nearest-sample ones;
@@ -280,9 +276,9 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 
 **Rules:**
 1. **Pixels and audio samples never enter managed memory.** They go from the SDK's native buffer to a native encoder or the VRS writer, with at most one copy, inside the callback.
-2. **The native core does the heavy work.** The native core is C++ in the same `.so` as the VRS writer. It owns encoding, per-stream queues and writing, on its own threads. C# owns configuration, lifecycle and the low-rate OpenXR reads, which it hands over as packed blittable structs: one P/Invoke per Unity frame for all low-rate streams, not one per field.
+2. **The native core does the heavy work.** The native core is C++ in the same `.so` as the VRS writer. It owns encoding, per-stream queues and writing, on its own threads. C# owns configuration, lifecycle and control, not data access. The core reads the low-rate OpenXR streams itself through the runtime handles an OpenXR feature hands over: one P/Invoke per Unity frame, not one per field.
 3. **No managed allocation per sample in steady state.** That means preallocated buffers and structs, and no strings, boxing or LINQ per sample. A test reads the GC allocation counters over a minute of recording and fails if the capture path allocates anything.
-4. **The main thread does only what must happen there:** the OpenXR polls at display time. Budget: ≤0.5 ms per frame, measured.
+4. **The main thread does only what must happen there:** the head-pose poll at display time. Budget: ≤0.5 ms per frame, measured.
 5. **Go native where the wrapper can't avoid copies:**
    - the ML C camera API or Camera2 NDK, which also gives the CentreOfExposure timestamp tag;
    - OpenXR extensions called from native code through `xrGetInstanceProcAddr`, handed over by a C# `OpenXRFeature` hook;
@@ -297,7 +293,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - **Video codecs save a lot of space.** H.264/H.265 code each frame against its neighbours, which typically makes them several times smaller than JPEG at similar quality [to measure on ML2 frames]. Only video brings all seven image streams within the disk budget. Raw world cameras alone are 93 MB/s.
 - **But only a hardware encoder makes them cheap, and ML2 has one.** The ML2 media-codecs guide (https://developer-docs.magicleap.cloud/docs/guides/features/media-codecs/, version 11 Nov 2025) lists:
   - **AMD hardware encoders:** H.265 and H.264, each for 1×4K60, 2×4K30 or 8×1080p30 streams.
-  - **A shared session limit:** "(4x) encode/decode sessions of 1080p@30fps + (1x) encode/decode session of 4K@30fps". Decoders count against it. The two rows don't fully agree (8 encoders vs 4 + 1 sessions), so M1 measures the real limit.
+  - **A shared session limit:** "(4x) encode/decode sessions of 1080p@30fps + (1x) encode/decode session of 4K@30fps". Decoders count against it. On the headset 12 encoders started at once at 1080p and 4 at 4K, the most tried, so no limit was found. They were started, not run at full rate, so a preset must still be measured.
   - **Software codecs:** H.264 encoding up to 2048p, VP8 and VP9. There is **no software H.265 encoder**, so H.265 means the AMD hardware or nothing. Software encoding on the rendering CPU is never an option for us.
   - **Audio:** the platform has FLAC and AAC encoders but no Opus encoder. That doesn't matter: audio is encoded in software inside our native core (see "Audio" below).
   - The guide doesn't say how to use the encoders; it is standard Android `MediaCodec`, as described next.
@@ -308,11 +304,11 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
    - width, height, frame rate;
    - colour format: NV12 / `COLOR_FormatYUV420Flexible`;
    - `i-frame-interval` = 1 s;
-   - bitrate mode: CQ if the codec advertises it, otherwise VBR with a bitrate set per preset (API 29 has no QP keys);
+   - bitrate mode: VBR with a bitrate set per preset (the codec advertises VBR and CBR only; API 29 has no QP keys);
    - `prepend-sps-pps-to-idr-frames` (API 29), so every keyframe can be decoded on its own. If the AMD codec ignores this key, prepend the stored codec-config buffer ourselves.
 3. **Feed it, one of two ways:**
    - **Buffer input:** copy each native camera frame into `AMediaCodec_getInputBuffer`. That is the one allowed copy. Grey world and eye frames become the Y plane, with the UV plane filled with 128 once.
-   - **Surface input:** `AMediaCodec_createInputSurface` gives an `ANativeWindow` that a Camera2 NDK capture session can render into directly, with zero CPU copies. This works only for the RGB camera and only on the Camera2 path. Whether ML2's Camera2 also delivers per-frame intrinsics (`LENS_INTRINSIC_CALIBRATION`, `LENS_DISTORTION`) is [unverified]; MLCamera does.
+   - **Surface input:** `AMediaCodec_createInputSurface` gives an `ANativeWindow` that a Camera2 NDK capture session can render into directly, with zero CPU copies. This works only for the RGB camera and only on the Camera2 path. Magic Leap's Camera2 vendor tags (`ml_camera_vendor_tags.h`) list per-frame intrinsics and the CentreOfExposure time in each capture result; both arrive on the headset with every frame. RGB uses this path (decision 5).
 4. **Drain** on an encoder thread with `AMediaCodec_dequeueOutputBuffer`. Each output is Annex-B NAL units, a presentation time, and flags (key frame or codec config). Write each one as a VRS `data_layout + image/video` record:
    - the codec goes in the content block (`image/video/codec=H.265`);
    - the frame's own `t_ns`, keyframe timestamp and keyframe index go in the data layout, following VRS's conventions;
@@ -321,7 +317,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 6. **Stop and recover:** at stop, signal end-of-stream and drain the codec. After a crash, everything up to the last keyframe and the frames after it are still decodable. Draining must never block Unity's main thread.
 
 **Encoding does not move frames in time, but it can break the frame ↔ metadata link.**
-- A frame's time is its capture timestamp from the camera hardware (VCam or CentreOfExposure). It is taken before encoding.
+- A frame's time is its capture timestamp from the camera hardware (CentreOfExposure). It is taken before encoding.
 - Gaze-to-frame sync uses only that time. When the encoder finishes, or when the record is written, plays no part.
 - So hardware encoding adds no sync error by itself. What can go wrong is pairing an encoded frame with the wrong capture metadata, which shifts every later frame by one or more. Four rules prevent it:
 
@@ -332,7 +328,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 2. **No B-frames.**
    - B-frames make output order differ from capture order.
    - Set `max-bframes` = 0 (an Android API 29 key) and use a low-latency profile.
-   - M1 checks that output presentation times strictly increase.
+   - Checked on the headset: output presentation times are exact and strictly increase.
 3. **A keyframe at every start.**
    - Request a sync frame (`request-sync`) at session start, after resume, and after any reconfiguration, so no frame depends on one from before a gap.
    - Each record carries its keyframe timestamp and index, so readers decode from the right keyframe.
@@ -347,10 +343,10 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - The Python reader decodes sequentially and caches; its tests compare random-access decoding against sequential decoding frame by frame.
 - MP4 exports are variable-frame-rate and always come with the frame-to-`t_ns` table, so playback at a nominal rate can't drift unnoticed.
 
-**The frame-accuracy test (M1 and M3).** Point the RGB camera at a screen showing a frame counter and an ArUco timecode at 60 Hz. Record H.265 while also saving every 10th source frame as a JPEG. Pass if all of these hold:
+**The frame-accuracy test (M0, and again in M3 for the tiled streams).** Point the RGB camera at a screen showing a frame counter and an ArUco timecode at 60 Hz. Record H.265 while also saving every 10th source frame as a raw copy. Pass if all of these hold:
 - the presentation time of every output frame exactly matches its input;
 - outputs = inputs − counted drops;
-- every decoded frame equals its JPEG twin by frame ID and image similarity;
+- every raw copy matches its own decoded frame by image similarity, and not a neighbour;
 - the decoded timecode agrees with the capture `t_ns` within one display frame.
 
 **The session budget.** Sessions, not pixels, are the scarce resource, and ML2's own MR capture or Device Stream may take one. The preset check counts sessions before start. A 30 fps layout that fits 4 × 1080p + 1 × 4K:
@@ -363,18 +359,17 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 | 4 | MR composite (when enabled) | ≤1.6 MP |
 | free | one 1080p session spare, for the system or a decoder | — |
 
-Tiling is allowed only for frames captured at the same instant. Each tile keeps its own capture time in the data layout. Whether the three world cameras expose simultaneously is [unverified] (M1 checks the capture times). If they don't, each world camera needs its own session, which breaks the budget at 30 fps.
+Tiling is allowed only for frames captured at the same instant. Each tile keeps its own capture time in the data layout. Whether the three world cameras expose simultaneously is [unverified] (the M2 stream survey checks the capture times). If they don't, each world camera needs its own session, which breaks the budget at 30 fps.
 - **What `image/video` costs:**
   - Random access needs keyframes: VRS stores keyframe time and index with each frame, and we plan a group of pictures of about 1 s.
   - Compression is lossy across frames. Aria accepts QP 22 for its tracking cameras.
   - Grey cameras must be fed to the encoder as YUV420 with constant chroma.
   - Per-frame timestamps live in our own data layout, never inferred from the codec.
-  - Decoding on the host needs VRS built with FFmpeg, or projectaria_tools' decoder. Whether the pyvrs wheels decode `image/video` is [unverified].
-- **The encoder is chosen per stream from M1's measurements.** The options, in order:
-  1. AMD hardware H.265/H.264 (`image/video`), within the session budget;
-  2. MLCamera's own JPEG or H.264 output, encoded by the camera service outside our process;
-  3. libjpeg-turbo on a worker thread, for low-rate or overflow streams;
-  4. raw + zstd.
+  - pyvrs 1.2.2 returns `image/video` blocks as encoded bytes (checked in M0), so the Python reader decodes them with PyAV.
+- **The encoder is chosen per stream from device measurements** (M0 for the v0.1 streams, M2 and M3 for the rest). The options, in order:
+  1. AMD hardware H.265 (`image/video`), within the session budget. H.264 is not recorded for now (2026-11-29): it is larger at the same quality, and its encoder leaves the colours unspecified;
+  2. libjpeg-turbo on a worker thread, for low-rate or overflow streams;
+  3. raw + zstd.
 
   Depth always stays lossless (16-bit PNG, or raw + zstd).
 
@@ -389,7 +384,7 @@ Tiling is allowed only for frames captured at the same instant. Each tile keeps 
 - **Timing.**
   - Each record keeps Aria's per-block hardware capture time and sample index.
   - Opus has a fixed algorithmic delay (pre-skip). The reader removes it, so a decoded sample lines up with its capture time.
-  - **M1 audio check:** clap or tap in view of the RGB camera. Audio onset and video frame must agree within one frame. Also measure the encoder's CPU per preset.
+  - **M3 audio check:** clap or tap in view of the RGB camera. Audio onset and video frame must agree within one frame. Also measure the encoder's CPU per preset.
 - **Limit.** Opus is lossy. If a later study ever needs bit-exact samples, PCM is the only other format these tools read.
 
 ### 4.6 Configuration and dependencies
@@ -418,11 +413,11 @@ The Inspector shows, live:
 
 | Output | Needs | Improves with | Capture-time items |
 |---|---|---|---|
-| Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time (or the pose the SDK used); Unbounded origin |
+| Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time; Unbounded origin |
 | Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame |
-| Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | whether `GetFramePose` covers the MR stream is [unverified]; checked in M0 |
+| Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | MR reuses the CV pose call, which returns a valid pose for MR frames; it is not checked against a real target |
 | Fixations and saccades (offline, head-compensated) | eye poses, head pose | IMU (later tier) for fast head motion | — |
-| Live frame leases | the RGB stream, recorded by the library | — | — |
+| Live frame leases | RGB CV recorded by the library, MR not recorded (decision 7) | — | — |
 | Health check | whatever was recorded | — | — |
 
 **The resolver** runs in the Inspector, at session start and in Python.
@@ -461,7 +456,11 @@ The Inspector shows, live:
 
 **Projection.** Assign gaze to regions in 3D, as the angle between the gaze ray and the region. This avoids camera parallax. Projection into an image uses a real depth: a mesh or depth hit first, then the vergence point within ~1 m, otherwise the sample is flagged. A fixed depth of 1.5 m errs by 3.8° at 0.5 m and 0.95° at 1 m.
 
-**Eye pose timing.** The SDK gives poses at the predicted display time. Either request them head-relative (VIEW space) through our own call, or log the head pose used and re-locate gaze at the sample time offline. The M1 spike decides which.
+**Eye pose timing** (settled 2026-11-29, measured on the headset). Every gaze pose belongs to the tracker's sample time (`tracker_timestamp_ns`), whatever time it was asked for.
+- The core asks for the poses at the moment of the poll, about 20 ms after the sample, and gets the newest sample in the head frame (VIEW space).
+- Asking at the sample's own time returns the sample before it (one step, 16.7 ms, older), so the core does not do that.
+- The runtime's gaze in the app space equals the head pose at the sample time times the head-frame gaze (median 0.04-0.11 deg; 0.48 deg with the head pose at the time of the poll). To place gaze in the world offline, interpolate the head pose to the sample time.
+- A constant offset of a few milliseconds is not excluded.
 
 **Privacy.** Eye data are biometric, and video and audio capture bystanders. ML2 policy requires notice, affirmative consent and a visible indicator whenever eye data leave the device.
 
@@ -471,8 +470,8 @@ Settled 2026-11-29. M0 is a feasibility stage that lands as many small commits b
 
 | # | Deliverable | Done when |
 |---|---|---|
-| M0 | **Feasibility** (throwaway spike app plus the first real native code):<br>(a) **VRS gate**: vrslib cross-compiled for Android x86-64, the C shim, P/Invoke from Unity;<br>(b) **AMD encoder** from the NDK: codec name, colour formats, CQ support, headers on keyframes, the real session limit, CPU cost, presentation-time round trip, no reordering;<br>(c) **frame-accuracy test** for H.265 (section 4.5);<br>(d) RGB CV and MR capture: the SDK's native-thread callback vs a fully native path (copies, allocations, CPU), and what `MLCamera`'s timestamp marks in the exposure;<br>(e) eye poses: head-relative or re-located at sample time, plus which eye-tracker fields SDK 2.6.0 actually fills (the provenance table) | A 10-min recording of gaze + RGB CV (H.265) + MR (H.265) from ML2:<br>• opens in pyvrs and vrsplayer;<br>• projectaria_tools reads its gaze and RGB streams by type;<br>• survives a mid-recording kill;<br>• passes the frame-accuracy test;<br>• comes with a measured table of CPU per core, main-thread ms, app fps, temperature, write MB/s and drops |
-| M1 | **v0.1, the first public release (MVP).**<br>Core: clock and time pairs, session lifecycle, VRS writer, presets, live health, events API, `Discard()`.<br>Streams: eye gaze (every field, Aria superset), calibration and fit, head pose, RGB CV and MR composite (H.265, per-frame intrinsics and pose), device status, app state and Unity frame timing.<br>Python: reader with time queries, sync, projection, `ml2rec check`, a rewritten Rerun viewer, MP4 export with a frame-time table.<br>Code: the features of the earlier internal capture code, rewritten to the AGENTS.md rules. Docs and AGENTS.md complete | The v0.1 preset runs 30 min at 60 fps with no drops. ≥54 unique valid gaze/s; RGB ≥29.5 fps with every drop counted; interpolated sync residual ≤5 ms; tag corners reproject within the M0 pixel budget. Pause and headset removal are recorded as gaps. `ml2rec check` passes a good file and fails a deliberately broken one. A new app can integrate by following the docs alone. Then tag v0.1.0 and, with approval, make the repo public |
+| M0 | **Feasibility: measured** (`docs/measurements/device-feasibility.md`). VRS runs on ML2; the AMD encoder and Camera2 record CV and MR; the eye-pose rule and the eye-field table are settled. Left: moving the production code from the spike branch to `main` | Met 2026-11-29, by a 10-min recording of gaze + RGB CV (H.265) + MR (H.265) that opens in pyvrs, a mid-recording kill test, the frame-accuracy test (CV) and the measured table |
+| M1 | **v0.1, the first public release (MVP).**<br>Core: clock and time pairs, session lifecycle, VRS writer, presets, live health, events API, `Discard()`.<br>Streams: eye gaze (every field ML2 gives), calibration and fit, head pose, RGB CV and MR composite (H.265, per-frame intrinsics and pose), device status, app state and Unity frame timing.<br>Python: reader with time queries, sync, projection, `ml2rec check`, a rewritten Rerun viewer, MP4 export with a frame-time table.<br>Code: the features of the earlier internal capture code, rewritten to the AGENTS.md rules. Docs and AGENTS.md complete | The v0.1 preset runs 30 min at 60 fps with no drops. ≥54 unique valid gaze/s; RGB ≥29.5 fps with every drop counted; interpolated sync residual ≤5 ms; tag corners reproject within a pixel budget set from the projection test. Pause and headset removal are recorded as gaps. `ml2rec check` passes a good file and fails a deliberately broken one. A new app can integrate by following the docs alone. Then tag v0.1.0 and, with approval, make the repo public |
 | M2 | **Stream survey and tier B.** Open every remaining stream once (to confirm the stream contract) and measure which combinations run together, including whether the world cameras expose simultaneously. Then face, controller, hands, IMU, mesh, markers, each as a tested preset. Also `ml2rec blur` (EgoBlur) for sharing | Each passes its start check and a 30-min preset run; EgoBlur checked on a labelled set of ML2 frames |
 | M3 | **Tier C:** depth, world cameras (tiled H.265), eye cameras, audio (Opus), MR extras, localization and anchors | Same as M2, within the encoder session budget |
 | M4 | **External sync** (required): a two-way Wi-Fi ping and/or LSL writing to the time-pair stream, plus a multi-device session file. **Remote console**: a laptop dashboard for live health, start/stop and multi-device control. **Optional modules:** gaze validation tasks | Sync: a residual against a shared reference event (for example a flash seen by both devices) within a budget set when the milestone starts; optional modules per module |
@@ -505,42 +504,43 @@ Open decisions show the current recommendation in brackets.
    - **After v0.1**, the other streams come in tiers, each as a tested preset: M2 (face, controller, hands, IMU, mesh, markers), then M3 (depth, world and eye cameras, audio, anchors).
    - **The stream contract** is designed from the documented APIs for every stream, and M2 opens each one before tier B is built.
 4. **Storage format.** **Settled 2026-11-29: VRS, written on the headset.**
-   - **Layout rule:** use Aria's DataLayouts wherever a stream fits, as a superset when ML2 has extra fields; use `ManualDataLayout` only where Aria has no layout. The stream map is in section 4.3.
-   - **Gate:** an M0 build spike. If VRS cannot be built for or run on ML2, fall back to per-stream CSV + a simple frame container (per-record time, length and CRC) + WAV.
+   - **Layout rule** (revised 2026-11-29): our own layouts, shaped to ML2's data and specified in `docs/format.md`, on VRS's standard class IDs and DataLayout conventions. projectaria_tools is not a target. Until then Aria's layouts were used as supersets so projectaria_tools could read the files; M0 showed it refuses a gaze stream without an Aria calibration, and it is not used to read ml2rec data anyway. The stream map is in section 4.3.
+   - **Gate:** an M0 build spike, passed on the headset (`docs/measurements/device-feasibility.md`). Had VRS not run on ML2, the fallback was per-stream CSV + a simple frame container (per-record time, length and CRC) + WAV.
    - **Facts checked in the VRS and projectaria_tools source (main branches, 2026-11-29):**
      - `ManualDataLayout` supports defining layouts in code at runtime.
      - The fixed-size fields are one contiguous buffer (`getFixedData()`), so each record needs only one P/Invoke call.
      - The writer core needs lz4, zstd, xxHash, fmt, RapidJSON and Boost headers. The top-level CMake also requires libpng and libjpeg.
      - The build scripts accept an Android toolchain, but there is no Android CI, prebuilt library or vcpkg port.
      - pyvrs 1.2.2 has wheels for macOS arm64 (macOS 14+) and Linux x86-64, Python 3.9–3.12.
-     - projectaria_tools recognises streams by VRS class ID. For a file that isn't from Aria it warns and falls back to its Gen 1 labels, and it treats `calib_json` as optional, except that its VIO player requires calibration.
      - VRS RecordFormat: records are content blocks; fields match by type and label; there are no nested containers beyond `DataLayoutStruct`; optional field groups are fixed per file.
    - **Rejected:** our own CSV + frame-container format as the main format (it stays as the fallback), and MCAP (no C# writer either, and no Aria tooling).
 5. **Native/managed boundary.** **Settled 2026-11-29: a hybrid split.**
    - Native C++ core: the VRS writer, encoders and queues, plus every high-bandwidth stream (RGB, world, depth and eye cameras, audio, IMU). Pixels and samples never enter managed memory.
-   - C#: configuration, lifecycle and the low-rate OpenXR reads (eye, calibration, head, face, controller, hands, status), passed down as packed structs in one call per Unity frame.
-   - For each high-bandwidth stream, M1 decides between the SDK's zero-copy native-thread callback and a fully native capture path.
-   - Rejected: fully native, which would reimplement the low-rate SDK features for little gain.
+   - C#: configuration, lifecycle and control only, not data access (revised 2026-11-29). The core reads the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over: the head pose in one call per Unity frame, the eye tracker on a core thread polling every 2 ms (it keeps only its latest sample, so reading once per frame repeats some samples and misses others). The SDK's managed eye-tracker wrapper allocates on every call.
+   - For each high-bandwidth stream, a device test decides between a fully native capture path and the SDK's zero-copy native-thread callback. RGB is captured through Camera2 NDK only (2026-11-29). The SDK's `MLCamera` was tested and dropped: it cannot record MR as YUV, gives no exposure time or gain, copies every frame, and what its timestamp marks is unknown.
+   - Rejected: reading the low-rate streams in C#, which costs managed copies for no gain.
 6. **Image encoding.** **Settled 2026-11-29.**
-   - **v0.1:** RGB CV and MR composite are both encoded as AMD hardware H.265 (VRS `image/video`), using two of the 1080p sessions. If M0 shows the encoder can't meet the frame-accuracy test or the session budget, both fall back to MLCamera's own JPEG output (`image/jpg`), which the camera service encodes outside our process.
-   - **Later tiers:** H.265 for world cameras (tiled) and eye cameras (tiled), within the 4 × 1080p + 1 × 4K budget (section 4.5). Overflow or low-rate streams use MLCamera JPEG or libjpeg-turbo. Depth is always lossless, and audio is Opus.
+   - **v0.1:** RGB CV and MR composite are both encoded as AMD hardware H.265 (VRS `image/video`), using two of the 1080p sessions.
+   - **Later tiers:** H.265 for world cameras (tiled) and eye cameras (tiled), within the 4 × 1080p + 1 × 4K budget (section 4.5). Overflow or low-rate streams use libjpeg-turbo. Depth is always lossless, and audio is Opus.
    - Software video encoding is never used on the device.
 7. **Live data access and camera ownership.** **Settled 2026-11-29.**
    - **The library owns only the sensors its preset records.** Everything else stays free for the app to open itself.
    - **The RGB camera is one physical camera with two logical streams:** Main (Camera2 id 0, or id 3 for MR composite, which evicts Main) and CV (id 1). They can be open together, but they share frame rate and exposure.
    - **The app developer chooses who owns Main**, through a session option (`MainCameraOwner = Library | App`):
-     - **Library** (default; v0.1 preset `cv_mr`): the library records RGB CV *and* MR composite. The app gets frames through CPU leases (below) and must not open the camera.
+     - **Library** (default; v0.1 preset `cv_mr`): the library records RGB CV *and* MR composite. The app must not open the camera, and gets no live frames while MR is recorded (below).
      - **App** (v0.1 preset `cv_only`): the app opens Main for its own preview, capture or MR, and **the library does not record Main/MR**. It records CV only. Because the two streams share frame rate and exposure, any change the app makes shows up in the per-frame exposure, gain and timing data, and is journalled as a config event.
      - Either way, holding CV disables the SDK's marker tracking on the RGB camera; world-camera marker tracking is unaffected.
    - **Start check.** If a camera the preset needs is already held (by the app, the system recorder or Device Stream), the start check fails loudly and names the holder. It never records a black or stolen feed.
    - **Low-rate live samples:** `TryGetLatest(out T)`, a per-frame event, and `TryGetGazeAt(t_ns)`. The last one interpolates a short gaze ring buffer to any time, such as a frame's capture time.
-   - **CPU frame leases, in v0.1, for the RGB streams the library records:**
-     - **Opt-in, with no cost unless an app subscribes.** The recording path stays camera buffer → encoder input, one copy. A subscription adds one copy per frame (or per Nth frame, with decimation) into a small native ring.
+   - **CPU frame leases, in v0.1, for RGB CV while MR is not recorded** (revised 2026-11-29 after device tests):
+     - **Route:** a reader on the Main camera (id 0) beside the CV recording, so this variant owns Main. It gives the same picture at the same sensor timestamp as CV (checked with a raw copy of every 10th frame; the full rate is not measured yet).
+     - **Not with MR:** opening MR (id 3) shuts down id 0, and a second output on the CV camera does not work beside the encoder: one of the two stays black. Asking for leases while MR is recorded fails the start check with that reason. Recording CV and MR together is not affected.
+     - **Opt-in, with no cost unless an app subscribes.** The recording path stays camera → encoder input Surface, with no CPU copy. A subscription adds one copy per frame (or per Nth frame, with decimation) into a small native ring.
      - `TryAcquireLatestFrame(out FrameLease)` returns read-only `NativeArray<byte>` views of the YUV planes. The lease metadata (`t_ns`, intrinsics, distortion, `T_world_camera` at exposure) uses the same struct as the recorded frame layout, the way Aria's live and recorded data share types. `lease.Dispose()` returns the slot.
      - **Never blocks recording.** Leases held past the ring's capacity mean the app gets no new frames; the misses are counted as `app_frames_skipped`. Recording continues on its own buffers.
      - "Live frames on" is a preset variant, measured in the same 30-minute device run.
      - Apps never get managed `byte[]` frames. Neither form feeds the encoder.
-   - **Later:** a GPU texture path on the same ring (render-thread upload through a native rendering plugin, plus a YUV→RGB shader).
+   - **Later:** live CV frames while MR is recorded, to be tried through a GPU texture between the camera and the encoder (untested; it must keep the frame-accuracy test passing), and a GPU texture path on the same ring (render-thread upload through a native rendering plugin, plus a YUV→RGB shader).
 8. **Event API.** **Settled 2026-11-29: generic, with no trial concept.**
    - **Marks:** `Mark(name, payload, t_ns?)`, a single instant with an optional JSON payload.
    - **Spans:** `BeginSpan(name, payload, t_ns?) → id` and `EndSpan(id, payload, t_ns?)`, for anything with a duration. Studies decide what spans mean (trials, blocks, rests); the library doesn't.
