@@ -507,6 +507,35 @@ TEST(Session, RejectsAnUnknownVideoKind) {
   ml2rec_session_destroy(s);
 }
 
+TEST(Session, RejectsEncodedFramesForAStreamThatEncodes) {
+  const std::string path = tempPath("ml2rec_source");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = ML2REC_SOURCE_CAMERA2;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 64;
+  vc.height = 64;
+  vc.fps = 30;
+  int32_t id = -1;
+  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+  ml2rec_session_start(s, path.c_str());  // no camera on the host
+  const std::vector<uint8_t> nal = fakeNal(32, 100);
+  ml2rec_encoded_frame f{};
+  f.capture_t_ns = ml2rec_clock_monotonic_ns();
+  f.data = nal.data();
+  f.size = static_cast<uint32_t>(nal.size());
+  f.is_keyframe = 1;
+  EXPECT_EQ(ml2rec_video_write_encoded(s, id, &f), ML2REC_ERR_INVALID_ARG);
+  ml2rec_stream_stats st{};
+  ASSERT_EQ(ml2rec_session_get_stats(s, id, &st), ML2REC_OK);
+  EXPECT_EQ(st.frames_in, 0u);
+  ml2rec_session_stop(s);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
 TEST(Session, RejectsTwoStreamsWithOneLabel) {
   fake_xr::install();
   for (const char* label : {"rgb_cv", "unity_frame", "stats"}) {

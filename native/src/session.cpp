@@ -320,7 +320,8 @@ int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
     return ML2REC_ERR_STATE;
   }
   VideoStream* v = video(stream);
-  if (v == nullptr) {
+  // A stream with its own encoder is written by that encoder's thread.
+  if (v == nullptr || v->source() != ML2REC_SOURCE_ENCODED) {
     return ML2REC_ERR_INVALID_ARG;
   }
   v->counters().framesIn++;
