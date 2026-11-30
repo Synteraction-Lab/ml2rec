@@ -151,15 +151,15 @@ namespace Ml2Rec.DeviceTest
         IEnumerator RunRecording(string mode)
         {
             int repeat = ArgI("repeat", 1);
-            string problems = "";
+            var problems = new List<string>();
             for (int i = 0; i < repeat; ++i)
             {
                 string file = repeat == 1 ? "recording.vrs" : $"recording_{i:D2}.vrs";
                 if (repeat > 1) Log(file);
                 yield return Record(mode, file);
-                if (recordProblems.Length > 0) problems += (problems.Length > 0 ? "; " : "") + (repeat > 1 ? file + ": " : "") + recordProblems;
+                if (recordProblems.Length > 0) problems.Add(repeat > 1 ? file + ": " + recordProblems : recordProblems);
             }
-            if (problems.Length > 0) Finish("FAIL", problems);
+            if (problems.Count > 0) Finish("FAIL", string.Join("; ", problems));
             else Finish("DONE", "recording finished");
         }
 
