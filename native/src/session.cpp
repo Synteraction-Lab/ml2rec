@@ -149,7 +149,6 @@ int Session::startStreams(const std::string& path) {
   }
   writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
   state_ = State::kRunning;
-  writeClockPairs();
   housekeeping_ = std::thread([this] { housekeeping(); });
   sampler_.start();
   gate_.open();
@@ -230,6 +229,7 @@ void Session::checkFile() {
 
 void Session::housekeeping() {
   nameThread("ml2rec-house");
+  writeClockPairs();
   while (!stopHousekeeping_.waitForNs(1000000000LL)) {
     writeClockPairs();
     if (state_ == State::kRunning) {  // streams that are stopping give no data, rightly
@@ -249,9 +249,8 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
     return ML2REC_ERR_STATE;
   }
   const int64_t start = monotonicNs();
-  XrReader& xr = XrReader::get();
-  const int64_t displayXr = xr.predictedDisplayXrTime();
-  const int64_t displayTNs = displayXr > 0 ? xr.xrTimeToMonotonicNs(displayXr) : 0;
+  int64_t displayXr = 0, displayTNs = 0;
+  XrReader::get().predictedDisplayTime(&displayXr, &displayTNs);
 
   if (start >= nextUnityPairNs_) {
     nextUnityPairNs_ = start + 1000000000LL;

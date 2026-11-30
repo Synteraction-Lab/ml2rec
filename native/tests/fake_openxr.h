@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <thread>
 
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
@@ -41,9 +42,21 @@ constexpr uintptr_t kViewSpace = 0x51;
 // Calls made with a destroyed instance.
 inline std::atomic<bool> gInstanceAlive{true};
 inline std::atomic<int> gCallsAfterDestroy{0};
+// Calls made on the thread of a ForbidCalls.
+inline std::atomic<std::thread::id> gForbiddenThread{};
+inline std::atomic<int> gForbiddenCalls{0};
 inline void countCall() {
   if (!gInstanceAlive) ++gCallsAfterDestroy;
+  if (gForbiddenThread.load() == std::this_thread::get_id()) ++gForbiddenCalls;
 }
+// While in scope, the runtime must not be called on this thread.
+struct ForbidCalls {
+  ForbidCalls() {
+    gForbiddenCalls = 0;
+    gForbiddenThread = std::this_thread::get_id();
+  }
+  ~ForbidCalls() { gForbiddenThread = std::thread::id(); }
+};
 
 // The time of the latest tracker sample available now, as this call reports it.
 inline XrTime trackerSampleTime() {
@@ -57,6 +70,7 @@ inline float headYaw(XrTime t) { return 0.1f * static_cast<float>(t) * 1e-9f; }
 
 inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpaceCreateInfo*,
                                                 XrSpace* out) {
+  countCall();
   *out = reinterpret_cast<XrSpace>(kViewSpace);
   return XR_SUCCESS;
 }
@@ -97,6 +111,7 @@ inline XrResult XRAPI_CALL timespecToTime(XrInstance, const timespec* ts, XrTime
 
 inline XrResult XRAPI_CALL createEyeTracker(XrSession, const XrEyeTrackerCreateInfoML*,
                                             XrEyeTrackerML* out) {
+  countCall();
   if (gEyeTrackerDenied) {
     return XR_ERROR_PERMISSION_INSUFFICIENT;
   }
@@ -113,6 +128,7 @@ inline XrResult XRAPI_CALL destroyEyeTracker(XrEyeTrackerML) {
 
 inline XrResult XRAPI_CALL staticData(XrEyeTrackerML, const XrEyeTrackerStaticDataGetInfoML*,
                                       XrEyeTrackerStaticDataML* d) {
+  countCall();
   if (gStaticDataFailures > 0) {
     --gStaticDataFailures;
     return XR_ERROR_RUNTIME_FAILURE;
@@ -124,6 +140,7 @@ inline XrResult XRAPI_CALL staticData(XrEyeTrackerML, const XrEyeTrackerStaticDa
 
 inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometricDataGetInfoML*,
                                      uint32_t cap, uint32_t* count, XrEyeTrackerGeometricDataML* d) {
+  countCall();
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
@@ -137,6 +154,7 @@ inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometric
 
 inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetInfoML*,
                                  uint32_t cap, uint32_t* count, XrEyeTrackerPupilDataML* d) {
+  countCall();
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
@@ -149,6 +167,7 @@ inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetI
 
 inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehaviorGetInfoML*,
                                     XrEyeTrackerGazeBehaviorML* b) {
+  countCall();
   b->time = trackerSampleTime();
   b->valid = XR_TRUE;
   b->gazeBehaviourType = XR_EYE_TRACKER_GAZE_BEHAVIOR_TYPE_FIXATION_ML;

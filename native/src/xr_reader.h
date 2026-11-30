@@ -85,10 +85,10 @@ class XrReader {
   void* hookGetInstanceProcAddr(void* runtimeGetInstanceProcAddr);
   int setHandles(uint64_t instance, uint64_t session, uint64_t appSpace);
 
-  // The latest predicted display time from xrWaitFrame, or 0.
-  int64_t predictedDisplayXrTime() const { return predictedDisplayTime_.load(); }
-  // XrTime <-> CLOCK_MONOTONIC. Returns 0 when no conversion is available.
-  int64_t xrTimeToMonotonicNs(int64_t xrTime);
+  // The latest predicted display time from xrWaitFrame, as XrTime and as t_ns; 0 if unknown. Calls
+  // nothing in the runtime: the conversion is the one of the last monotonicNsToXrTime().
+  void predictedDisplayTime(int64_t* xrTime, int64_t* tNs) const;
+  // Returns 0 when no conversion is available.
   int64_t monotonicNsToXrTime(int64_t tNs);
 
   // Counts the OpenXR instances and sessions. Take it before the times a read uses: a read for a
@@ -111,7 +111,9 @@ class XrReader {
  private:
   XrReader() = default;
   bool eyeTrackerReady();
+  // With handles_ held.
   int64_t toMonotonicNs(int64_t xrTime);
+  int64_t toXrTime(int64_t tNs);
 
   struct Impl;
   Impl* impl();
@@ -123,6 +125,8 @@ class XrReader {
   // thread, which must not wait for the eye tracker.
   std::mutex eyeMutex_;
   std::atomic<int64_t> predictedDisplayTime_{0};
+  static constexpr int64_t kNoOffset = INT64_MIN;
+  std::atomic<int64_t> xrMinusMonotonicNs_{kNoOffset};
   std::atomic<uint64_t> generation_{0};  // changes while handles_ is held exclusively
 };
 

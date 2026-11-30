@@ -101,6 +101,7 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
   if (x.instance != reinterpret_cast<XrInstance>(instance)) {
     x = Impl{};
     x.instance = reinterpret_cast<XrInstance>(instance);
+    xrMinusMonotonicNs_ = kNoOffset;
   }
   if (x.instance == XR_NULL_HANDLE) {
     x = Impl{};
@@ -118,6 +119,7 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x.resolve("xrGetEyeTrackerPupilDataML", &x.getPupilData);
     x.resolve("xrGetEyeTrackerGazeBehaviorML", &x.getGazeBehavior);
     x.resolve("xrGetEyeTrackerPosesML", &x.getPoses);
+    toXrTime(monotonicNs());  // for a display time asked for before the first recording
   }
   if (x.session != reinterpret_cast<XrSession>(session)) {
     // A new session. The runtime destroyed the old one's space and tracker with it.
@@ -156,9 +158,10 @@ bool XrReader::eyeTrackerReady() {
   return x.eyeTracker != XR_NULL_HANDLE;
 }
 
-int64_t XrReader::xrTimeToMonotonicNs(int64_t xrTime) {
-  std::shared_lock<std::shared_mutex> lock(handles_);
-  return toMonotonicNs(xrTime);
+void XrReader::predictedDisplayTime(int64_t* xrTime, int64_t* tNs) const {
+  *xrTime = predictedDisplayTime_.load();
+  const int64_t offset = xrMinusMonotonicNs_.load();
+  *tNs = *xrTime > 0 && offset != kNoOffset ? *xrTime - offset : 0;
 }
 
 int64_t XrReader::toMonotonicNs(int64_t xrTime) {
@@ -175,6 +178,10 @@ int64_t XrReader::toMonotonicNs(int64_t xrTime) {
 
 int64_t XrReader::monotonicNsToXrTime(int64_t tNs) {
   std::shared_lock<std::shared_mutex> lock(handles_);
+  return toXrTime(tNs);
+}
+
+int64_t XrReader::toXrTime(int64_t tNs) {
   Impl& x = *impl();
   if (x.timespecToTime == nullptr) {
     return 0;
@@ -186,6 +193,7 @@ int64_t XrReader::monotonicNsToXrTime(int64_t tNs) {
   if (XR_FAILED(x.timespecToTime(x.instance, &ts, &out))) {
     return 0;
   }
+  xrMinusMonotonicNs_ = out - tNs;
   return out;
 }
 

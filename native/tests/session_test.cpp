@@ -414,6 +414,39 @@ TEST(Session, ForgetsTheDisplayTimeOfAnOldSession) {
   EXPECT_EQ(t, 0);
 }
 
+// Unity's main thread starts the session and calls write_frame: a stalled runtime must not cost it a
+// frame.
+TEST(Session, MakesNoRuntimeCallOnTheAppsThread) {
+  ml2rec::ManualClock clock;
+  PFN_xrWaitFrame waitFrame = fake_xr::install();
+  const std::string path = tempPath("ml2rec_mainthread");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
+                                                    ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS),
+            ML2REC_OK);
+  {
+    fake_xr::ForbidCalls forbid;
+    ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+    clock.waitForSleepers(kThreads);
+    for (int i = 0; i < 100; ++i) {
+      unityFrame(s, waitFrame, clock);
+      int64_t xr = 0, t = 0;
+      ASSERT_EQ(ml2rec_xr_predicted_display_time(&xr, &t), ML2REC_OK);
+      EXPECT_EQ(xr - t, fake_xr::kXrOffsetNs);
+    }
+    EXPECT_EQ(fake_xr::gForbiddenCalls, 0);
+  }
+  ml2rec_stream_stats st{};
+  for (int32_t i = 0; i < 3; ++i) {
+    ml2rec_session_get_stats(s, i, &st);
+    EXPECT_GT(st.frames_written, 80u) << i;
+  }
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
 TEST(Session, ReleasesTheEyeTrackerWhenItStops) {
   ml2rec::ManualClock clock;
   fake_xr::install();

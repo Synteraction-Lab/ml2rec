@@ -110,10 +110,10 @@ ML2REC_API int32_t ml2rec_xr_set_handles(const ml2rec_xr_handles* h) {
 
 ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* outXr, int64_t* outTNs) {
   return guarded("xr_predicted_display_time", [&] {
-    auto& xr = ml2rec::XrReader::get();
-    const int64_t t = xr.predictedDisplayXrTime();
-    if (outXr) *outXr = t;
-    if (outTNs) *outTNs = t > 0 ? xr.xrTimeToMonotonicNs(t) : 0;
+    int64_t xrTime = 0, tNs = 0;
+    ml2rec::XrReader::get().predictedDisplayTime(&xrTime, &tNs);
+    if (outXr) *outXr = xrTime;
+    if (outTNs) *outTNs = tNs;
     return ML2REC_OK;
   });
 }
