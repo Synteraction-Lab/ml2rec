@@ -175,6 +175,11 @@ const Record* TimeSyncStream::createConfigurationRecord() {
 }
 
 void TimeSyncStream::write(int64_t mono, int64_t domainNs) {
+  // Stopping writes two sets of pairs, which can be too close for the clock to tell apart.
+  if (mono <= lastMonotonicNs_) {
+    return;
+  }
+  lastMonotonicNs_ = mono;
   counters_.framesIn++;
   data_.monotonicTimestampNs.set(mono);
   data_.domainTimestampNs.set(domainNs);

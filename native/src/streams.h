@@ -64,6 +64,7 @@ class TimeSyncStream : public StreamBase {
   std::string domain_;
   layout::TimeSyncConfig config_;
   layout::TimeSyncData data_;
+  int64_t lastMonotonicNs_ = 0;
 };
 
 class UnityFrameStream : public StreamBase {
