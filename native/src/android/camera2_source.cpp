@@ -75,6 +75,7 @@ int Camera2Source::start(ANativeWindow* encoderSurface) {
     const camera_status_t ms = ACaptureRequest_setEntry_u8(request_, kTagMrCaptureMode, 1, &mode);
     if (ms != ACAMERA_OK) {
       LOGW("setting the MR capture mode failed: %d", ms);
+      return ML2REC_ERR_DEVICE;  // the camera would record its default composition
     }
   }
   sessionCallbacks_.context = this;
