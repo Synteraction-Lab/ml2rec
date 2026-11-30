@@ -74,8 +74,8 @@ of a Unity frame's main-thread time is waiting for the display, so that number i
 - **Camera2 is the only path.** It records CV (id 1) and MR (id 3) into the encoder's input Surface, with
   no CPU copy.
 - **Capture times.** Centre of exposure comes with every result; the sensor timestamp is 33.7 ms later
-  (median, from about 28 to 35 ms with the exposure) and its source is UNKNOWN. Frame-accuracy test:
-  906 of 906 presentation times match, 89 of 89 raw copies match their decoded frame, 906 of 906
+  (median, from about 28 to 35 ms with the exposure) and its source is UNKNOWN. Frame-accuracy test, a
+  30-second run: 906 of 906 presentation times match, 89 of 89 raw copies match their decoded frame, 906 of 906
   timecodes are read, worst residual 8.3 ms against one display refresh (16.7 ms).
 - **Ids 0, 1 and 3 share one camera.** Opening 3 shuts 0 down. An `AImageReader` next to the encoder on
   id 1 leaves one of the two outputs black. A reader on id 0 beside id 1 works, with CV only.
