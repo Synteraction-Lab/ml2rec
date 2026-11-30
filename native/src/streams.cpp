@@ -42,22 +42,13 @@ const Record* EyeGazeStream::createConfigurationRecord() {
 }
 
 void EyeGazeStream::write(const XrEyeSample& s) {
-  // The core polls faster than the tracker samples.
-  if (s.gaze.xrTime != 0 && lastXrTime_ != 0 && std::llabs(s.gaze.xrTime - lastXrTime_) < kSameSampleNs) {
+  // The core polls faster than the tracker samples. Without a sample time there is no sample.
+  const int64_t tNs = s.gaze.tNs;
+  if (tNs == 0 || std::llabs(s.gaze.xrTime - lastXrTime_) < kSameSampleNs || beforeStart(tNs)) {
     return;
   }
-  const int64_t tNs = s.gaze.tNs != 0 ? s.gaze.tNs : s.queryTNs;
-  if (tNs != 0 && beforeStart(tNs)) {
-    return;
-  }
+  lastXrTime_ = s.gaze.xrTime;
   counters_.framesIn++;
-  if (tNs == 0) {
-    counters_.framesDropped++;
-    return;
-  }
-  if (s.gaze.xrTime != 0) {
-    lastXrTime_ = s.gaze.xrTime;
-  }
   data_.trackerTimestampNs.set(tNs);
   data_.trackerXrTimeNs.set(s.gaze.xrTime);
   data_.queryTimestampNs.set(s.queryTNs);

@@ -21,9 +21,6 @@ constexpr int64_t kWriteDelayNs = 2000000000LL;
 // by several milliseconds. Polling at the tracker's own rate (once per Unity frame) reads some
 // samples twice and misses the next, so a core thread polls well above the fastest tracker rate.
 constexpr int64_t kEyePollPeriodNs = 2000000;
-// While the tracker gives no sample time (not ready, or an error), write its state at about this
-// rate so the stream still shows it.
-constexpr int64_t kEyeFallbackPeriodNs = 16666667;
 
 }  // namespace
 
@@ -246,17 +243,13 @@ void Session::pollEye() {
   nameThread("ml2rec-eye");
   XrReader& xr = XrReader::get();
   int64_t lastGazeXrTime = 0;
-  int64_t lastFallbackNs = 0;
   do {
     const uint64_t generation = xr.generation();
     const int64_t now = monotonicNs();
     const int64_t xrNow = xr.monotonicNsToXrTime(now);
     if (xrNow > 0 && eye_ != nullptr) {
       const int64_t gazeXrTime = xr.latestGazeXrTime(generation, xrNow);
-      const bool fresh = gazeXrTime != 0
-                             ? std::llabs(gazeXrTime - lastGazeXrTime) >= kSameSampleNs
-                             : now - lastFallbackNs >= kEyeFallbackPeriodNs;
-      if (fresh) {
+      if (gazeXrTime != 0 && std::llabs(gazeXrTime - lastGazeXrTime) >= kSameSampleNs) {
         XrEyeSample eye;
         if (xr.readEye(generation, xrNow, &eye) && generation == xr.generation()) {
           if (!eyeStaticDataWritten_) {
@@ -269,7 +262,6 @@ void Session::pollEye() {
           eye_->write(eye);
         }
         lastGazeXrTime = gazeXrTime;
-        lastFallbackNs = now;
       }
     }
     if (xrNow > 0 && gazeBehavior_ != nullptr) {

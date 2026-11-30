@@ -352,6 +352,45 @@ TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
   std::remove(path.c_str());
 }
 
+// A gaze without a sample time is no sample: stamped with the time of the poll, the first real sample
+// would seem to lie before it.
+TEST(Session, WritesNoGazeWithoutASampleTime) {
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  fake_xr::gNoSampleTime = true;
+  const std::string path = tempPath("ml2rec_notime");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreadsWithEye);
+  clock.advanceMs(500);
+  ml2rec_stream_stats st{};
+  ml2rec_session_get_stats(s, 0, &st);
+  EXPECT_EQ(st.frames_in, 0u);
+  fake_xr::gNoSampleTime = false;
+  clock.advanceMs(500);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  Counts counts;
+  Collector collector(counts);
+  for (auto id : reader.getStreams()) {
+    reader.setStreamPlayer(id, &collector);
+  }
+  reader.readAllRecords();
+  for (auto& [id, times] : counts.dataTimes) {
+    if (reader.getFlavor(id) != "magicleap2/eye_gaze") continue;
+    EXPECT_GE(times.size(), 29u);
+    for (size_t i = 1; i < times.size(); ++i) {
+      EXPECT_NEAR(times[i] - times[i - 1], 1.0 / 60, 1e-5);
+    }
+  }
+  std::remove(path.c_str());
+}
+
 // The display time predicted in a session that is gone means nothing in the next one.
 TEST(Session, ReadsNoHeadPoseAtAnOldSessionsDisplayTime) {
   ml2rec::ManualClock clock;
