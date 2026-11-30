@@ -165,7 +165,7 @@ typedef enum ml2rec_pixel_format {
 
 typedef enum ml2rec_time_source {
   ML2REC_TIME_MONOTONIC = 0,
-  ML2REC_TIME_MLTIME = 1,     /* Magic Leap MLTime (== XrTime) */
+  ML2REC_TIME_MLTIME = 1,     /* Magic Leap MLTime, as in Camera2's vendor tags; not XrTime */
   ML2REC_TIME_BOOTTIME = 2,
 } ml2rec_time_source;
 
