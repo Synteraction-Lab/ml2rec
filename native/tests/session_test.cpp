@@ -17,6 +17,7 @@
 #include <vrs/RecordFormatStreamPlayer.h>
 
 #include "fake_openxr.h"
+#include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
 
 namespace {
@@ -100,9 +101,24 @@ void writeEncoded(ml2rec_session* s, int32_t stream, uint32_t bytes) {
   ml2rec_video_write_encoded(s, stream, &f);
 }
 
+// The housekeeping thread and the eye poll thread of a session with eye streams.
+constexpr int kThreadsWithEye = 2;
+constexpr int kThreadsWithoutEye = 1;
+
+// One Unity frame: the runtime predicts its display, the app records it, 16 ms go by.
+void unityFrame(ml2rec_session* s, PFN_xrWaitFrame waitFrame, ml2rec::ManualClock& clock) {
+  fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
+  XrFrameState state{XR_TYPE_FRAME_STATE};
+  waitFrame(nullptr, nullptr, &state);
+  ml2rec_frame_input in{};
+  EXPECT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+  clock.advanceMs(16);
+}
+
 }  // namespace
 
 TEST(Session, WritesEveryStreamAndReadsBack) {
+  ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
   const std::string path = tempPath("ml2rec_session");
   ml2rec_session* s = nullptr;
@@ -120,16 +136,12 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
   int32_t video = -1;
   ASSERT_EQ(ml2rec_session_add_video(s, &vc, &video), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreadsWithEye);
 
   const int64_t t0 = ml2rec_clock_monotonic_ns();
   const std::vector<uint8_t> key = fakeNal(32, 200), delta = fakeNal(1, 100);
   for (int i = 0; i < 30; ++i) {
-    fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
-    XrFrameState state{XR_TYPE_FRAME_STATE};
-    waitFrame(nullptr, nullptr, &state);
-    ml2rec_frame_input in{};
-    in.unity_frame_count = i;
-    ASSERT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+    unityFrame(s, waitFrame, clock);
     ml2rec_encoded_frame f{};
     f.capture_t_ns = t0 + i * 33333333LL;
     f.frame_number = i;
@@ -138,7 +150,6 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     f.size = static_cast<uint32_t>(d.size());
     f.is_keyframe = i % 10 == 0;
     ASSERT_EQ(ml2rec_video_write_encoded(s, video, &f), ML2REC_OK);
-    std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }
   // A frame older than the last one must be dropped, not written out of order.
   ml2rec_encoded_frame late{};
@@ -172,18 +183,17 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     }
     return n;
   };
-  // Every sample of a 60 Hz tracker once, none before the configuration record, and no gap longer
-  // than 1.5 periods. Samples reach the core 50 ms late, so the first and last few are missing.
+  // Every sample of a 60 Hz tracker once, none before the configuration record, and no gap.
+  // Samples reach the core 50 ms late, so the first and last few are missing.
   const int eyeRecords = count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze");
-  EXPECT_GE(eyeRecords, 60 * seconds - 8);
-  EXPECT_LE(eyeRecords, 60 * seconds + 2);
+  EXPECT_GE(eyeRecords, 60 * seconds - 4);
+  EXPECT_LE(eyeRecords, 60 * seconds);
   for (auto& [id, times] : counts.dataTimes) {
     EXPECT_GE(times.front(), counts.configTime[id]) << reader.getFlavor(id);
     if (reader.getFlavor(id) == "magicleap2/eye_gaze" || reader.getFlavor(id) == "magicleap2/gaze_behavior") {
       for (size_t i = 1; i < times.size(); ++i) {
         const double dt = times[i] - times[i - 1];
-        EXPECT_GT(dt, 0.5 / 60) << reader.getFlavor(id) << " repeats a sample";
-        EXPECT_LT(dt, 1.5 / 60) << reader.getFlavor(id) << " skips a sample";
+        EXPECT_NEAR(dt, 1.0 / 60, 1e-5) << reader.getFlavor(id) << " repeats or skips a sample";
       }
     }
   }
@@ -202,6 +212,7 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
 }
 
 TEST(Session, WritesEyeStaticDataThatArrivesLate) {
+  ml2rec::ManualClock clock;
   fake_xr::install();
   fake_xr::gStaticDataFailures = 3;
   const std::string path = tempPath("ml2rec_static");
@@ -209,7 +220,8 @@ TEST(Session, WritesEyeStaticDataThatArrivesLate) {
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  clock.waitForSleepers(kThreadsWithEye);
+  clock.advanceMs(300);
   ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
   ml2rec_session_destroy(s);
 
@@ -264,6 +276,7 @@ TEST(Session, SavesTheBitrateItUses) {
 }
 
 TEST(Session, ReportsAStreamThatGivesNoData) {
+  ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
   fake_xr::gEyeTrackerDenied = true;
   ml2rec_xr_handles handles{0x1, 0x7, 0x3, 0};  // a new session, so the tracker is created again
@@ -275,6 +288,7 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
             ML2REC_OK);
   EXPECT_EQ(ml2rec_session_stream_count(s), 0);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreadsWithEye);
 
   std::map<std::string, int32_t> index;
   const int32_t count = ml2rec_session_stream_count(s);
@@ -297,12 +311,7 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
   };
   auto run = [&](int ms) {
     for (int i = 0; i < ms / 16; ++i) {
-      fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
-      XrFrameState frameState{XR_TYPE_FRAME_STATE};
-      waitFrame(nullptr, nullptr, &frameState);
-      ml2rec_frame_input in{};
-      ml2rec_session_write_frame(s, &in);
-      std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      unityFrame(s, waitFrame, clock);
     }
   };
   run(500);
@@ -324,6 +333,7 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
 }
 
 TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
+  ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
   ml2rec_xr_handles handles{0x1, 0x9, 0x3, 0};  // a new session: no tracker yet
   ml2rec_xr_set_handles(&handles);
@@ -333,12 +343,9 @@ TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_HEAD_POSE), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreadsWithoutEye);
   for (int i = 0; i < 5; ++i) {
-    fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
-    XrFrameState state{XR_TYPE_FRAME_STATE};
-    waitFrame(nullptr, nullptr, &state);
-    ml2rec_frame_input in{};
-    ASSERT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+    unityFrame(s, waitFrame, clock);
   }
   EXPECT_EQ(fake_xr::gEyeTrackersCreated, 0);
   ml2rec_stream_stats st{};
@@ -350,6 +357,7 @@ TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
 }
 
 TEST(Session, CallsNothingInADestroyedInstance) {
+  ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
   const std::string path = tempPath("ml2rec_instance");
   ml2rec_session* s = nullptr;
@@ -358,14 +366,10 @@ TEST(Session, CallsNothingInADestroyedInstance) {
                                                     ML2REC_XR_TIME_PAIRS),
             ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreadsWithEye);
   auto run = [&] {
     for (int i = 0; i < 10; ++i) {
-      fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
-      XrFrameState state{XR_TYPE_FRAME_STATE};
-      waitFrame(nullptr, nullptr, &state);
-      ml2rec_frame_input in{};
-      ml2rec_session_write_frame(s, &in);
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      unityFrame(s, waitFrame, clock);
     }
   };
   run();
@@ -378,7 +382,7 @@ TEST(Session, CallsNothingInADestroyedInstance) {
   fake_xr::install();  // a new instance: the eye stream goes on
   ml2rec_stream_stats before{}, after{};
   ml2rec_session_get_stats(s, 0, &before);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  clock.advanceMs(200);
   ml2rec_session_get_stats(s, 0, &after);
   EXPECT_GT(after.frames_written, before.frames_written);
   ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);

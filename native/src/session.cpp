@@ -1,7 +1,6 @@
 #include "session.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -21,7 +20,7 @@ constexpr double kWriteDelayS = 2.0;
 // The eye tracker keeps only its latest sample, and when that sample becomes available jitters
 // by several milliseconds. Polling at the tracker's own rate (once per Unity frame) reads some
 // samples twice and misses the next, so a core thread polls well above the fastest tracker rate.
-constexpr auto kEyePollPeriod = std::chrono::milliseconds(2);
+constexpr int64_t kEyePollPeriodNs = 2000000;
 // While the tracker gives no sample time (not ready, or an error), write its state at about this
 // rate so the stream still shows it.
 constexpr int64_t kEyeFallbackPeriodNs = 16666667;
@@ -152,7 +151,6 @@ int Session::startStreams(const std::string& path) {
   }
   writer_.autoWriteRecordsAsync([] { return nsToSeconds(monotonicNs()) - kWriteDelayS; }, 0.5);
   state_ = State::kRunning;
-  running_ = true;
   writeClockPairs();
   housekeeping_ = std::thread([this] { housekeeping(); });
   if (eye_ != nullptr || gazeBehavior_ != nullptr) {
@@ -162,8 +160,7 @@ int Session::startStreams(const std::string& path) {
 }
 
 void Session::joinThreads() {
-  running_ = false;
-  wake_.notify_all();
+  stopThreads_.set();
   if (housekeeping_.joinable()) {
     housekeeping_.join();
   }
@@ -228,12 +225,7 @@ void Session::checkFile() {
 
 void Session::housekeeping() {
   nameThread("ml2rec-house");
-  std::unique_lock<std::mutex> lock(wakeMutex_);
-  while (running_) {
-    wake_.wait_for(lock, std::chrono::seconds(1), [this] { return !running_.load(); });
-    if (!running_) {
-      break;
-    }
+  while (!stopThreads_.waitForNs(1000000000LL)) {
     writeClockPairs();
     for (auto& s : streams_) {
       s->updateHealth(monotonicNs());
@@ -248,7 +240,7 @@ void Session::pollEye() {
   XrReader& xr = XrReader::get();
   int64_t lastGazeXrTime = 0;
   int64_t lastFallbackNs = 0;
-  while (running_) {
+  do {
     const int64_t now = monotonicNs();
     const int64_t xrNow = xr.monotonicNsToXrTime(now);
     if (xrNow > 0 && eye_ != nullptr) {
@@ -278,8 +270,7 @@ void Session::pollEye() {
         gazeBehavior_->write(behavior);
       }
     }
-    std::this_thread::sleep_for(kEyePollPeriod);
-  }
+  } while (!stopThreads_.waitForNs(kEyePollPeriodNs));
 }
 
 int Session::writeFrame(const ml2rec_frame_input& in) {

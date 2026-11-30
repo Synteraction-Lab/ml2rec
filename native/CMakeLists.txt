@@ -33,9 +33,13 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
 include(VrsCore)
 
+# The host tests replace these with tests/manual_clock.cpp.
+set(ML2REC_CLOCK_SOURCES
+  src/clock.cpp
+  src/stop_event.cpp
+)
 set(ML2REC_SOURCES
   src/capi.cpp
-  src/clock.cpp
   src/session.cpp
   src/streams.cpp
   src/frame_matcher.cpp
@@ -51,7 +55,7 @@ if(ANDROID)
   )
 endif()
 
-add_library(ml2rec SHARED ${ML2REC_SOURCES})
+add_library(ml2rec SHARED ${ML2REC_SOURCES} ${ML2REC_CLOCK_SOURCES})
 target_include_directories(ml2rec
   PUBLIC include
   PRIVATE src)
@@ -71,22 +75,23 @@ endif()
 if(ML2REC_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
+  # The core with a clock that tests can drive.
+  add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} tests/manual_clock.cpp)
+  target_include_directories(ml2rec_test_core PUBLIC include src tests)
+  target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC)
+  target_compile_options(ml2rec_test_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  target_link_libraries(ml2rec_test_core PUBLIC vrs_core ml2rec_openxr_headers)
+
   add_executable(ml2rec_tests
     tests/frame_matcher_test.cpp
     tests/hevc_sps_test.cpp
-    src/frame_matcher.cpp
-    src/hevc_sps.cpp
     tests/video_stream_test.cpp
-    src/video_stream.cpp
-    src/clock.cpp
     tests/streams_test.cpp
-    src/streams.cpp
     tests/session_test.cpp
     tests/abi_test.cpp)
-  target_include_directories(ml2rec_tests PRIVATE src)
-  target_link_libraries(ml2rec_tests PRIVATE ml2rec vrs_core ml2rec_openxr_headers GTest::gtest_main)
+  target_link_libraries(ml2rec_tests PRIVATE ml2rec_test_core GTest::gtest_main)
   gtest_discover_tests(ml2rec_tests DISCOVERY_TIMEOUT 30)
 
   add_executable(ml2rec_write_synthetic tools/write_synthetic_main.cpp)
-  target_link_libraries(ml2rec_write_synthetic PRIVATE ml2rec ml2rec_openxr_headers)
+  target_link_libraries(ml2rec_write_synthetic PRIVATE ml2rec_test_core)
 endif()

@@ -1,0 +1,180 @@
+#include "manual_clock.h"
+
+#include <time.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <set>
+
+#include "clock.h"
+#include "stop_event.h"
+
+namespace ml2rec {
+namespace {
+
+constexpr int64_t kStartNs = 1000000000000LL;
+constexpr int64_t kRealtimeOffsetNs = 1700000000000000000LL;
+
+struct Sleeper {
+  int64_t deadlineNs = 0;
+  bool awake = false;
+};
+
+struct State {
+  std::mutex mutex;
+  std::condition_variable changed;
+  bool manual = false;
+  int64_t nowNs = kStartNs;
+  int64_t suspendedNs = 0;
+  std::set<Sleeper*> sleepers;
+  int running = 0;  // threads that have waited before and are not waiting now
+};
+
+State& state() {
+  static State* s = new State;  // outlives every thread
+  return *s;
+}
+
+// This thread's part in State::running.
+struct ThreadPart {
+  bool running = false;
+  void setRunning(bool value) {
+    if (value != running) {
+      state().running += value ? 1 : -1;
+      running = value;
+    }
+  }
+  ~ThreadPart() {
+    std::lock_guard<std::mutex> lock(state().mutex);
+    setRunning(false);
+    state().changed.notify_all();
+  }
+};
+thread_local ThreadPart gThisThread;
+
+int64_t readClock(clockid_t id) {
+  timespec ts{};
+  clock_gettime(id, &ts);
+  return timespecToNs(ts);
+}
+
+void waitOrAbort(std::unique_lock<std::mutex>& lock, const char* what, bool (*done)(int), int arg) {
+  if (!state().changed.wait_for(lock, std::chrono::seconds(20), [&] { return done(arg); })) {
+    std::fprintf(stderr, "ManualClock: timed out waiting for %s\n", what);
+    std::abort();
+  }
+}
+
+bool noneRunning(int) { return state().running == 0; }
+bool enoughSleepers(int n) { return static_cast<int>(state().sleepers.size()) >= n; }
+
+}  // namespace
+
+int64_t monotonicNs() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  return state().manual ? state().nowNs : readClock(CLOCK_MONOTONIC);
+}
+
+int64_t boottimeNs() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  return state().manual ? state().nowNs + state().suspendedNs : readClock(CLOCK_MONOTONIC);
+}
+
+int64_t realtimeNs() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  return state().manual ? state().nowNs + kRealtimeOffsetNs : readClock(CLOCK_REALTIME);
+}
+
+void StopEvent::set() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  set_ = true;
+  state().changed.notify_all();
+}
+
+bool StopEvent::isSet() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  return set_;
+}
+
+bool StopEvent::waitForNs(int64_t ns) {
+  State& s = state();
+  std::unique_lock<std::mutex> lock(s.mutex);
+  if (!s.manual) {
+    s.changed.wait_for(lock, std::chrono::nanoseconds(ns), [&] { return set_; });
+    return set_;
+  }
+  if (set_) {
+    return true;
+  }
+  Sleeper me;
+  me.deadlineNs = s.nowNs + ns;
+  s.sleepers.insert(&me);
+  gThisThread.setRunning(false);
+  s.changed.notify_all();
+  s.changed.wait(lock, [&] { return set_ || me.awake || !s.manual; });
+  s.sleepers.erase(&me);
+  if (!me.awake) {
+    gThisThread.setRunning(true);
+  } else {
+    gThisThread.running = true;  // counted by whoever woke it
+  }
+  return set_;
+}
+
+ManualClock::ManualClock() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  if (state().manual) {
+    std::fprintf(stderr, "ManualClock: only one at a time\n");
+    std::abort();
+  }
+  state().manual = true;
+  state().nowNs = kStartNs;
+  state().suspendedNs = 0;
+}
+
+ManualClock::~ManualClock() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  state().manual = false;
+  state().changed.notify_all();
+}
+
+void ManualClock::waitForSleepers(int count) {
+  std::unique_lock<std::mutex> lock(state().mutex);
+  waitOrAbort(lock, "threads to wait", &enoughSleepers, count);
+}
+
+void ManualClock::advanceNs(int64_t ns) {
+  State& s = state();
+  std::unique_lock<std::mutex> lock(s.mutex);
+  const int64_t target = s.nowNs + ns;
+  while (true) {
+    waitOrAbort(lock, "a running thread", &noneRunning, 0);
+    int64_t next = target;
+    for (const Sleeper* sleeper : s.sleepers) {
+      if (sleeper->deadlineNs < next) next = sleeper->deadlineNs;
+    }
+    if (next > s.nowNs) s.nowNs = next;
+    bool woke = false;
+    for (Sleeper* sleeper : s.sleepers) {
+      if (!sleeper->awake && sleeper->deadlineNs <= s.nowNs) {
+        sleeper->awake = true;
+        ++s.running;
+        woke = true;
+      }
+    }
+    if (!woke && s.nowNs >= target) {
+      return;
+    }
+    s.changed.notify_all();
+  }
+}
+
+void ManualClock::suspendNs(int64_t ns) {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  state().suspendedNs += ns;
+}
+
+}  // namespace ml2rec

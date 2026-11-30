@@ -44,15 +44,13 @@ def test_gaze_fields(synthetic):
     np.testing.assert_allclose(g["left/origin_in_head_m"][:, 0], -0.032, atol=1e-6)
     np.testing.assert_allclose(g["fixation_point_in_head_m"][:, 2], -1.0, atol=1e-6)
     # The fake tracker's samples become available 50 ms after they are taken, and the core polls
-    # every 2 ms. The query time is read before the call, so on a busy machine a sample can seem
-    # younger.
+    # every 2 ms. The tracker reports a sample's time with a microsecond of jitter.
     lag = g["query_timestamp_ns"] - g["tracker_timestamp_ns"]
-    assert lag.min() >= 49e6
-    assert np.median(lag) < 55e6
+    assert lag.min() >= 50e6 - 1000
+    assert lag.max() <= 52e6
     # Every sample once: no repeats, no skips.
     dt = np.diff(g["tracker_timestamp_ns"])
-    assert dt.min() > 8e6
-    assert dt.max() < 25e6
+    np.testing.assert_allclose(dt, 1e9 / 60, atol=1100)
 
 
 def test_the_index_counts_every_record(synthetic):

@@ -2,7 +2,6 @@
 #pragma once
 
 #include <atomic>
-#include <condition_variable>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -13,6 +12,7 @@
 
 #include <vrs/RecordFileWriter.h>
 
+#include "stop_event.h"
 #include "streams.h"
 #include "video_stream.h"
 
@@ -76,12 +76,10 @@ class Session {
   int64_t nextUnityPairNs_ = 0;
 
   vrs::RecordFileWriter writer_;
-  std::atomic<bool> running_{false};
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
   std::thread eyePoll_;
-  std::mutex wakeMutex_;
-  std::condition_variable wake_;
+  StopEvent stopThreads_;
 };
 
 }  // namespace ml2rec

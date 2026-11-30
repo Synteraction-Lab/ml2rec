@@ -1,0 +1,27 @@
+// The test build's clock. It is the real one until a test makes a ManualClock: from then on time
+// stands still until the test advances it, and the core's timed waits (StopEvent) wait on it.
+#pragma once
+
+#include <cstdint>
+
+namespace ml2rec {
+
+class ManualClock {
+ public:
+  ManualClock();
+  ~ManualClock();
+
+  // Waits until this many core threads are in a timed wait. Call it once the core has started its
+  // threads: a thread takes part from its first wait on.
+  void waitForSleepers(int count);
+
+  // Moves the time on. Every thread whose wait ends on the way wakes at its own moment and runs until
+  // it waits again or exits, before time moves further.
+  void advanceNs(int64_t ns);
+  void advanceMs(int64_t ms) { advanceNs(ms * 1000000); }
+
+  // Moves BOOTTIME on against MONOTONIC, as a sleep does.
+  void suspendNs(int64_t ns);
+};
+
+}  // namespace ml2rec

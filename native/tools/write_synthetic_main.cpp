@@ -2,16 +2,17 @@
 // OpenXR runtime at 60 Hz, plus one or two pre-encoded video streams. The video input is a
 // packet file: repeated [uint32 size][uint8 keyframe][size bytes], one encoded frame each.
 //
+// Time is simulated, so the file does not depend on how busy the machine is.
+//
 // usage: ml2rec_write_synthetic out.vrs packets.bin fps [packets_mr.bin]
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <thread>
 #include <vector>
 
 #include "ml2rec/ml2rec.h"
 #include "../tests/fake_openxr.h"
+#include "../tests/manual_clock.h"
 
 namespace {
 
@@ -54,6 +55,7 @@ int main(int argc, char** argv) {
   const std::vector<Packet> cv = readPackets(argv[2]);
   const std::vector<Packet> mr = argc > 4 ? readPackets(argv[4]) : std::vector<Packet>{};
   const float fps = std::strtof(argv[3], nullptr);
+  ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
 
   ml2rec_session* s = nullptr;
@@ -76,6 +78,7 @@ int main(int argc, char** argv) {
     check(ml2rec_session_add_video(s, &vc, &mrStream), "add mr");
   }
   check(ml2rec_session_start(s, argv[1]), "start");
+  clock.waitForSleepers(2);  // the housekeeping and eye threads
 
   // 60 Hz frames; video frames at fps, stamped on the same clock.
   const int64_t t0 = ml2rec_clock_monotonic_ns();
@@ -84,8 +87,7 @@ int main(int argc, char** argv) {
   size_t nextVideo = 0;
   for (int64_t i = 0; i * frameS < durationS; ++i) {
     const int64_t now = t0 + static_cast<int64_t>(i * frameS * 1e9);
-    const int64_t wait = now - ml2rec_clock_monotonic_ns();
-    if (wait > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
+    clock.advanceNs(now - ml2rec_clock_monotonic_ns());
     fake_xr::gDisplayTime = now + 30000000 + fake_xr::kXrOffsetNs;  // display 30 ms ahead
     XrFrameState state{XR_TYPE_FRAME_STATE};
     waitFrame(reinterpret_cast<XrSession>(0x2), nullptr, &state);
