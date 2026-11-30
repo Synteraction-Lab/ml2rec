@@ -433,7 +433,7 @@ TEST(Session, MakesNoRuntimeCallOnTheAppsThread) {
       unityFrame(s, waitFrame, clock);
       int64_t xr = 0, t = 0;
       ASSERT_EQ(ml2rec_xr_predicted_display_time(&xr, &t), ML2REC_OK);
-      EXPECT_EQ(xr - t, fake_xr::kXrOffsetNs);
+      EXPECT_EQ(xr - t, fake_xr::gXrOffsetNs);
     }
     EXPECT_EQ(fake_xr::gForbiddenCalls, 0);
   }

@@ -17,6 +17,7 @@ namespace {
 
 PFN_xrGetInstanceProcAddr gRuntimeGetInstanceProcAddr = nullptr;
 PFN_xrWaitFrame gRuntimeWaitFrame = nullptr;
+PFN_xrEndFrame gRuntimeEndFrame = nullptr;
 
 XRAPI_ATTR XrResult XRAPI_CALL hookedWaitFrame(XrSession session, const XrFrameWaitInfo* info,
                                                XrFrameState* state) {
@@ -27,12 +28,42 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedWaitFrame(XrSession session, const XrFrameW
   return result;
 }
 
+XRAPI_ATTR XrResult XRAPI_CALL hookedEndFrame(XrSession session, const XrFrameEndInfo* info) {
+  const bool capture = info != nullptr && XrReader::get().capturesRendered();
+  for (uint32_t i = 0; capture && i < info->layerCount; ++i) {
+    const XrCompositionLayerBaseHeader* layer = info->layers[i];
+    if (layer == nullptr || layer->type != XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+      continue;
+    }
+    const auto* projection = reinterpret_cast<const XrCompositionLayerProjection*>(layer);
+    XrRenderedSample sample;
+    sample.viewCount = projection->viewCount < 2 ? projection->viewCount : 2;
+    for (uint32_t v = 0; v < sample.viewCount; ++v) {
+      const XrCompositionLayerProjectionView& view = projection->views[v];
+      sample.views[v].position = {view.pose.position.x, view.pose.position.y, view.pose.position.z};
+      sample.views[v].orientation = {view.pose.orientation.x, view.pose.orientation.y,
+                                     view.pose.orientation.z, view.pose.orientation.w};
+      const float fov[4] = {view.fov.angleLeft, view.fov.angleRight, view.fov.angleUp,
+                            view.fov.angleDown};
+      std::memcpy(sample.views[v].fov, fov, sizeof(fov));
+    }
+    XrReader::get().onEndFrame(info->displayTime, reinterpret_cast<uint64_t>(projection->space),
+                               &sample);
+    break;  // the first is the app's own
+  }
+  return gRuntimeEndFrame(session, info);
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL hookedGetInstanceProcAddr(XrInstance instance, const char* name,
                                                          PFN_xrVoidFunction* function) {
   const XrResult result = gRuntimeGetInstanceProcAddr(instance, name, function);
   if (XR_SUCCEEDED(result) && name != nullptr && std::strcmp(name, "xrWaitFrame") == 0) {
     gRuntimeWaitFrame = reinterpret_cast<PFN_xrWaitFrame>(*function);
     *function = reinterpret_cast<PFN_xrVoidFunction>(&hookedWaitFrame);
+  }
+  if (XR_SUCCEEDED(result) && name != nullptr && std::strcmp(name, "xrEndFrame") == 0) {
+    gRuntimeEndFrame = reinterpret_cast<PFN_xrEndFrame>(*function);
+    *function = reinterpret_cast<PFN_xrVoidFunction>(&hookedEndFrame);
   }
   return result;
 }
@@ -128,6 +159,7 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x.eyeTracker = XR_NULL_HANDLE;
   }
   x.appSpace = reinterpret_cast<XrSpace>(appSpace);
+  appSpace_ = appSpace;
   if (x.session != XR_NULL_HANDLE && x.viewSpace == XR_NULL_HANDLE &&
       x.createReferenceSpace != nullptr) {
     XrReferenceSpaceCreateInfo info{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
@@ -225,6 +257,28 @@ bool XrReader::staticData(uint64_t generation, float* eyeWidthMax, float* eyeHei
   *eyeWidthMax = data.eyeWidthMax;
   *eyeHeightMax = data.eyeHeightMax;
   return true;
+}
+
+void XrReader::captureRendered(bool on) {
+  if (on) {  // what an earlier recording left
+    XrRenderedSample old;
+    while (nextRendered(&old)) {
+    }
+    renderedDrops_ = 0;
+  }
+  captureRendered_ = on;
+}
+
+bool XrReader::nextRendered(XrRenderedSample* out) { return rendered_.pop(out); }
+
+void XrReader::onEndFrame(int64_t displayXrTime, uint64_t space, XrRenderedSample* sample) {
+  sample->generation = generation_;
+  sample->displayXrTime = displayXrTime;
+  sample->submitTNs = monotonicNs();
+  sample->inAppSpace = space == appSpace_;
+  if (!rendered_.push(*sample)) {
+    ++renderedDrops_;
+  }
 }
 
 void XrReader::releaseEyeTracker() {

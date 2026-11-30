@@ -37,6 +37,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
 | `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
 | `head_pose` | 371-1 | `magicleap2/head` | `HeadPoseConfig` | `HeadPose` |
+| `rendered_pose` | 371-2 | `magicleap2/rendered` | none | `RenderedPose` (only if asked for) |
 | `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265, Annex-B; keyframes start with their parameter sets; camera frames are full range BT.601, 0-255, cropped to the picture size, and H.265 streams are labelled so) |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
@@ -186,6 +187,25 @@ interpolates between them is not known. (Version 1 was a prediction for the disp
 | `linear_velocity_in_world_m_per_s` | float32[3] |  |
 | `angular_velocity_in_world_rad_per_s` | float32[3] |  |
 | `xr_result` | int32 |  |
+
+### RenderedPose (version 1)
+
+The two views the app submitted to `xrEndFrame`: what was on the display, which is not the measured head
+pose. In `world` only if `in_app_space` is true.
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 | The display time they were rendered for. |
+| `xr_time_ns` | int64 |  |
+| `submit_timestamp_ns` | int64 |  |
+| `in_app_space` | bool | Whether the app rendered in the app space. |
+| `view_count` | uint32 |  |
+| `T_world_leftview_txyz_m` | float32[3] |  |
+| `T_world_leftview_qxyzw` | float32[4] |  |
+| `leftview_fov_left_right_up_down_rad` | float32[4] | Angles from the view's axis, as OpenXR gives them. |
+| `T_world_rightview_txyz_m` | float32[3] |  |
+| `T_world_rightview_qxyzw` | float32[4] |  |
+| `rightview_fov_left_right_up_down_rad` | float32[4] |  |
 
 ### TimeSyncConfig (version 1)
 

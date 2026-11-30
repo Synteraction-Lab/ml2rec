@@ -62,7 +62,8 @@ int main(int argc, char** argv) {
   check(ml2rec_session_create(&s), "create");
   check(ml2rec_session_set_tag(s, "app", "ml2rec_write_synthetic"), "tag");
   check(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
-                                                ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS),
+                                                ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS |
+                                                ML2REC_XR_RENDERED_POSE),
         "xr");
   ml2rec_video_config vc{};
   vc.kind = ML2REC_VIDEO_RGB_CV;
@@ -94,10 +95,11 @@ int main(int argc, char** argv) {
     in.unity_realtime_s = static_cast<double>(now - t0) * 1e-9;
     in.unity_delta_time_s = static_cast<float>(frameS);
     check(ml2rec_session_write_frame(s, &in), "write frame");
+    fake_xr::endFrame(now + 30000000);
     while (nextVideo < cv.size() && t0 + static_cast<int64_t>(nextVideo / fps * 1e9) <= now) {
       ml2rec_encoded_frame f{};
       f.capture_t_ns = t0 + static_cast<int64_t>(nextVideo / fps * 1e9);
-      f.raw_capture_time_ns = f.capture_t_ns + fake_xr::kXrOffsetNs;
+      f.raw_capture_time_ns = f.capture_t_ns + fake_xr::gXrOffsetNs;
       f.frame_number = nextVideo;
       f.data = cv[nextVideo].data.data();
       f.size = static_cast<uint32_t>(cv[nextVideo].data.size());

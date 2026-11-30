@@ -97,6 +97,7 @@ if(ML2REC_BUILD_TESTS)
     tests/fake_file.cpp
     tests/monotonic_condition_test.cpp
     tests/head_pose_test.cpp
+    tests/rendered_pose_test.cpp
     tests/sampler_test.cpp
     tests/streams_test.cpp
     tests/xr_reader_test.cpp

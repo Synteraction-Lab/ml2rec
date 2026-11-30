@@ -172,6 +172,23 @@ struct HeadPose : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
+// The poses and fields of view the app rendered with. `T_world_*` only if in_app_space is true.
+struct RenderedPose : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> xrTimeNs{"xr_time_ns"};
+  vrs::DataPieceValue<int64_t> submitTimestampNs{"submit_timestamp_ns"};
+  vrs::DataPieceValue<vrs::Bool> inAppSpace{"in_app_space"};
+  vrs::DataPieceValue<uint32_t> viewCount{"view_count"};
+  vrs::DataPieceValue<vrs::Point3Df> tWorldLeftTxyz{"T_world_leftview_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tWorldLeftQxyzw{"T_world_leftview_qxyzw"};
+  vrs::DataPieceArray<float> leftFovRad{"leftview_fov_left_right_up_down_rad", 4};
+  vrs::DataPieceValue<vrs::Point3Df> tWorldRightTxyz{"T_world_rightview_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tWorldRightQxyzw{"T_world_rightview_qxyzw"};
+  vrs::DataPieceArray<float> rightFovRad{"rightview_fov_left_right_up_down_rad", 4};
+  vrs::AutoDataLayoutEnd end;
+};
+
 // One stream per clock domain: the same instant on CLOCK_MONOTONIC and in the domain.
 struct TimeSyncConfig : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;

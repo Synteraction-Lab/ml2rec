@@ -101,6 +101,7 @@ int Session::startStreams(const std::string& path) {
   if (xrFlags_ & ML2REC_XR_EYE_GAZE) add<EyeGazeStream>();
   if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) add<GazeBehaviorStream>();
   if (xrFlags_ & ML2REC_XR_HEAD_POSE) add<HeadPoseStream>(headPoseRateHz_);
+  if (xrFlags_ & ML2REC_XR_RENDERED_POSE) add<RenderedPoseStream>();
   unity_ = add<UnityFrameStream>();
   boottime_ = add<TimeSyncStream>("BOOTTIME");
   realtime_ = add<TimeSyncStream>("REALTIME");

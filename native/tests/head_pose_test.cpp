@@ -81,7 +81,7 @@ TEST_F(HeadPose, IsEvenlySpacedAndInThePast) {
       if (i > 0) EXPECT_NEAR(p.times[i] - p.times[i - 1], 1e9 / rate, 1);
       EXPECT_GE(p.queries[i] - p.times[i], 100000000);
       EXPECT_LE(p.queries[i] - p.times[i], 200000000);
-      EXPECT_EQ(p.xrTimes[i] - p.times[i], fake_xr::kXrOffsetNs);
+      EXPECT_EQ(p.xrTimes[i] - p.times[i], fake_xr::gXrOffsetNs);
       // The pose of the time asked for.
       const float yaw = fake_xr::headYaw(p.xrTimes[i]);
       EXPECT_NEAR(p.orientations[i].y(), std::sin(yaw / 2), 1e-4);

@@ -1,5 +1,5 @@
 // A fake OpenXR runtime for host tests: just enough of the API for XrReader, with a gaze that
-// sweeps sideways and a head that turns slowly. XrTime is CLOCK_MONOTONIC + kXrOffsetNs.
+// sweeps sideways and a head that turns slowly. XrTime is CLOCK_MONOTONIC + gXrOffsetNs.
 //
 // Time comes from the core's clock, so a test's ManualClock drives the runtime too.
 //
@@ -24,6 +24,8 @@
 namespace fake_xr {
 
 constexpr int64_t kXrOffsetNs = 5000000000LL;
+// ML2's is 0: its XrTime is CLOCK_MONOTONIC.
+inline std::atomic<int64_t> gXrOffsetNs{kXrOffsetNs};
 constexpr int64_t kTrackerPeriodNs = 16666667;
 constexpr int64_t kTrackerLatencyNs = 50000000;
 inline XrTime gDisplayTime = 0;
@@ -61,7 +63,7 @@ struct ForbidCalls {
 // The time of the latest tracker sample available now, as this call reports it.
 inline XrTime trackerSampleTime() {
   const int64_t sample = (ml2rec_clock_monotonic_ns() - kTrackerLatencyNs) / kTrackerPeriodNs * kTrackerPeriodNs;
-  return sample + kXrOffsetNs + (gTrackerCalls++ % 2) * 1000;
+  return sample + gXrOffsetNs + (gTrackerCalls++ % 2) * 1000;
 }
 
 inline XrQuaternionf yaw(float rad) { return {0, std::sin(rad / 2), 0, std::cos(rad / 2)}; }
@@ -94,7 +96,7 @@ inline XrResult XRAPI_CALL locateSpace(XrSpace, XrSpace, XrTime t, XrSpaceLocati
 
 inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
   countCall();
-  const int64_t ns = t - kXrOffsetNs;
+  const int64_t ns = t - gXrOffsetNs;
   ts->tv_sec = ns / 1000000000LL;
   ts->tv_nsec = ns % 1000000000LL;
   return XR_SUCCESS;
@@ -105,7 +107,7 @@ inline std::atomic<int> gTimespecToTimeCalls{0};
 inline XrResult XRAPI_CALL timespecToTime(XrInstance, const timespec* ts, XrTime* t) {
   countCall();
   ++gTimespecToTimeCalls;
-  *t = static_cast<int64_t>(ts->tv_sec) * 1000000000LL + ts->tv_nsec + kXrOffsetNs;
+  *t = static_cast<int64_t>(ts->tv_sec) * 1000000000LL + ts->tv_nsec + gXrOffsetNs;
   return XR_SUCCESS;
 }
 
@@ -200,6 +202,12 @@ inline XrResult XRAPI_CALL waitFrame(XrSession, const XrFrameWaitInfo*, XrFrameS
   return XR_SUCCESS;
 }
 
+inline std::atomic<int> gFramesEnded{0};
+inline XrResult XRAPI_CALL endFrame(XrSession, const XrFrameEndInfo*) {
+  ++gFramesEnded;
+  return XR_SUCCESS;
+}
+
 inline XrResult XRAPI_CALL getInstanceProcAddr(XrInstance, const char* name,
                                                PFN_xrVoidFunction* f) {
   struct Entry {
@@ -219,6 +227,7 @@ inline XrResult XRAPI_CALL getInstanceProcAddr(XrInstance, const char* name,
       {"xrGetEyeTrackerGazeBehaviorML", reinterpret_cast<PFN_xrVoidFunction>(&behavior)},
       {"xrGetEyeTrackerPosesML", reinterpret_cast<PFN_xrVoidFunction>(&poses)},
       {"xrWaitFrame", reinterpret_cast<PFN_xrVoidFunction>(&waitFrame)},
+      {"xrEndFrame", reinterpret_cast<PFN_xrVoidFunction>(&endFrame)},
   };
   for (const Entry& e : kEntries) {
     if (std::strcmp(e.name, name) == 0) {
@@ -237,9 +246,35 @@ inline void setHandles(uint64_t session, uint64_t appSpace = 0x3) {
 
 // One frame of the app: the runtime predicts that it is displayed at the time given.
 inline void waitForFrame(PFN_xrWaitFrame waitFrame, int64_t displayTNs) {
-  gDisplayTime = displayTNs + kXrOffsetNs;
+  gDisplayTime = displayTNs + gXrOffsetNs;
   XrFrameState state{XR_TYPE_FRAME_STATE};
   waitFrame(nullptr, nullptr, &state);
+}
+
+inline PFN_xrEndFrame gHookedEndFrame = nullptr;
+constexpr float kHalfEyeDistanceM = 0.032f;
+
+// The app submits two views for a display time, as it rendered them.
+inline void endFrame(int64_t displayTNs, uint64_t space = 0x3) {
+  XrCompositionLayerProjectionView views[2]{};
+  for (int i = 0; i < 2; ++i) {
+    views[i].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+    views[i].pose.orientation = yaw(headYaw(displayTNs + gXrOffsetNs));
+    views[i].pose.position = {i == 0 ? -kHalfEyeDistanceM : kHalfEyeDistanceM, 1.6f, 0};
+    views[i].fov = {-0.6f, 0.5f, 0.4f, -0.3f};
+  }
+  XrCompositionLayerProjection layer{};
+  layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
+  layer.space = reinterpret_cast<XrSpace>(space);
+  layer.viewCount = 2;
+  layer.views = views;
+  const auto* base = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer);
+  XrFrameEndInfo info{};
+  info.type = XR_TYPE_FRAME_END_INFO;
+  info.displayTime = displayTNs + gXrOffsetNs;
+  info.layerCount = 1;
+  info.layers = &base;
+  gHookedEndFrame(nullptr, &info);
 }
 
 // Hooks the fake runtime through ml2rec, as the C# feature does, and hands over the handles.
@@ -249,6 +284,9 @@ inline PFN_xrWaitFrame install() {
       ml2rec_xr_hook_get_instance_proc_addr(reinterpret_cast<void*>(&getInstanceProcAddr)));
   PFN_xrVoidFunction wait = nullptr;
   hooked(reinterpret_cast<XrInstance>(0x1), "xrWaitFrame", &wait);
+  PFN_xrVoidFunction end = nullptr;
+  hooked(reinterpret_cast<XrInstance>(0x1), "xrEndFrame", &end);
+  gHookedEndFrame = reinterpret_cast<PFN_xrEndFrame>(end);
   setHandles(0x2);
   return reinterpret_cast<PFN_xrWaitFrame>(wait);
 }

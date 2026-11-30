@@ -96,7 +96,7 @@ TEST_F(SamplerTest, GivesBothClocksAndTheSession) {
   Recorded stream(4000000);
   run({&stream}, 20);
   for (const SampleTime& call : stream.calls()) {
-    EXPECT_EQ(call.xrTime - call.tNs, fake_xr::kXrOffsetNs);
+    EXPECT_EQ(call.xrTime - call.tNs, fake_xr::gXrOffsetNs);
     EXPECT_EQ(call.generation, XrReader::get().generation());
   }
 }

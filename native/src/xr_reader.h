@@ -7,6 +7,8 @@
 #include <mutex>
 #include <shared_mutex>
 
+#include "spsc_queue.h"
+
 namespace ml2rec {
 
 struct Vec3f {
@@ -78,6 +80,20 @@ struct XrHeadSample {
   Vec3f linearVelocity, angularVelocity;
 };
 
+// The views the app submitted for one display time, from xrEndFrame.
+struct XrRenderedSample {
+  uint64_t generation = 0;
+  int64_t displayXrTime = 0;
+  int64_t submitTNs = 0;
+  bool inAppSpace = false;
+  uint32_t viewCount = 0;
+  struct View {
+    Vec3f position;
+    Quatf orientation;
+    float fov[4] = {0, 0, 0, 0};  // left, right, up, down, in radians
+  } views[2];
+};
+
 class XrReader {
  public:
   static XrReader& get();
@@ -105,7 +121,17 @@ class XrReader {
   // The next read starts the tracker again.
   void releaseEyeTracker();
 
-  // Called by the hook.
+  // While on, the frames the app submits wait for nextRendered(). One stream at a time.
+  void captureRendered(bool on);
+  // False when none waits. One thread at a time.
+  bool nextRendered(XrRenderedSample* out);
+  // Frames that found no room, since the last call.
+  uint64_t takeRenderedDrops() { return renderedDrops_.exchange(0); }
+
+  bool capturesRendered() const { return captureRendered_; }
+
+  // Called by the hooks. The second never waits: it is on the app's render path.
+  void onEndFrame(int64_t displayXrTime, uint64_t space, XrRenderedSample* sample);
   void onWaitFrame(int64_t predictedDisplayTime) { predictedDisplayTime_.store(predictedDisplayTime); }
 
  private:
@@ -127,6 +153,10 @@ class XrReader {
   std::atomic<int64_t> predictedDisplayTime_{0};
   static constexpr int64_t kNoOffset = INT64_MIN;
   std::atomic<int64_t> xrMinusMonotonicNs_{kNoOffset};
+  std::atomic<uint64_t> appSpace_{0};
+  std::atomic<bool> captureRendered_{false};
+  std::atomic<uint64_t> renderedDrops_{0};
+  SpscQueue<XrRenderedSample, 64> rendered_;
   std::atomic<uint64_t> generation_{0};  // changes while handles_ is held exclusively
 };
 

@@ -221,6 +221,61 @@ void HeadPoseStream::write(const XrHeadSample& s, int64_t queryTNs) {
   writeData(s.tNs, data_);
 }
 
+// ---- Rendered pose ----------------------------------------------------------------------------
+
+RenderedPoseStream::RenderedPoseStream()
+    : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/rendered", "rendered_pose") {
+  setTag("pose", "the views submitted to xrEndFrame, in the app space, right-handed, metres");
+  setTag("timestamp_meaning", "the display time they were rendered for");
+  addLayout(Record::Type::DATA, data_);
+}
+
+int RenderedPoseStream::start() {
+  XrReader::get().captureRendered(true);
+  return StreamBase::start();
+}
+
+void RenderedPoseStream::stopSource() { XrReader::get().captureRendered(false); }
+
+void RenderedPoseStream::drain() { writeWaiting(); }
+
+int64_t RenderedPoseStream::sample(const SampleTime& now) {
+  xrMinusTNs_ = now.xrTime - now.tNs;
+  writeWaiting();
+  return kWithAnyWake;
+}
+
+void RenderedPoseStream::writeWaiting() {
+  XrReader& xr = XrReader::get();
+  const uint64_t lost = xr.takeRenderedDrops();
+  counters_.framesIn += lost;
+  counters_.framesDropped += lost;
+  XrRenderedSample s;
+  while (xr.nextRendered(&s)) {
+    if (s.generation != xr.generation() || !xrMinusTNs_) {
+      continue;
+    }
+    const int64_t tNs = s.displayXrTime - *xrMinusTNs_;
+    if (beforeStart(tNs) || s.displayXrTime <= lastXrTime_) {
+      continue;
+    }
+    lastXrTime_ = s.displayXrTime;
+    counters_.framesIn++;
+    data_.captureTimestampNs.set(tNs);
+    data_.xrTimeNs.set(s.displayXrTime);
+    data_.submitTimestampNs.set(s.submitTNs);
+    data_.inAppSpace.set(s.inAppSpace);
+    data_.viewCount.set(s.viewCount);
+    data_.tWorldLeftTxyz.set(p3(s.views[0].position));
+    data_.tWorldLeftQxyzw.set(q4(s.views[0].orientation));
+    data_.leftFovRad.set(s.views[0].fov, 4);
+    data_.tWorldRightTxyz.set(p3(s.views[1].position));
+    data_.tWorldRightQxyzw.set(q4(s.views[1].orientation));
+    data_.rightFovRad.set(s.views[1].fov, 4);
+    writeData(tNs, data_);
+  }
+}
+
 // ---- Time pairs -------------------------------------------------------------------------------
 
 TimeSyncStream::TimeSyncStream(std::string domain)

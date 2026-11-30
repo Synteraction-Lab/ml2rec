@@ -2,6 +2,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "layouts.h"
@@ -60,6 +61,23 @@ class HeadPoseStream : public StreamBase, public Sampled {
   int64_t next_ = 0;      // index of the next pose
   layout::HeadPoseConfig config_;
   layout::HeadPose data_;
+};
+
+// The poses the app rendered with, as it submitted them.
+class RenderedPoseStream : public StreamBase, public Sampled {
+ public:
+  RenderedPoseStream();
+  int start() override;
+  void stopSource() override;
+  void drain() override;
+  int64_t sample(const SampleTime& now) override;
+
+ private:
+  void writeWaiting();
+
+  std::optional<int64_t> xrMinusTNs_;  // none until the sampler has called
+  int64_t lastXrTime_ = 0;
+  layout::RenderedPose data_;
 };
 
 // One stream per clock domain, once a second: pairs of (t_ns on MONOTONIC, the same instant in the domain).
