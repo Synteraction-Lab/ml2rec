@@ -7,6 +7,7 @@
 //     streams=cv,mr              which RGB streams (default cv,mr)
 //     width, height, fps, bitrate, duration (s), target (0/1)
 //     text=0                     no text while recording, unless something fails
+//     repeat=N                   N recordings in a row, in recording_00.vrs and so on
 //     cues=1                     eye test: hold still, turn, nod, a third of the duration each
 using System;
 using System.Collections;
@@ -145,8 +146,27 @@ namespace Ml2Rec.DeviceTest
             report.Append($"{what}: {(double)grown / frames:F0} B/frame over {frames} frames, {GC.CollectionCount(0) - collections} collections\n");
         }
 
+        string recordProblems;
+
         IEnumerator RunRecording(string mode)
         {
+            int repeat = ArgI("repeat", 1);
+            string problems = "";
+            for (int i = 0; i < repeat; ++i)
+            {
+                string file = repeat == 1 ? "recording.vrs" : $"recording_{i:D2}.vrs";
+                if (repeat > 1) Log(file);
+                yield return Record(mode, file);
+                if (recordProblems.Length > 0) problems += (problems.Length > 0 ? "; " : "") + (repeat > 1 ? file + ": " : "") + recordProblems;
+            }
+            if (problems.Length > 0) Finish("FAIL", problems);
+            else Finish("DONE", "recording finished");
+        }
+
+        // Leaves what went wrong in recordProblems.
+        IEnumerator Record(string mode, string file)
+        {
+            recordProblems = "";
             float duration = ArgF("duration", 600);
             recorder = new Recorder();
             recorder.SetTag("app", "ml2rec_device_test");
@@ -169,7 +189,9 @@ namespace Ml2Rec.DeviceTest
                     }
                     catch (Exception e)
                     {
-                        Finish("FAIL", $"{o.Label}: {e.Message}".Replace("\"", "'"));
+                        recordProblems = $"{o.Label}: {e.Message}".Replace("\"", "'");
+                        recorder.Dispose();
+                        recorder = null;
                         yield break;
                     }
                 }
@@ -183,12 +205,13 @@ namespace Ml2Rec.DeviceTest
                 Vector3 p = target.position;
                 recorder.SetTag("target_position_unity_m", string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4}", p.x, p.y, p.z));
             }
-            string vrsPath = Path.Combine(runDir, "recording.vrs");
+            string vrsPath = Path.Combine(runDir, file);
             double startMs = Time.realtimeSinceStartupAsDouble * 1000;
             Status startStatus = recorder.Start(vrsPath);
             startMs = Time.realtimeSinceStartupAsDouble * 1000 - startMs;
             Log($"start: {startStatus} {NativeMethods.LastError()} took {startMs:F0} ms");
-            gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
+            var driver = gameObject.AddComponent<RecorderDriver>();
+            driver.Recorder = recorder;
             startedAt = Time.realtimeSinceStartupAsDouble;
             var sb = new StringBuilder(256);
             while (Time.realtimeSinceStartupAsDouble - startedAt < duration)
@@ -234,8 +257,8 @@ namespace Ml2Rec.DeviceTest
             }
             Try("dispose", recorder.Dispose);  // throws again what a failed stop threw
             recorder = null;
-            if (problems.Length > 0) Finish("FAIL", "streams without data: " + problems);
-            else Finish("DONE", "recording finished");
+            Destroy(driver);
+            if (problems.Length > 0) recordProblems = "streams without data: " + problems;
         }
 
         static bool IsDataStream(string label) => !label.StartsWith("time_") && label != "stats" && label != "unity_frame";
@@ -349,7 +372,7 @@ namespace Ml2Rec.DeviceTest
         static readonly string[] Keys =
         {
             "mode", "rgb", "streams", "width", "height", "fps", "bitrate",
-            "duration", "phase", "target", "text", "cues", "quit",
+            "duration", "repeat", "phase", "target", "text", "cues", "quit",
         };
 
         // adb shell am start ... -e key value passes string extras.

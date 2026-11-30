@@ -58,7 +58,8 @@ with:
 
 - `rgb camera2|none`, `streams cv`, `mr` or `cv,mr`
 - `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default 10 Mb/s at 1440x1080)
-- `duration` in seconds (default 600), `target 0` hides the fixation dot, `text 0` hides the
+- `duration` in seconds (default 600), `repeat` (that many recordings in a row, default 1; set `LIMIT`
+  for the script's time limit, which counts one), `target 0` hides the fixation dot, `text 0` hides the
   text while recording unless something fails, `quit 0` keeps the app open after the run
 
 ## What the tests measure
