@@ -57,6 +57,16 @@ def test_a_clock_that_steps_warns(synthetic, monkeypatch, step_ms, warns):
     assert any("clock stepped" in m for m in r.messages) == warns
 
 
+def test_a_stream_with_only_its_first_and_last_sample_fails(synthetic, monkeypatch):
+    with_table(
+        monkeypatch,
+        "head_pose",
+        lambda t: keep(t, np.isin(np.arange(n := len(t["record_timestamp_s"])), [0, n - 1])),
+    )
+    r = result(synthetic, "head_pose")
+    assert any("samples missing" in m for m in r.messages)
+
+
 def test_only_the_last_stats_record_says_clean_stop(synthetic):
     marks = Recording(synthetic).table("stats")["clean_stop"]
     assert list(marks) == [False] * (len(marks) - 1) + [True]

@@ -214,7 +214,7 @@ def check_stream(
     r.nominal_rate_hz = rate
     if r.duration_s > 0:
         r.measured_rate_hz = (len(unique) - 1) / r.duration_s
-    if rate and len(unique) > 2:
+    if rate and len(unique) > 1:
         period = 1e9 / rate
         gaps = np.diff(unique)
         long = gaps > thresholds["gap_factor"] * period
