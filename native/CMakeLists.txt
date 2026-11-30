@@ -22,6 +22,13 @@ if(ANDROID)
   set(ML2REC_BUILD_TESTS OFF)
 endif()
 
+set(ML2REC_SANITIZE "" CACHE STRING "Sanitizer for a host build, for example thread or address")
+if(ML2REC_SANITIZE)
+  # VRS too: its writer thread takes part in every race there could be.
+  add_compile_options(-fsanitize=${ML2REC_SANITIZE} -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=${ML2REC_SANITIZE})
+endif()
+
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
 include(VrsCore)
