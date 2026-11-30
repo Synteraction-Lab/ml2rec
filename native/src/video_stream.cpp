@@ -72,7 +72,7 @@ VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
   addLayout(Record::Type::DATA, data_, vrs::ContentBlock(vrs::ImageFormat::VIDEO));
 }
 
-VideoStream::~VideoStream() { stop(); }
+VideoStream::~VideoStream() = default;
 
 const Record* VideoStream::createConfigurationRecord() {
   config_.deviceType.stage("MagicLeap2");
@@ -105,21 +105,22 @@ int VideoStream::start() {
   return ML2REC_OK;
 }
 
-void VideoStream::stop() {
-  {
-    std::lock_guard<std::mutex> lock(submitMutex_);
-    if (pipeline_) {
-      pipeline_->stop();
-      pipeline_.reset();
-    }
+void VideoStream::stopSource() {
+  if (pipeline_) {
+    pipeline_->stopInput();
   }
-  StreamBase::stop();
+}
+
+void VideoStream::drain() {
+  if (pipeline_) {
+    pipeline_->drain();  // its thread uses pipeline_
+    pipeline_.reset();
+  }
+  StreamBase::drain();
 }
 
 int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
-  // Only a stop holds this: the frame is too late, and the camera thread must not wait.
-  std::unique_lock<std::mutex> lock(submitMutex_, std::try_to_lock);
-  if (lock.owns_lock() && pipeline_ && cfg_.source == ML2REC_SOURCE_BUFFER) {
+  if (pipeline_ && cfg_.source == ML2REC_SOURCE_BUFFER) {
     return pipeline_->submitFrame(frame);
   }
   return ML2REC_ERR_STATE;

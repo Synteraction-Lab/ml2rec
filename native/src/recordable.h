@@ -51,10 +51,13 @@ class StreamBase : public vrs::Recordable {
   const std::string& label() const { return label_; }
   StreamCounters& counters() { return counters_; }
 
-  // Called before the file is created; stop() before it closes.
+  // Called before the file is created.
   virtual int start() { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
-  // A stream that failed or gave no data still says so afterwards.
-  virtual void stop() {
+  // Before the file closes, first of every stream: nothing new comes in after it returns.
+  virtual void stopSource() {}
+  // Then of every stream: what is in flight is written, and the stream's threads have ended.
+  virtual void drain() {
+    // A stream that failed or gave no data still says so afterwards.
     uint32_t running = ML2REC_STREAM_RUNNING;
     counters_.state.compare_exchange_strong(running, ML2REC_STREAM_IDLE);
   }

@@ -33,7 +33,10 @@ int64_t toMonotonic(int64_t raw, uint32_t source) {
 VideoPipeline::VideoPipeline(VideoStream& stream)
     : stream_(stream), cfg_(stream.config()), matcher_(stream.counters()) {}
 
-VideoPipeline::~VideoPipeline() { stop(); }
+VideoPipeline::~VideoPipeline() {
+  stopInput();
+  drain();
+}
 
 // On a failure the destructor frees what was made.
 int VideoPipeline::start() {
@@ -50,9 +53,8 @@ int VideoPipeline::start() {
   if (status != ML2REC_OK) {
     return status;
   }
-  running_ = true;
-  inputEnded_ = false;
-  drainThread_ = std::thread([this] { drain(); });
+  state_ = State::kRunning;
+  drainThread_ = std::thread([this] { drainLoop(); });
   requestSync();
   if (fromCamera) {
     // Opening a camera takes most of a second, and the caller is Unity's main thread.
@@ -71,7 +73,7 @@ void VideoPipeline::startCamera() {
 
 void VideoPipeline::requestSync() { encoder_->requestSync(); }
 
-void VideoPipeline::stop() {
+void VideoPipeline::stopInput() {
   if (cameraStart_.joinable()) {
     cameraStart_.join();
   }
@@ -79,23 +81,25 @@ void VideoPipeline::stop() {
     camera_->stop();
     camera_.reset();
   }
-  if (encoder_ != nullptr && running_) {
-    // End the input and let the drain thread write everything up to end-of-stream.
+  if (state_ == State::kRunning) {
+    // The drain thread then writes everything up to end-of-stream.
     encoder_->endInput();
-    inputEnded_ = true;
+    state_ = State::kInputEnded;
   }
+}
+
+void VideoPipeline::drain() {
   if (drainThread_.joinable()) {
     drainThread_.join();
+    state_ = State::kDrained;
   }
   matcher_.finish();  // frames that arrived after the drain thread had ended
-  running_ = false;
-  encoder_.reset();
 }
 
 int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   StreamCounters& c = stream_.counters();
   c.framesIn++;
-  if (encoder_ == nullptr || inputEnded_ || encoderFailed_ || f.width != cfg_.width || f.height != cfg_.height) {
+  if (state_ != State::kRunning || encoderFailed_ || f.width != cfg_.width || f.height != cfg_.height) {
     c.framesDropped++;
     return ML2REC_ERR_STATE;
   }
@@ -155,7 +159,7 @@ const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size
   return fixedData_.data();
 }
 
-void VideoPipeline::drain() {
+void VideoPipeline::drainLoop() {
   nameThread("ml2rec-encode");
   prepareMlPerception();
   const auto metaWait = stream_.source() == ML2REC_SOURCE_CAMERA2 ? kCaptureResultWait
@@ -163,7 +167,7 @@ void VideoPipeline::drain() {
   int64_t giveUpNs = 0;  // set once the input has ended: stop waiting for end-of-stream then
   while (true) {
     const EncoderOutput out = encoder_->dequeue(kOutputWaitUs);
-    if (inputEnded_ && giveUpNs == 0) {
+    if (state_ == State::kInputEnded && giveUpNs == 0) {
       giveUpNs = monotonicNs() + kEndOfStreamWaitNs;
     }
     if (giveUpNs != 0 && monotonicNs() > giveUpNs) {

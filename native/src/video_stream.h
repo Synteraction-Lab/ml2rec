@@ -3,7 +3,6 @@
 
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -43,10 +42,11 @@ class VideoStream : public StreamBase {
   ~VideoStream() override;
 
   int start() override;
-  void stop() override;
+  void stopSource() override;
+  void drain() override;
 
   uint32_t source() const { return cfg_.source; }
-  // Raw frames from the caller. Camera thread; safe against a concurrent stop().
+  // Raw frames from the caller. Camera thread; never during drain().
   int submitFrame(const ml2rec_image_frame& frame);
   // One encoded frame. Called by one thread at a time (the encoder's drain thread, or the caller).
   int writeEncoded(const uint8_t* data, size_t size, bool keyframe, int64_t ptsUs,
@@ -78,7 +78,6 @@ class VideoStream : public StreamBase {
   int64_t lastCaptureTNs_ = 0;
   bool syncRequested_ = false;
   std::unique_ptr<VideoPipeline> pipeline_;
-  std::mutex submitMutex_;  // held while a raw frame is in the pipeline, and by stop()
 };
 
 // Above this many bytes waiting in the VRS writer, video frames are dropped rather than queued.

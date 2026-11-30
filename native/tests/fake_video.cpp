@@ -72,6 +72,7 @@ class FakeEncoder : public ml2rec::Encoder {
   ptrdiff_t fillInput(const ml2rec_image_frame&) override { return 0; }
   void queueInput(ptrdiff_t, int64_t ptsUs) override {
     std::lock_guard<std::mutex> lock(surface_->mutex);
+    if (surface_->ended) ++gViolations;
     surface_->ptsUs.push_back(ptsUs);
   }
   void endInput() override {
@@ -181,6 +182,9 @@ class FakeCamera : public ml2rec::Camera {
         } else {
           surface_->ptsUs.push_back(now / 1000);
         }
+      }
+      if (options_.resultsStopAfterNs > 0 && now - startNs >= options_.resultsStopAfterNs) {
+        continue;
       }
       ml2rec::FrameMeta meta;
       meta.captureTNs = now - 20000000;

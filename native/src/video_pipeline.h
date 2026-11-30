@@ -20,7 +20,10 @@ class VideoPipeline : private CameraListener {
   ~VideoPipeline() override;
 
   int start();
-  void stop();
+  // Closes the camera, and tells the encoder that no more input comes. May be called twice.
+  void stopInput();
+  // Then: writes what is in flight and ends the threads. Until it returns the stream must not change.
+  void drain();
   int submitFrame(const ml2rec_image_frame& frame);
   // Asks the encoder for a keyframe.
   void requestSync();
@@ -29,7 +32,7 @@ class VideoPipeline : private CameraListener {
   void onCaptureResult(int64_t ptsUs, const FrameMeta& meta) override;
   void onCaptureLost() override;
   void onCameraFailed() override;
-  void drain();
+  void drainLoop();
   void startCamera();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
@@ -42,8 +45,13 @@ class VideoPipeline : private CameraListener {
 
   FrameMatcher matcher_;
 
-  std::atomic<bool> running_{false};
-  std::atomic<bool> inputEnded_{false};
+  enum class State {
+    kNew,         // nothing runs
+    kRunning,     // frames come in and go out
+    kInputEnded,  // the camera is closed; frames still go out
+    kDrained,     // the drain thread has ended
+  };
+  std::atomic<State> state_{State::kNew};
   std::atomic<bool> encoderFailed_{false};
   std::thread drainThread_;
   std::thread cameraStart_;

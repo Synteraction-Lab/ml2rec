@@ -89,20 +89,20 @@ TEST_F(VideoStreamTest, KeepsItsFailure) {
   offer(0, true);
   stream_.updateHealth(t0_ + 10000000000LL);
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
-  stream_.stop();
+  stream_.drain();
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
 }
 
 TEST_F(VideoStreamTest, KeepsThatItGaveNoData) {
   stream_.updateHealth(t0_ + 3000000000LL);
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
-  stream_.stop();
+  stream_.drain();
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
 }
 
 TEST_F(VideoStreamTest, IsIdleAfterAStopWithoutAProblem) {
   offer(0, true);
-  stream_.stop();
+  stream_.drain();
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_IDLE);
 }
 

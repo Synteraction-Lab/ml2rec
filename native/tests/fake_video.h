@@ -18,6 +18,7 @@ struct Options {
   int64_t cameraFailsAfterNs = 0;  // the camera is taken away then; 0: never
   bool encoderNeverEnds = false;   // no end-of-stream
   bool encoderFails = false;       // the encoder breaks on its first frame
+  int64_t resultsStopAfterNs = 0;  // frames arrive without capture results from then on; 0: never
   uint32_t frameBytes = 4096;
 };
 

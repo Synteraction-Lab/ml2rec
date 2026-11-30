@@ -84,11 +84,7 @@ int Session::start(const std::string& path) {
   } catch (...) {
     // Half started: nothing may keep running, and it cannot be started again.
     state_ = State::kStopped;
-    joinEyePoll();
-    for (auto& s : streams_) {
-      s->stop();
-    }
-    joinHousekeeping();
+    stopStreams();
     writer_.waitForFileClosed();
     throw;
   }
@@ -144,10 +140,8 @@ int Session::startStreams(const std::string& path) {
   }
   const int status = writer_.createFileAsync(path);
   if (status != 0) {
-    for (auto& s : streams_) {
-      s->stop();
-    }
     state_ = State::kStopped;
+    stopStreams();
     return ML2REC_ERR_IO;
   }
   writer_.autoWriteRecordsAsync([] { return nsToSeconds(monotonicNs()) - kWriteDelayS; }, 0.5);
@@ -157,17 +151,24 @@ int Session::startStreams(const std::string& path) {
   if (eye_ != nullptr || gazeBehavior_ != nullptr) {
     eyePoll_ = std::thread([this] { pollEye(); });
   }
+  gate_.open();
   return result;
 }
 
-void Session::joinEyePoll() {
+// The order of every stop: nothing more is accepted, the sources stop, what is in flight is written.
+void Session::stopStreams() {
+  gate_.close();
   stopEyePoll_.set();
   if (eyePoll_.joinable()) {
     eyePoll_.join();
   }
-}
-
-void Session::joinHousekeeping() {
+  for (auto& s : streams_) {
+    s->stopSource();
+  }
+  for (auto& s : streams_) {
+    s->drain();
+  }
+  // Last: a camera can take seconds to close, and the clock pairs are due once a second.
   stopHousekeeping_.set();
   if (housekeeping_.joinable()) {
     housekeeping_.join();
@@ -183,12 +184,7 @@ int Session::stop() {
     }
     state_ = State::kStopped;
   }
-  joinEyePoll();
-  for (auto& s : streams_) {
-    s->stop();
-  }
-  // Last: a camera can take seconds to close, and the clock pairs are due once a second.
-  joinHousekeeping();
+  stopStreams();
   writeClockPairs();
   writeStats(true);
   const int status = writer_.waitForFileClosed();
@@ -281,7 +277,8 @@ void Session::pollEye() {
 }
 
 int Session::writeFrame(const ml2rec_frame_input& in) {
-  if (state_ != State::kRunning) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
     return ML2REC_ERR_STATE;
   }
   const int64_t start = monotonicNs();
@@ -306,7 +303,8 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
 }
 
 int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {
-  if (state_ != State::kRunning) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
     return ML2REC_ERR_STATE;
   }
   VideoStream* v = video(stream);
@@ -314,7 +312,8 @@ int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {
 }
 
 int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
-  if (state_ != State::kRunning) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
     return ML2REC_ERR_STATE;
   }
   VideoStream* v = video(stream);

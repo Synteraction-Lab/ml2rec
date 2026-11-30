@@ -133,8 +133,8 @@ ML2REC_API int32_t ml2rec_session_add_video(ml2rec_session* s, const ml2rec_vide
  * ML2REC_STREAM_FAILED in its stats, not in the return value. */
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
 /* Stops the streams and closes the file. Takes most of a second with cameras. May run on any thread:
- * stop calling write_frame first; submit_frame drops its frames from then on, and get_stats stays
- * valid until destroy. */
+ * frames offered from then on are refused with ML2REC_ERR_STATE, and get_stats stays valid until
+ * destroy. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
 
 /* ---- Per-frame input (one call per Unity frame) ------------------------------------------ */

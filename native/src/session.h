@@ -12,6 +12,7 @@
 
 #include <vrs/RecordFileWriter.h>
 
+#include "call_gate.h"
 #include "stop_event.h"
 #include "streams.h"
 #include "video_stream.h"
@@ -49,8 +50,7 @@ class Session {
   int32_t lastIndex() const { return streamCount() - 1; }
   VideoStream* video(int32_t stream);  // null if it is not a video stream
   int startStreams(const std::string& path);
-  void joinEyePoll();
-  void joinHousekeeping();
+  void stopStreams();
   void checkFile();
   void housekeeping();
   void pollEye();
@@ -60,6 +60,7 @@ class Session {
   std::mutex mutex_;
   std::mutex stopMutex_;  // held by stop() until the file is closed
   std::atomic<State> state_{State::kConfiguring};  // written under mutex_, read by any thread
+  CallGate gate_;  // open while running: frames from the app
   std::map<std::string, std::string> tags_;
   uint32_t xrFlags_ = 0;
   std::vector<std::unique_ptr<StreamBase>> streams_;

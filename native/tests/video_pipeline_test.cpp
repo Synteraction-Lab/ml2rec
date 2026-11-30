@@ -134,6 +134,93 @@ TEST_F(VideoPipeline, StopsWhileACameraIsOpening) {
   EXPECT_EQ(stats(0).frames_in, stats(0).frames_written + stats(0).frames_dropped);
 }
 
+TEST_F(VideoPipeline, EverySourceStopsBeforeAnyIsDrained) {
+  fake_video::Install fakes;
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(200);
+  stopWhileTimeGoesOn(clock);
+  const std::vector<std::string> events = fake_video::events();
+  const std::vector<std::string> expected = {
+      "rgb_cv camera closing", "rgb_cv camera closed", "rgb_cv encoder input ended",
+      "rgb_mr camera closing", "rgb_mr camera closed", "rgb_mr encoder input ended",
+      "rgb_cv encoder freed",  "rgb_mr encoder freed"};
+  ASSERT_GE(events.size(), expected.size());
+  EXPECT_EQ(std::vector<std::string>(events.end() - expected.size(), events.end()), expected);
+}
+
+// The drain thread asks for a keyframe then, while the stream is being taken apart.
+TEST_F(VideoPipeline, LosesFramesWhileItDrains) {
+  fake_video::Options options;
+  options.resultsStopAfterNs = 300000000;
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+  const ml2rec_stream_stats st = stats(0);
+  EXPECT_GE(st.frames_written, 5u);
+  EXPECT_GE(st.frames_dropped, 2u);
+  EXPECT_EQ(st.frames_in, st.frames_written + st.frames_dropped);
+}
+
+// The app's threads may be inside a call when another thread stops the session.
+TEST_F(VideoPipeline, AcceptsNothingOnceItStops) {
+  fake_video::Install fakes;
+  fake_xr::install();
+  for (int i = 0; i < 20; ++i) {
+    ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
+    path_ = ::testing::TempDir() + "ml2rec_accept" + std::to_string(getpid()) + ".vrs";
+    ml2rec_session_enable_xr_streams(s_, ML2REC_XR_HEAD_POSE);
+    ml2rec_video_config vc{};
+    vc.kind = ML2REC_VIDEO_RGB_CV;
+    vc.source = ML2REC_SOURCE_BUFFER;
+    vc.codec = ML2REC_CODEC_H265;
+    vc.width = 64;
+    vc.height = 64;
+    vc.fps = 30;
+    int32_t id = -1;
+    ASSERT_EQ(ml2rec_session_add_video(s_, &vc, &id), ML2REC_OK);
+    start();
+    std::atomic<bool> stopped{false};
+    std::thread camera([&] {
+      int32_t status = ML2REC_OK;
+      while (!stopped || status != ML2REC_ERR_STATE) {
+        ml2rec_image_frame f{};
+        f.width = f.height = 64;
+        f.raw_capture_time_ns = ml2rec_clock_monotonic_ns();
+        status = ml2rec_video_submit_frame(s_, id, &f);
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+      }
+    });
+    std::thread unity([&] {
+      int32_t status = ML2REC_OK;
+      while (!stopped || status != ML2REC_ERR_STATE) {
+        ml2rec_frame_input in{};
+        status = ml2rec_session_write_frame(s_, &in);
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+      }
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+    std::vector<ml2rec_stream_stats> before, after;
+    for (int32_t n = 0; n < ml2rec_session_stream_count(s_); ++n) before.push_back(stats(n));
+    stopped = true;
+    camera.join();
+    unity.join();
+    for (int32_t n = 0; n < ml2rec_session_stream_count(s_); ++n) after.push_back(stats(n));
+    for (size_t n = 0; n < before.size(); ++n) {
+      EXPECT_EQ(before[n].frames_in, after[n].frames_in);
+      EXPECT_EQ(before[n].frames_written, after[n].frames_written);
+    }
+    EXPECT_GT(before[id].frames_written, 0u);
+    EXPECT_EQ(before[id].frames_in, before[id].frames_written + before[id].frames_dropped);
+    destroy();
+  }
+}
+
 TEST_F(VideoPipeline, ACameraThatDoesNotOpenFails) {
   fake_video::Options options;
   options.cameraOpenFails = true;
