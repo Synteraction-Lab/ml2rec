@@ -1,7 +1,6 @@
 // An RGB video stream: H.265 frames as VRS image/video records.
 #pragma once
 
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,9 +35,7 @@ class VideoPipeline;  // the encoder and, for Camera2, the camera
 
 class VideoStream : public StreamBase {
  public:
-  using BacklogFn = std::function<uint64_t()>;
-
-  VideoStream(const ml2rec_video_config& config, BacklogFn backlog);
+  explicit VideoStream(const ml2rec_video_config& config);
   ~VideoStream() override;
 
   int start() override;
@@ -61,6 +58,7 @@ class VideoStream : public StreamBase {
   const ml2rec_video_config& config() const { return cfg_; }
 
  protected:
+  bool mayWrite() const override { return backlog_ == nullptr || backlog_->videoMayWrite(); }
   const vrs::Record* createConfigurationRecord() override;
 
  private:
@@ -68,7 +66,6 @@ class VideoStream : public StreamBase {
 
   ml2rec_video_config cfg_;
   std::string encoderName_;
-  BacklogFn backlog_;
   layout::ImageConfig config_;
   layout::ImageData data_;
   std::vector<uint8_t> codecConfig_;
@@ -79,8 +76,5 @@ class VideoStream : public StreamBase {
   bool syncRequested_ = false;
   std::unique_ptr<VideoPipeline> pipeline_;
 };
-
-// Above this many bytes waiting in the VRS writer, video frames are dropped rather than queued.
-constexpr uint64_t kMaxWriterBacklogBytes = 256ull << 20;
 
 }  // namespace ml2rec

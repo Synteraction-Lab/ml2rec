@@ -11,6 +11,7 @@
 
 #include "clock.h"
 #include "ml2rec/ml2rec.h"
+#include "writer_backlog.h"
 #include "xr_reader.h"
 
 namespace ml2rec {
@@ -80,6 +81,9 @@ class StreamBase : public vrs::Recordable {
         from, noData ? ML2REC_STREAM_NO_DATA : ML2REC_STREAM_RUNNING);
   }
 
+  // Before start(). Without one nothing is refused.
+  void setBacklog(WriterBacklog* backlog) { backlog_ = backlog; }
+
   // Time of the configuration record: the session start.
   void setConfigTime(int64_t tNs) {
     configTNs_ = tNs;
@@ -111,11 +115,22 @@ class StreamBase : public vrs::Recordable {
                         vrs::DataSource(layout));
   }
 
-  // Writes a data record of the layout, then the chunks, and counts it.
+  // Whether the writer's backlog has room for a record of this stream.
+  virtual bool mayWrite() const { return backlog_ == nullptr || backlog_->smallMayWrite(); }
+
+  // Writes a data record of the layout, then the chunks, and counts it as written, or as dropped if
+  // the backlog has no room.
   template <typename Layout, typename... Chunks>
   void writeData(int64_t tNs, Layout& layout, const Chunks&... chunks) {
+    if (!mayWrite()) {
+      counters_.framesDropped++;
+      return;
+    }
     const vrs::DataSource source(layout, chunks...);
     createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
+    if (backlog_ != nullptr) {
+      backlog_->added(source.getDataSize());
+    }
     counters_.framesWritten++;
     counters_.bytesWritten += source.getDataSize();
     counters_.lastTNs = tNs;
@@ -125,6 +140,7 @@ class StreamBase : public vrs::Recordable {
   // record, where readers cannot decode it. Such samples are not part of the recording.
   bool beforeStart(int64_t tNs) const { return tNs < configTNs_; }
 
+  WriterBacklog* backlog_ = nullptr;
   int64_t configTNs_ = 0;
   double configTimeS_ = 0;
   uint64_t healthWritten_ = 0;

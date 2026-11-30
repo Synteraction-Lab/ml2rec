@@ -47,13 +47,12 @@ const char* sourceName(uint32_t source) {
 
 }  // namespace
 
-VideoStream::VideoStream(const ml2rec_video_config& config, BacklogFn backlog)
+VideoStream::VideoStream(const ml2rec_video_config& config)
     : StreamBase(vrs::RecordableTypeId::RgbCameraRecordableClass,
                  config.kind == ML2REC_VIDEO_RGB_MR ? "magicleap2/rgb_mr" : "magicleap2/rgb_cv",
                  config.label != nullptr ? config.label
                  : config.kind == ML2REC_VIDEO_RGB_MR ? "rgb_mr" : "rgb_cv"),
-      cfg_(config),
-      backlog_(std::move(backlog)) {
+      cfg_(config) {
   cfg_.label = nullptr;
   if (cfg_.bitrate_bps == 0 && cfg_.source != ML2REC_SOURCE_ENCODED) {
     cfg_.bitrate_bps = static_cast<uint32_t>(
@@ -157,10 +156,13 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
     counters_.framesDropped++;
     return ML2REC_OK;
   }
+  if (backlog_ != nullptr) {
+    backlog_->update();
+  }
   // A frame older than the last one would reorder the stream. The capture time can go back while the
   // presentation time does not, after a frame without its centre-of-exposure time.
   if (beforeStart(meta.captureTNs) || ptsUs <= lastPtsUs_ || meta.captureTNs <= lastCaptureTNs_ ||
-      (backlog_ && backlog_() > kMaxWriterBacklogBytes)) {
+      !mayWrite()) {
     return dropEncoded(ML2REC_OK);
   }
   lastPtsUs_ = ptsUs;

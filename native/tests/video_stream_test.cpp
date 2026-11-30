@@ -11,7 +11,8 @@ namespace {
 
 class VideoStreamTest : public ::testing::Test {
  protected:
-  VideoStreamTest() : stream_(config(), [this] { return backlog_; }) {
+  VideoStreamTest() : stream_(config()) {
+    stream_.setBacklog(&backlog_);
     stream_.setConfigTime(t0_);
     stream_.start();
   }
@@ -39,7 +40,8 @@ class VideoStreamTest : public ::testing::Test {
   }
 
   const int64_t t0_ = monotonicNs();
-  uint64_t backlog_ = 0;
+  uint64_t queueBytes_ = 0;
+  WriterBacklog backlog_{{1000, 2000}, 2000000000LL, [this] { return queueBytes_; }};
   VideoStream stream_;
 };
 
@@ -57,9 +59,9 @@ TEST_F(VideoStreamTest, WritesNothingAfterALostFrameUntilAKeyframe) {
 
 TEST_F(VideoStreamTest, AFrameDroppedForTheBacklogEndsTheGroupToo) {
   EXPECT_TRUE(offer(0, true));
-  backlog_ = kMaxWriterBacklogBytes + 1;
+  queueBytes_ = 1001;
   EXPECT_FALSE(offer(1, false));
-  backlog_ = 0;
+  queueBytes_ = 0;
   EXPECT_FALSE(offer(2, false));
   EXPECT_TRUE(offer(3, true));
   EXPECT_TRUE(offer(4, false));

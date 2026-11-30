@@ -21,7 +21,7 @@ namespace ml2rec {
 
 class Session {
  public:
-  Session();
+  explicit Session(BacklogLimits limits = {});
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
@@ -63,6 +63,7 @@ class Session {
   CallGate gate_;  // open while running: frames from the app
   std::map<std::string, std::string> tags_;
   uint32_t xrFlags_ = 0;
+  WriterBacklog backlog_;
   std::vector<std::unique_ptr<StreamBase>> streams_;
 
   EyeGazeStream* eye_ = nullptr;

@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "clock.h"
+#include "file_handler.h"
 #include "thread_name.h"
 
 namespace ml2rec {
@@ -15,7 +16,7 @@ namespace {
 
 // Records stay in memory this long before the writer thread takes them, so late frames (the
 // encoder's delay) still land in time order.
-constexpr double kWriteDelayS = 2.0;
+constexpr int64_t kWriteDelayNs = 2000000000LL;
 
 // The eye tracker keeps only its latest sample, and when that sample becomes available jitters
 // by several milliseconds. Polling at the tracker's own rate (once per Unity frame) reads some
@@ -27,7 +28,8 @@ constexpr int64_t kEyeFallbackPeriodNs = 16666667;
 
 }  // namespace
 
-Session::Session() {
+Session::Session(BacklogLimits limits)
+    : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }) {
   tags_["device_type"] = "MagicLeap2";
   tags_["ml2rec_version"] = ml2rec_version_string();
   tags_["time_domain"] = "CLOCK_MONOTONIC";
@@ -69,7 +71,7 @@ int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
       config.bitrate_bps > INT32_MAX || config.codec != ML2REC_CODEC_H265) {
     return ML2REC_ERR_INVALID_ARG;
   }
-  add<VideoStream>(config, [this] { return writer_.getBackgroundThreadQueueByteSize(); });
+  add<VideoStream>(config);
   *outStream = lastIndex();
   return ML2REC_OK;
 }
@@ -113,12 +115,16 @@ int Session::startStreams(const std::string& path) {
   const int64_t t0 = monotonicNs();
   for (auto& s : streams_) {
     s->setConfigTime(t0);
+    s->setBacklog(&backlog_);
     writer_.addRecordable(s.get());
   }
   for (const auto& [key, value] : tags_) {
     writer_.setTag(key, value);
   }
   writer_.trackBackgroundThreadQueueByteSize();
+  if (auto file = createFileHandler()) {
+    writer_.setWriteFileHandler(std::move(file));
+  }
 
   // Streams start before the file exists, so what they learn on start (an encoder's name) is in
   // their configuration records. Records made meanwhile wait in memory for the writer.
@@ -144,7 +150,13 @@ int Session::startStreams(const std::string& path) {
     stopStreams();
     return ML2REC_ERR_IO;
   }
-  writer_.autoWriteRecordsAsync([] { return nsToSeconds(monotonicNs()) - kWriteDelayS; }, 0.5);
+  writer_.autoWriteRecordsAsync(
+      [this] {
+        const int64_t cutoffNs = backlog_.cutoffNs();
+        backlog_.collecting(cutoffNs);
+        return nsToSeconds(cutoffNs);
+      },
+      0.5);
   state_ = State::kRunning;
   writeClockPairs();
   housekeeping_ = std::thread([this] { housekeeping(); });
@@ -233,6 +245,7 @@ void Session::housekeeping() {
         s->updateHealth(monotonicNs());
       }
     }
+    backlog_.update();
     checkFile();
     writeStats(false);
   }

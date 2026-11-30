@@ -1,0 +1,249 @@
+#include "writer_backlog.h"
+
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <cstdio>
+#include <map>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <vrs/DataLayout.h>
+#include <vrs/RecordFileReader.h>
+#include <vrs/RecordFormatStreamPlayer.h>
+
+#include "clock.h"
+#include "fake_file.h"
+#include "fake_openxr.h"
+#include "manual_clock.h"
+#include "session.h"
+
+namespace ml2rec {
+namespace {
+
+constexpr int64_t kS = 1000000000LL;
+
+class Backlog : public ::testing::Test {
+ protected:
+  ManualClock clock_;
+  uint64_t queue_ = 0;
+  WriterBacklog backlog_{BacklogLimits{1000, 2000}, 2 * kS, [this] { return queue_; }};
+};
+
+TEST_F(Backlog, DoesNotCountWhatIsHeldOnPurpose) {
+  backlog_.added(5000);
+  for (int i = 0; i < 19; ++i) {
+    backlog_.update();
+    EXPECT_EQ(backlog_.bytes(), 0u);
+    clock_.advanceMs(100);
+  }
+  EXPECT_TRUE(backlog_.videoMayWrite());
+}
+
+TEST_F(Backlog, CountsWhatIsDueAndNotCollected) {
+  backlog_.added(1500);
+  backlog_.update();
+  clock_.advanceMs(2100);
+  backlog_.update();
+  EXPECT_EQ(backlog_.bytes(), 1500u);
+  EXPECT_FALSE(backlog_.videoMayWrite());
+  EXPECT_TRUE(backlog_.smallMayWrite());
+  backlog_.collecting(backlog_.cutoffNs());
+  backlog_.update();
+  EXPECT_EQ(backlog_.bytes(), 0u);
+}
+
+TEST_F(Backlog, CountsWhatIsCollectedAndNotWritten) {
+  queue_ = 2500;
+  backlog_.update();
+  EXPECT_EQ(backlog_.bytes(), 2500u);
+  EXPECT_FALSE(backlog_.smallMayWrite());
+}
+
+TEST_F(Backlog, LosesNoBytesInALongStall) {
+  uint64_t total = 0;
+  for (int i = 0; i < 6000; ++i) {  // longer than the ring
+    backlog_.added(10);
+    total += 10;
+    backlog_.update();
+    clock_.advanceMs(33);
+  }
+  clock_.advanceMs(2100);
+  backlog_.update();
+  EXPECT_NEAR(static_cast<double>(backlog_.bytes()), static_cast<double>(total), 20);
+  clock_.advanceMs(100);
+  backlog_.collecting(backlog_.cutoffNs());
+  backlog_.update();
+  EXPECT_EQ(backlog_.bytes(), 0u);
+}
+
+// Without video only the housekeeping thread updates it, once a second.
+TEST_F(Backlog, FollowsUpdatesOnceASecond) {
+  for (int i = 0; i < 10; ++i) {
+    backlog_.added(100);
+    clock_.advanceMs(1000);
+    backlog_.update();
+  }
+  EXPECT_GE(backlog_.bytes(), 700u);
+  EXPECT_LE(backlog_.bytes(), 900u);
+}
+
+// What a recording holds, by stream label.
+struct Recorded : vrs::RecordFormatStreamPlayer {
+  std::map<std::string, std::vector<double>> times;
+  std::vector<uint32_t> keyIndex;
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType == vrs::Record::Type::DATA) {
+      times[r.fileReader->getTag(r.streamId, "label")].push_back(r.timestamp);
+      auto* index = dl.findDataPieceValue<uint32_t>("image_key_frame_index");
+      if (index != nullptr) keyIndex.push_back(index->get());
+    }
+    return true;
+  }
+};
+
+class StalledDisk : public ::testing::Test {
+ protected:
+  static constexpr uint32_t kFrameBytes = 65536;
+
+  void start(BacklogLimits limits) {
+    waitFrame_ = fake_xr::install();
+    path_ = ::testing::TempDir() + "ml2rec_backlog" + std::to_string(getpid()) + ".vrs";
+    session_ = std::make_unique<Session>(limits);
+    session_->enableXrStreams(ML2REC_XR_HEAD_POSE);
+    ml2rec_video_config vc{};
+    vc.kind = ML2REC_VIDEO_RGB_CV;
+    vc.source = ML2REC_SOURCE_ENCODED;
+    vc.codec = ML2REC_CODEC_H265;
+    vc.width = vc.height = 64;
+    vc.fps = 30;
+    ASSERT_EQ(session_->addVideo(vc, &video_), ML2REC_OK);
+    ASSERT_EQ(session_->start(path_), ML2REC_OK);
+    clock_.waitForSleepers(1);
+  }
+
+  // 30 fps of video (2 MB/s) and head pose. Every tenth frame is a keyframe.
+  void record(int frames, bool withVideo = true) {
+    static const std::vector<uint8_t> payload(kFrameBytes, 0x5a);
+    for (int i = 0; i < frames; ++i, ++frame_) {
+      fake_xr::gDisplayTime = monotonicNs() + fake_xr::kXrOffsetNs;
+      XrFrameState state{XR_TYPE_FRAME_STATE};
+      waitFrame_(nullptr, nullptr, &state);
+      session_->writeFrame({});
+      ml2rec_encoded_frame f{};
+      f.capture_t_ns = monotonicNs();
+      f.data = payload.data();
+      f.size = kFrameBytes;
+      f.is_keyframe = frame_ % 10 == 0;
+      if (withVideo) session_->writeEncoded(video_, f);
+      clock_.advanceNs(33333333);
+    }
+  }
+
+  // Simulated time runs ahead of the writer, which collects twice a real second.
+  void stallOnceTheWriterHasCaughtUp(bool withVideo) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    fake_file::stall();
+    record(30, withVideo);
+    fake_file::waitUntilStalled();
+  }
+
+  ml2rec_stream_stats stats(const std::string& label) {
+    for (int32_t i = 0; i < session_->streamCount(); ++i) {
+      char name[64];
+      session_->streamLabel(i, name, sizeof(name));
+      if (label == name) {
+        ml2rec_stream_stats st{};
+        session_->stats(i, &st);
+        return st;
+      }
+    }
+    ADD_FAILURE() << label;
+    return {};
+  }
+
+  Recorded readBack() {
+    session_.reset();
+    Recorded out;
+    vrs::RecordFileReader reader;
+    EXPECT_EQ(reader.openFile(path_), 0);
+    for (auto id : reader.getStreams()) reader.setStreamPlayer(id, &out);
+    reader.readAllRecords();
+    return out;
+  }
+
+  void TearDown() override {
+    fake_file::resume();
+    session_.reset();
+    std::remove(path_.c_str());
+  }
+
+  ManualClock clock_;
+  PFN_xrWaitFrame waitFrame_ = nullptr;
+  std::unique_ptr<Session> session_;
+  std::string path_;
+  int32_t video_ = -1;
+  int frame_ = 0;
+};
+
+TEST_F(StalledDisk, VideoIsDroppedFirstUpToItsNextKeyframe) {
+  start({4 << 20, 64 << 20});
+  record(90);
+  EXPECT_EQ(stats("rgb_cv").frames_dropped, 0u);
+  stallOnceTheWriterHasCaughtUp(true);
+  record(300);  // 4 MiB is 64 of the 330 frames offered since the stall
+  const ml2rec_stream_stats video = stats("rgb_cv");
+  EXPECT_NEAR(static_cast<double>(video.frames_dropped), 330 - 64, 10);
+  EXPECT_EQ(video.frames_in, video.frames_written + video.frames_dropped);
+  EXPECT_EQ(stats("head_pose").frames_dropped, 0u);
+  EXPECT_EQ(stats("head_pose").frames_written, 420u);
+  EXPECT_EQ(stats("unity_frame").frames_dropped, 0u);
+
+  fake_file::resume();
+  const uint64_t written = stats("rgb_cv").frames_written;
+  for (int i = 0; i < 100 && stats("rgb_cv").frames_written == written; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // the writer's own pace is real time
+    record(1);
+  }
+  record(60);
+  ASSERT_EQ(session_->stop(), ML2REC_OK);
+  const uint64_t writtenVideo = stats("rgb_cv").frames_written;
+  const uint64_t writtenHead = stats("head_pose").frames_written;
+
+  const Recorded r = readBack();
+  EXPECT_EQ(r.times.at("rgb_cv").size(), writtenVideo);
+  EXPECT_EQ(r.times.at("head_pose").size(), writtenHead);
+  int gaps = 0;
+  const std::vector<double>& t = r.times.at("rgb_cv");
+  for (size_t i = 1; i < t.size(); ++i) {
+    ASSERT_GT(t[i], t[i - 1]);
+    if (t[i] - t[i - 1] > 0.05) {
+      ++gaps;
+      EXPECT_EQ(r.keyIndex[i], 0u) << "video resumes without a keyframe";
+    }
+  }
+  EXPECT_GE(gaps, 1);
+  for (size_t i = 1; i < r.times.at("head_pose").size(); ++i) {
+    EXPECT_LT(r.times.at("head_pose")[i] - r.times.at("head_pose")[i - 1], 0.05);
+  }
+}
+
+TEST_F(StalledDisk, SmallStreamsStopAtTheSecondLimit) {
+  start({20000, 40000});
+  record(90, false);
+  stallOnceTheWriterHasCaughtUp(false);
+  record(900, false);
+  EXPECT_GT(stats("head_pose").frames_dropped, 100u);
+  EXPECT_GT(stats("head_pose").frames_written, 200u);  // more than the 2 s hold
+  EXPECT_EQ(stats("stats").frames_dropped, 0u);  // these say what was dropped
+  fake_file::resume();
+  ASSERT_EQ(session_->stop(), ML2REC_OK);
+  const ml2rec_stream_stats head = stats("head_pose");
+  EXPECT_EQ(head.frames_in, head.frames_written + head.frames_dropped);
+  EXPECT_EQ(readBack().times.at("head_pose").size(), head.frames_written);
+}
+
+}  // namespace
+}  // namespace ml2rec

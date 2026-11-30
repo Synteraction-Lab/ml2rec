@@ -85,6 +85,8 @@ class StatsStream : public StreamBase {
              uint64_t queueBytes, bool cleanStop);
 
  protected:
+  // One small record a second, and it says what the others dropped.
+  bool mayWrite() const override { return true; }
   const vrs::Record* createConfigurationRecord() override;
 
  private:
