@@ -43,6 +43,8 @@ namespace Ml2Rec
         volatile bool running;
         Task stopping;
         long lastCaptureTicks;
+        long heapBytes;
+        double nextHeapRead;
         readonly FrameTiming[] timings = new FrameTiming[1];
 
         public bool IsRunning => running;
@@ -64,6 +66,9 @@ namespace Ml2Rec
         public void SetTag(string key, string value) => Check(NativeMethods.ml2rec_session_set_tag(session, key, value), "set_tag");
 
         public void EnableXrStreams(XrStreams streams) => Check(NativeMethods.ml2rec_session_enable_xr_streams(session, (uint)streams), "enable_xr_streams");
+
+        /// <summary>Head poses per second, 1 to 1000. 60 by default.</summary>
+        public void SetHeadPoseRate(double hz) => Check(NativeMethods.ml2rec_session_set_head_pose_rate(session, hz), "set_head_pose_rate");
 
         public int AddVideo(in VideoOptions o)
         {
@@ -121,11 +126,23 @@ namespace Ml2Rec
             input.GpuFrameMs = n > 0 && timings[0].gpuFrameTime > 0 ? (float)timings[0].gpuFrameTime : float.NaN;
             input.MainThreadCaptureMs = (float)(lastCaptureTicks * 1000.0 / Stopwatch.Frequency);
             input.Reserved0 = 0;
-            input.GcAllocatedBytes = GC.GetTotalMemory(false);
+            input.GcAllocatedBytes = HeapBytes();
             // Last, so that it is as close as possible to the core's CLOCK_MONOTONIC read.
             input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
             if (NativeMethods.ml2rec_session_write_frame(session, &input) == (int)Status.IO) FileFailed = true;
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
+        }
+
+        // Too slow to read on every frame.
+        long HeapBytes()
+        {
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (now >= nextHeapRead)
+            {
+                nextHeapRead = now + 1;
+                heapBytes = GC.GetTotalMemory(false);
+            }
+            return heapBytes;
         }
 
         /// <summary>Every stream of the session. The eye, head and housekeeping streams exist after Start.</summary>

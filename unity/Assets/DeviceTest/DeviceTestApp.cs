@@ -6,6 +6,8 @@
 //     rgb=camera2|none           capture path (default camera2)
 //     streams=cv,mr              which RGB streams (default cv,mr)
 //     width, height, fps, bitrate, duration (s), target (0/1)
+//     predict=1, rendered=1      gaze prediction, the rendered pose stream
+//     headrate                   head poses per second (default 60)
 //     text=0                     no text while recording, unless something fails
 //     repeat=N                   N recordings in a row, in recording_00.vrs and so on
 //     cues=1                     eye test: hold still, turn, nod, a third of the duration each
@@ -172,7 +174,11 @@ namespace Ml2Rec.DeviceTest
             recorder.SetTag("app", "ml2rec_device_test");
             recorder.SetTag("test_mode", mode);
             recorder.SetTag("test_args", string.Join(" ", args));
-            recorder.EnableXrStreams(XrStreams.All);
+            XrStreams streams = XrStreams.All;
+            if (ArgI("predict", 0) != 0) streams |= XrStreams.PredictGaze;
+            if (ArgI("rendered", 0) != 0) streams |= XrStreams.RenderedPose;
+            recorder.EnableXrStreams(streams);
+            recorder.SetHeadPoseRate(ArgF("headrate", 60));
             string rgb = Arg("rgb", "camera2");
             if (rgb != "none")
             {
@@ -373,7 +379,7 @@ namespace Ml2Rec.DeviceTest
         static readonly string[] Keys =
         {
             "mode", "rgb", "streams", "width", "height", "fps", "bitrate",
-            "duration", "repeat", "phase", "target", "text", "cues", "quit",
+            "duration", "repeat", "phase", "predict", "rendered", "headrate", "target", "text", "cues", "quit",
         };
 
         // adb shell am start ... -e key value passes string extras.

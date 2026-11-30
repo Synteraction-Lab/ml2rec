@@ -58,6 +58,8 @@ with:
 
 - `rgb camera2|none`, `streams cv`, `mr` or `cv,mr`
 - `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default 10 Mb/s at 1440x1080)
+- `predict 1` (sleep until the next gaze sample is due), `rendered 1` (the rendered pose stream),
+  `headrate` (head poses per second, default 60)
 - `duration` in seconds (default 600), `repeat` (that many recordings in a row, default 1; set `LIMIT`
   for the script's time limit, which counts one), `target 0` hides the fixation dot, `text 0` hides the
   text while recording unless something fails, `quit 0` keeps the app open after the run
@@ -75,6 +77,6 @@ with:
 
 - Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not the
   OpenXR app space the gaze and head pose use. Relating the two comes later.
-- `gc_allocated_bytes` is the managed heap size, not an allocation counter. Unity and its packages
+- `gc_allocated_bytes` is the managed heap size, read once a second, not an allocation counter. Unity and its packages
   allocate about 1 KB per frame by themselves, so it is never flat; `mode heap` tests the recorder's
   own calls.
