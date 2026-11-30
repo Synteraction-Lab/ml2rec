@@ -81,6 +81,23 @@ of a Unity frame's main-thread time is waiting for the display, so that number i
   id 1 leaves one of the two outputs black. A reader on id 0 beside id 1 works, with CV only.
 - **`MLCamera`** was tried and dropped: no MR as YUV, no exposure time or gain, one copy per frame.
 
+## Clocks
+
+Offline, from the recordings. One headset, one day.
+
+- **XrTime** equalled CLOCK_MONOTONIC exactly in every recording checked.
+- **Camera MLTime** (Camera2 vendor tag) was 7.95-8.00 s ahead of CLOCK_MONOTONIC. It drifted by 5.7, 6.1
+  and 12.9 ppm in three recordings (10 min, 30 s, 30 s), and in the 10-minute one it wandered 0.3 ms about a
+  straight line. `MLTimeConvertMLTimeToSystemTime` repeats to 2 us for 99 % of frames; the worst of 17,977
+  was 155 us.
+- **Unity time.** The offset to CLOCK_MONOTONIC did not drift (under 0.01 ppm). The first frame of every
+  recording (191) read 0.5-1.35 ms late; later frames 0.24 ms at worst. The cause is not proven.
+- **Head pose** is a prediction, 34 ms ahead. Against the camera poses of two worn recordings it lags by
+  about 0 ms below 1 Hz head motion, 5 ms near 3 Hz and 9 ms near 4 Hz, with a gain of 1.3 and 1.5 there.
+  Simulated constant-velocity prediction over 34 to 42 ms behaves much the same; the headset's own method is
+  unknown. Camera and head poses share the headset's tracking, so this says nothing about a wrong exposure
+  time.
+
 ## Eye tracker
 
 - **Rate.** The tracker keeps only its latest 60 Hz sample, with delivery jitter. Polled every 2 ms, every
