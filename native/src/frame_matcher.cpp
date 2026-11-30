@@ -13,7 +13,7 @@ void FrameMatcher::add(int64_t ptsUs, const FrameMeta& meta) {
     std::lock_guard<std::mutex> lock(mutex_);
     push(ptsUs, meta);
   }
-  cv_.notify_one();
+  added_.notifyOne();
 }
 
 void FrameMatcher::captured(int64_t ptsUs, const FrameMeta& meta) {
@@ -25,7 +25,7 @@ void FrameMatcher::captured(int64_t ptsUs, const FrameMeta& meta) {
     counters_.framesIn++;
     push(ptsUs, meta);
   }
-  cv_.notify_one();
+  added_.notifyOne();
 }
 
 void FrameMatcher::lost() {
@@ -42,7 +42,7 @@ bool FrameMatcher::take(int64_t ptsUs, FrameMeta* out, std::chrono::milliseconds
     }
     return !pending_.empty() && pending_.front().ptsUs == ptsUs;
   };
-  if (!cv_.wait_for(lock, timeout, find)) {
+  if (!added_.waitForNs(lock, std::chrono::nanoseconds(timeout).count(), find)) {
     counters_.framesIn++;
     drop(1);
     unmatched_.push(ptsUs);

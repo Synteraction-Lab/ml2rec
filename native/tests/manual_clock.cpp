@@ -88,18 +88,10 @@ int64_t realtimeNs() {
   return state().manual ? state().nowNs + kRealtimeOffsetNs : readClock(CLOCK_REALTIME);
 }
 
-StopEvent::StopEvent() { pthread_cond_init(&cv_, nullptr); }
-StopEvent::~StopEvent() { pthread_cond_destroy(&cv_); }
-
 void StopEvent::set() {
   std::lock_guard<std::mutex> lock(state().mutex);
   set_ = true;
   state().changed.notify_all();
-}
-
-bool StopEvent::isSet() {
-  std::lock_guard<std::mutex> lock(state().mutex);
-  return set_;
 }
 
 bool StopEvent::waitForNs(int64_t ns) {

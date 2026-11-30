@@ -3,12 +3,12 @@
 #pragma once
 
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
 
 #include "fixed_queue.h"
+#include "monotonic_condition.h"
 #include "recordable.h"
 #include "video_stream.h"
 
@@ -43,7 +43,7 @@ class FrameMatcher {
 
   StreamCounters& counters_;
   std::mutex mutex_;
-  std::condition_variable cv_;
+  MonotonicCondition added_;
   // Fixed: frames are added on camera callback threads, which must not allocate.
   FixedQueue<Pending, 256> pending_;
   FixedQueue<int64_t, 64> unmatched_;  // frames take() gave up on; their results may still arrive

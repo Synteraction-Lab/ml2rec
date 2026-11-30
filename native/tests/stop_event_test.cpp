@@ -22,7 +22,6 @@ TEST(StopEvent, WakesOnceItIsSet) {
   std::thread setter([&] { event.set(); });
   EXPECT_TRUE(event.waitForNs(60000000000LL));
   setter.join();
-  EXPECT_TRUE(event.isSet());
   EXPECT_TRUE(event.waitForNs(60000000000LL));
 }
 
