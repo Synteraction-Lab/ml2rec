@@ -149,6 +149,11 @@ ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t 
   return guarded("session_enable_xr_streams", s, [&] { return s->impl.enableXrStreams(flags); });
 }
 
+ML2REC_API int32_t ml2rec_session_set_head_pose_rate(ml2rec_session* s, double rateHz) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_set_head_pose_rate", s, [&] { return s->impl.setHeadPoseRate(rateHz); });
+}
+
 ML2REC_API int32_t ml2rec_session_add_video(ml2rec_session* s, const ml2rec_video_config* c,
                                             int32_t* out) {
   if (s == nullptr || c == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;

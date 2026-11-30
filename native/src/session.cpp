@@ -48,6 +48,18 @@ int Session::enableXrStreams(uint32_t flags) {
   return ML2REC_OK;
 }
 
+int Session::setHeadPoseRate(double rateHz) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  if (!(rateHz >= 1 && rateHz <= 1000)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  headPoseRateHz_ = rateHz;
+  return ML2REC_OK;
+}
+
 VideoStream* Session::video(int32_t stream) {
   return stream >= 0 && stream < streamCount() ? dynamic_cast<VideoStream*>(streams_[stream].get())
                                                : nullptr;
@@ -88,7 +100,7 @@ int Session::start(const std::string& path) {
 int Session::startStreams(const std::string& path) {
   if (xrFlags_ & ML2REC_XR_EYE_GAZE) add<EyeGazeStream>();
   if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) add<GazeBehaviorStream>();
-  if (xrFlags_ & ML2REC_XR_HEAD_POSE) head_ = add<HeadPoseStream>();
+  if (xrFlags_ & ML2REC_XR_HEAD_POSE) add<HeadPoseStream>(headPoseRateHz_);
   unity_ = add<UnityFrameStream>();
   boottime_ = add<TimeSyncStream>("BOOTTIME");
   realtime_ = add<TimeSyncStream>("REALTIME");
@@ -238,17 +250,9 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   }
   const int64_t start = monotonicNs();
   XrReader& xr = XrReader::get();
-  const uint64_t generation = xr.generation();
   const int64_t displayXr = xr.predictedDisplayXrTime();
   const int64_t displayTNs = displayXr > 0 ? xr.xrTimeToMonotonicNs(displayXr) : 0;
 
-  // The eye streams are read by pollEye(); the head pose is read here, at the time Unity renders.
-  if (head_ != nullptr) {
-    XrHeadSample head;
-    if (xr.readHead(generation, displayXr, &head) && generation == xr.generation()) {
-      head_->write(head);
-    }
-  }
   if (start >= nextUnityPairNs_) {
     nextUnityPairNs_ = start + 1000000000LL;
     unityTime_->write(start, static_cast<int64_t>(std::llround(in.unity_realtime_s * 1e9)));

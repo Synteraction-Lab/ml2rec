@@ -81,6 +81,11 @@ def test_head_pose_follows_the_fake_head(synthetic):
     h = Recording(synthetic).table("head_pose")
     np.testing.assert_allclose(h["T_world_head_txyz_m"][:, 1], 1.6, atol=1e-6)
     np.testing.assert_allclose(np.linalg.norm(h["T_world_head_qxyzw"], axis=1), 1.0, atol=1e-5)
+    np.testing.assert_allclose(np.diff(h["capture_timestamp_ns"]), 1e9 / 60, atol=1)
+    # Asked for after its time, so it is no prediction.
+    age = h["query_timestamp_ns"] - h["capture_timestamp_ns"]
+    assert age.min() >= 100e6
+    assert age.max() < 200e6
 
 
 def test_health_check_passes(synthetic):

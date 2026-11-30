@@ -82,8 +82,7 @@ ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
 /* File tags. Set before start. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
 
-/* Low-rate streams the core reads from OpenXR itself: the head pose on each
- * ml2rec_session_write_frame call, the eye tracker on a polling thread. */
+/* Low-rate streams the core reads from OpenXR itself, on a thread of its own. */
 enum ml2rec_xr_stream_flags {
   ML2REC_XR_EYE_GAZE = 1u << 0,
   ML2REC_XR_GAZE_BEHAVIOR = 1u << 1,
@@ -91,6 +90,8 @@ enum ml2rec_xr_stream_flags {
   ML2REC_XR_TIME_PAIRS = 1u << 3,
 };
 ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags);
+/* 1 to 1000; 60 by default. Set before start. */
+ML2REC_API int32_t ml2rec_session_set_head_pose_rate(ml2rec_session* s, double rate_hz);
 
 typedef enum ml2rec_video_kind {
   ML2REC_VIDEO_RGB_CV = 1,
@@ -151,7 +152,7 @@ typedef struct ml2rec_frame_input {
   int64_t gc_allocated_bytes;   /* managed allocation counter, for the zero-allocation check */
 } ml2rec_frame_input;
 
-/* Reads and writes the head pose, and writes the Unity frame record. Main thread. ML2REC_ERR_IO once
+/* Writes the Unity frame record. Main thread. ML2REC_ERR_IO once
  * a write to the file has failed (checked once a second): every stream is then FAILED, and nothing
  * more is recorded. */
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);

@@ -36,7 +36,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 |---|---|---|---|---|
 | `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
 | `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
-| `head_pose` | 371-1 | `magicleap2/head` | none | `HeadPose` |
+| `head_pose` | 371-1 | `magicleap2/head` | `HeadPoseConfig` | `HeadPose` |
 | `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265, Annex-B; keyframes start with their parameter sets; camera frames are full range BT.601, 0-255, cropped to the picture size, and H.265 streams are labelled so) |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
@@ -162,16 +162,23 @@ their `label`.
 | `velocity` | float32 |  |
 | `xr_result` | int32 |  |
 
-### HeadPose (version 1)
-
-Each pose is a prediction for the predicted display time. It differs from the measured pose in quick head
-motion, by a lag that depends on the motion (`docs/measurements/device-feasibility.md`), so no fixed offset
-corrects it.
+### HeadPoseConfig (version 1)
 
 | Field | Type | Notes |
 |---|---|---|
-| `capture_timestamp_ns` | int64 | The time the pose was predicted for. |
+| `nominal_rate_hz` | float64 | The poses are this far apart exactly. |
+| `query_delay_s` | float64 | Each pose is asked for at least this long after its time. |
+
+### HeadPose (version 2)
+
+Each pose is located at a time that has passed, not predicted. Whether the runtime keeps real samples or
+interpolates between them is not known. (Version 1 was a prediction for the display time.)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 | The time the pose was located at. |
 | `xr_time_ns` | int64 |  |
+| `query_timestamp_ns` | int64 | When it was asked for. |
 | `xr_location_flags` | uint64 |  |
 | `xr_velocity_flags` | uint64 |  |
 | `T_world_head_txyz_m` | float32[3] |  |

@@ -61,8 +61,10 @@ inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpac
   return XR_SUCCESS;
 }
 
+inline std::atomic<int> gLocateCalls{0};
 inline XrResult XRAPI_CALL locateSpace(XrSpace, XrSpace, XrTime t, XrSpaceLocation* loc) {
   countCall();
+  ++gLocateCalls;
   loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
                        XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
   loc->pose.orientation = yaw(headYaw(t));
@@ -84,8 +86,11 @@ inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
   return XR_SUCCESS;
 }
 
+// The sampler makes this call once per wake.
+inline std::atomic<int> gTimespecToTimeCalls{0};
 inline XrResult XRAPI_CALL timespecToTime(XrInstance, const timespec* ts, XrTime* t) {
   countCall();
+  ++gTimespecToTimeCalls;
   *t = static_cast<int64_t>(ts->tv_sec) * 1000000000LL + ts->tv_nsec + kXrOffsetNs;
   return XR_SUCCESS;
 }

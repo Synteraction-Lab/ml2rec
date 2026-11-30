@@ -121,7 +121,7 @@ class StalledDisk : public ::testing::Test {
     vc.fps = 30;
     ASSERT_EQ(session_->addVideo(vc, &video_), ML2REC_OK);
     ASSERT_EQ(session_->start(path_), ML2REC_OK);
-    clock_.waitForSleepers(1);
+    clock_.waitForSleepers(2);
   }
 
   // 30 fps of video (2 MB/s) and head pose. Every tenth frame is a keyframe.
@@ -196,7 +196,7 @@ TEST_F(StalledDisk, VideoIsDroppedFirstUpToItsNextKeyframe) {
   EXPECT_NEAR(static_cast<double>(video.frames_dropped), 330 - 64, 25);
   EXPECT_EQ(video.frames_in, video.frames_written + video.frames_dropped);
   EXPECT_EQ(stats("head_pose").frames_dropped, 0u);
-  EXPECT_EQ(stats("head_pose").frames_written, 420u);
+  EXPECT_NEAR(static_cast<double>(stats("head_pose").frames_written), 60 * 14.0, 12);
   EXPECT_EQ(stats("unity_frame").frames_dropped, 0u);
 
   fake_file::resume();

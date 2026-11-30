@@ -52,7 +52,12 @@ def test_data_fields_match_the_spec(synthetic, label, layout):
 
 @pytest.mark.parametrize(
     "label,layout",
-    [("eye_gaze", "EyeGazeConfig"), ("rgb_cv", "ImageConfig"), ("time_BOOTTIME", "TimeSyncConfig")],
+    [
+        ("eye_gaze", "EyeGazeConfig"),
+        ("head_pose", "HeadPoseConfig"),
+        ("rgb_cv", "ImageConfig"),
+        ("time_BOOTTIME", "TimeSyncConfig"),
+    ],
 )
 def test_configuration_fields_match_the_spec(synthetic, label, layout):
     written = set(Recording(synthetic).configuration(label))

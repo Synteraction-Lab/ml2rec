@@ -42,12 +42,23 @@ class GazeBehaviorStream : public StreamBase, public Sampled {
   int64_t lastXrTime_ = 0;
 };
 
-class HeadPoseStream : public StreamBase {
+// The head pose at evenly spaced times in the near past.
+class HeadPoseStream : public StreamBase, public Sampled {
  public:
-  HeadPoseStream();
-  void write(const XrHeadSample& sample);
+  explicit HeadPoseStream(double rateHz);
+  int64_t sample(const SampleTime& now) override;
+
+ protected:
+  const vrs::Record* createConfigurationRecord() override;
 
  private:
+  int64_t timeOf(int64_t index) const;
+  void write(const XrHeadSample& sample, int64_t queryTNs);
+
+  const double rateHz_;
+  int64_t firstTNs_ = 0;  // of the first pose; 0 until one was read
+  int64_t next_ = 0;      // index of the next pose
+  layout::HeadPoseConfig config_;
   layout::HeadPose data_;
 };
 

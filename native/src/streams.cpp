@@ -2,6 +2,8 @@
 
 #include <sys/resource.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #include "clock.h"
@@ -17,6 +19,13 @@ namespace {
 // by several milliseconds. Polling at the tracker's own rate reads some samples twice and misses the
 // next, so it is polled well above the fastest tracker rate.
 constexpr int64_t kEyePollPeriodNs = 2000000;
+
+// A head pose is asked for this long after its time, when it is no longer a prediction...
+constexpr int64_t kHeadPoseDelayNs = 100000000;
+// ...and this long at most: the runtime keeps 500 ms.
+constexpr int64_t kHeadPoseMaxAgeNs = 450000000;
+// Poses asked for in one wake.
+constexpr int64_t kHeadPoseBatch = 3;
 
 }  // namespace
 
@@ -154,24 +163,54 @@ void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
 
 // ---- Head pose --------------------------------------------------------------------------------
 
-HeadPoseStream::HeadPoseStream()
-    : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/head", "head_pose") {
+HeadPoseStream::HeadPoseStream(double rateHz)
+    : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/head", "head_pose"),
+      rateHz_(rateHz) {
   setTag("pose", "T_world_head: OpenXR VIEW space located in the app space, right-handed, metres");
-  setTag("timestamp_meaning", "the time the pose was located at (predicted display time)");
+  setTag("timestamp_meaning", "the time the pose was located at, which had passed by then");
+  addLayout(Record::Type::CONFIGURATION, config_);
   addLayout(Record::Type::DATA, data_);
 }
 
-void HeadPoseStream::write(const XrHeadSample& s) {
-  if (s.tNs != 0 && beforeStart(s.tNs)) {
-    return;
+const Record* HeadPoseStream::createConfigurationRecord() {
+  config_.nominalRateHz.set(rateHz_);
+  config_.queryDelayS.set(static_cast<double>(kHeadPoseDelayNs) * 1e-9);
+  return writeConfiguration(configTimeS_, config_);
+}
+
+int64_t HeadPoseStream::timeOf(int64_t index) const {
+  return firstTNs_ + std::llround(static_cast<double>(index) * 1e9 / rateHz_);
+}
+
+int64_t HeadPoseStream::sample(const SampleTime& now) {
+  XrReader& xr = XrReader::get();
+  if (next_ == 0) {
+    firstTNs_ = std::max(now.tNs - kHeadPoseDelayNs, configTNs_);
   }
-  counters_.framesIn++;
-  if (s.tNs == 0) {
-    counters_.framesDropped++;
-    return;
+  for (; timeOf(next_) <= now.tNs - kHeadPoseDelayNs; ++next_) {
+    const int64_t ageNs = now.tNs - timeOf(next_);
+    XrHeadSample sample;
+    if (ageNs <= kHeadPoseMaxAgeNs) {
+      if (!xr.readHead(now.generation, now.xrTime - ageNs, &sample) ||
+          now.generation != xr.generation()) {
+        return now.tNs + Sampler::kMaxSleepNs;  // no session now
+      }
+      sample.tNs = timeOf(next_);
+    }
+    counters_.framesIn++;
+    if (ageNs > kHeadPoseMaxAgeNs) {
+      counters_.framesDropped++;
+    } else {
+      write(sample, now.tNs);
+    }
   }
+  return timeOf(next_ + kHeadPoseBatch - 1) + kHeadPoseDelayNs;
+}
+
+void HeadPoseStream::write(const XrHeadSample& s, int64_t queryTNs) {
   data_.captureTimestampNs.set(s.tNs);
   data_.xrTimeNs.set(s.xrTime);
+  data_.queryTimestampNs.set(queryTNs);
   data_.locationFlags.set(s.locationFlags);
   data_.velocityFlags.set(s.velocityFlags);
   data_.tWorldHeadTxyz.set(p3(s.position));

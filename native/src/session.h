@@ -29,6 +29,7 @@ class Session {
 
   int setTag(const std::string& key, const std::string& value);
   int enableXrStreams(uint32_t flags);
+  int setHeadPoseRate(double rateHz);
   int addVideo(const ml2rec_video_config& config, int32_t* outStream);
   int start(const std::string& path);
   int stop();
@@ -65,10 +66,10 @@ class Session {
   CallGate gate_;  // open while running: frames from the app
   std::map<std::string, std::string> tags_;
   uint32_t xrFlags_ = 0;
+  double headPoseRateHz_ = 60;
   WriterBacklog backlog_;
   std::vector<std::unique_ptr<StreamBase>> streams_;
 
-  HeadPoseStream* head_ = nullptr;
   UnityFrameStream* unity_ = nullptr;
   TimeSyncStream* boottime_ = nullptr;
   TimeSyncStream* realtime_ = nullptr;

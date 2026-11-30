@@ -149,11 +149,19 @@ struct GazeBehavior : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
+struct HeadPoseConfig : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<double> nominalRateHz{"nominal_rate_hz"};
+  vrs::DataPieceValue<double> queryDelayS{"query_delay_s"};
+  vrs::AutoDataLayoutEnd end;
+};
+
 // T_world_head: the OpenXR VIEW space located in the app space. Velocities are in the app space.
 struct HeadPose : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 1;
+  static constexpr uint32_t kVersion = 2;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
   vrs::DataPieceValue<int64_t> xrTimeNs{"xr_time_ns"};
+  vrs::DataPieceValue<int64_t> queryTimestampNs{"query_timestamp_ns"};
   vrs::DataPieceValue<uint64_t> locationFlags{"xr_location_flags"};
   vrs::DataPieceValue<uint64_t> velocityFlags{"xr_velocity_flags"};
   vrs::DataPieceValue<vrs::Point3Df> tWorldHeadTxyz{"T_world_head_txyz_m"};

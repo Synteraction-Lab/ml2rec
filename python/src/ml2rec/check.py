@@ -122,7 +122,7 @@ def _check_lag(rec: Recording, label: str, r: StreamResult, thresholds: dict) ->
     t = rec.table(label)
     source = t.get("capture_time_source")
     if "query_timestamp_ns" in t:
-        lag = np.asarray(t["query_timestamp_ns"]) - np.asarray(t["tracker_timestamp_ns"])
+        lag = np.asarray(t["query_timestamp_ns"]) - _times(rec, label)
     elif source is not None and np.any(np.asarray(source) != TIME_FROM_CALLER):
         lag = np.asarray(t["arrival_timestamp_ns"]) - np.asarray(t["capture_timestamp_ns"])
         fallen_back = float(np.mean(np.asarray(source) == TIME_FROM_SENSOR))
