@@ -192,7 +192,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 | World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/video or image/raw grey8 | image layouts plus exposure stream index (M3) |
 | Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | image layouts (M3) |
 | Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | image layouts plus range mode (M3) |
-| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; raw sensor time kept (IMU in M1, magnetometer in M2) |
+| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; raw sensor time kept; an IMU batch's record time is its arrival time (decision 22) (IMU in M1, magnetometer in M2) |
 | Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (M3) |
 | Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
 | Gaze behaviour | `GazeRecordableClass` (373-2), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
@@ -634,3 +634,9 @@ Open decisions show the current recommendation in brackets.
    - Unity coordinates are converted in one place (Unity world, to tracking space through the XR Origin, to OpenXR axes, to `world`). Nothing is stored in Unity axes.
    - Two things cannot be OpenXR: the camera pose, which comes from Magic Leap's perception API in `mlworld` and is linked to `world` per frame (decision 18), and the MLTime of Camera2, which is a clock of its own and is converted at capture.
    - Rejected: using whatever space the app hands over. OpenXR cannot tell which kind of space that is, and a swap would make poses jump in the middle of a file.
+22. **The time of an IMU batch.** **Settled 2026-12-01.**
+   - The sensor's clock cannot be read on demand, so the record of a batch carries its arrival time on CLOCK_MONOTONIC, labelled as that. It never jumps when the clock estimate settles or a new segment starts.
+   - Every sample keeps its raw time, and the live estimate is stored per batch. The Python reader computes sample times from the offline fit; analysis uses those, never the record time.
+   - The counters count samples, not batches.
+   - The timing rule in `AGENTS.md` gets this exception together with the stream.
+   - Rejected: the live estimate as the record time, which can put batches out of order.
