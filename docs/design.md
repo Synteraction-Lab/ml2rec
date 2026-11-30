@@ -146,7 +146,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 | `Streams` | Registry, start checks, conflict table, budget check, health counters |
 | `Presets` | Named JSON presets; resolving and validating custom configs |
 | `Calibration` | A manifest block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size). RGB intrinsics and pose also go per frame, because they change frame to frame |
-| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call records that frame and reads the head pose (section 4.5 moves it to a core thread); image and audio buffers go native to native, never through C# |
+| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call records that frame and makes no runtime call; image and audio buffers go native to native, never through C# |
 | `Events` API | `Mark(name, payload)`, `BeginSpan(name, payload)` / `EndSpan`, `RegisterStream(schema)` for app-defined tables. Trials are spans the app defines; the library doesn't know what a trial is |
 | Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for RGB CV when MR is not recorded; the app may own Main instead, and then the library records CV only (decision 7) |
 | Stream modules | One per row of the section 2 table |
@@ -196,7 +196,8 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 | Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (M3) |
 | Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
 | Gaze behaviour | `GazeRecordableClass` (373-2), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
-| Head pose | `PoseRecordableClass` (371-1), `magicleap2/head` | data_layout | `HeadPose`: `T_world_head`, velocities, OpenXR location flags |
+| Head pose | `PoseRecordableClass` (371-1), `magicleap2/head` | data_layout | `HeadPose`: `T_world_head` at evenly spaced past times, velocities, OpenXR location flags |
+| Rendered pose (off by default) | `PoseRecordableClass` (371-2), `magicleap2/rendered` | data_layout | `RenderedPose`: the views the app submitted to `xrEndFrame` |
 | Hands | `PoseRecordableClass` (371), `magicleap2/hand` | data_layout | 26 joint poses, radii, validity (M2) |
 | Controller | `ControllerRecordableClass` (305) | data_layout | (M2) |
 | Face blend shapes | class to choose in M2 | data_layout | (M2) |
@@ -281,7 +282,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 1. **Pixels and audio samples never enter managed memory.** They go from the SDK's native buffer to a native encoder or the VRS writer, with at most one copy, inside the callback.
 2. **The native core does the heavy work.** The native core is C++ in the same `.so` as the VRS writer. It owns encoding, per-stream queues and writing, on its own threads. C# owns configuration, lifecycle and control, not data access. The core reads the low-rate OpenXR streams itself, through the runtime handles an OpenXR feature hands over.
 3. **No managed allocation per sample in steady state.** That means preallocated buffers and structs, and no strings, boxing or LINQ per sample. A test reads the GC allocation counters over a minute of recording and fails if the capture path allocates anything.
-4. **The main thread does only what must happen there.** Today that includes the head-pose poll at display time; the agreed direction below moves it to a core thread. Budget: ≤0.5 ms per frame, measured.
+4. **The main thread does only what must happen there,** and makes no runtime call per frame. Budget: ≤0.5 ms per frame, measured.
 5. **Go native where the wrapper can't avoid copies:**
    - the ML C camera API or Camera2 NDK, which also gives the CentreOfExposure timestamp tag;
    - OpenXR extensions called from native code through `xrGetInstanceProcAddr`, handed over by a C# `OpenXRFeature` hook;

@@ -9,7 +9,7 @@ This directory holds the Unity package (`Packages/`) and the sample recorder app
 - Structs that cross into native code are blittable, `[StructLayout(LayoutKind.Sequential)]`, and mirrored exactly by a C struct in `native/`. Field order, types and padding are part of the ABI. A test checks the sizes on both sides.
 - Callbacks called from native code are static and marked `[AOT.MonoPInvokeCallback]` (IL2CPP).
 - No LINQ, `foreach` over interfaces, boxing, string interpolation, or closures in per-frame code. Allocate in `Start` or on session start.
-- One native call per Unity frame (`Recorder.WriteFrame`) makes the core read the head pose; a core thread polls the eye tracker. Never read sensor data in C# to pass it down.
+- One native call per Unity frame (`Recorder.WriteFrame`) records that frame and makes no runtime call; a core thread reads the eye tracker and the head pose. Never read sensor data in C# to pass it down.
 
 ## Style
 - Use the standard .NET naming conventions.

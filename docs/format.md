@@ -236,7 +236,7 @@ pose. In `world` only if `in_app_space` is true.
 | `gpu_frame_ms` | float32 |  |
 | `main_thread_capture_ms` | float32 |  |
 | `native_write_frame_ms` | float32 |  |
-| `gc_allocated_bytes` | int64 |  |
+| `gc_allocated_bytes` | int64 | The managed heap's size, read once a second. |
 
 ### StatsConfig (version 1)
 
