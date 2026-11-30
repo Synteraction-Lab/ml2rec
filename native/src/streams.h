@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 
+#include "gaze_predictor.h"
 #include "layouts.h"
 #include "recordable.h"
 #include "sampler.h"
@@ -14,7 +15,8 @@ namespace ml2rec {
 
 class EyeGazeStream : public StreamBase, public Sampled {
  public:
-  EyeGazeStream();
+  // With prediction it sleeps until the next sample is due, instead of polling all the time.
+  explicit EyeGazeStream(bool predict);
   int64_t sample(const SampleTime& now) override;
 
  protected:
@@ -27,6 +29,8 @@ class EyeGazeStream : public StreamBase, public Sampled {
 
   layout::EyeGazeConfig config_;
   layout::EyeGaze data_;
+  const bool predict_;
+  GazePredictor predictor_;
   bool staticDataWritten_ = false;
   int64_t lastXrTime_ = 0;
 };

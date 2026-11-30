@@ -18,7 +18,7 @@ namespace {
 // The eye tracker keeps only its latest sample, and when that sample becomes available jitters
 // by several milliseconds. Polling at the tracker's own rate reads some samples twice and misses the
 // next, so it is polled well above the fastest tracker rate.
-constexpr int64_t kEyePollPeriodNs = 2000000;
+constexpr int64_t kEyePollPeriodNs = GazePredictor::kPollNs;
 
 // A head pose is asked for this long after its time, when it is no longer a prediction...
 constexpr int64_t kHeadPoseDelayNs = 100000000;
@@ -31,8 +31,9 @@ constexpr int64_t kHeadPoseBatch = 3;
 
 // ---- Eye gaze ---------------------------------------------------------------------------------
 
-EyeGazeStream::EyeGazeStream()
-    : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze") {
+EyeGazeStream::EyeGazeStream(bool predict)
+    : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze"),
+      predict_(predict) {
   setTag("head_frame", "OpenXR VIEW space, right-handed, metres");
   setTag("world_frame", "OpenXR app space, right-handed, metres");
   setTag("timestamp_meaning", "eye tracker sample time (gaze pose time), CLOCK_MONOTONIC");
@@ -51,9 +52,10 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
     if (xr.readEye(now.generation, now.xrTime, &sample) && now.generation == xr.generation()) {
       writeStaticData(now);
       write(sample);
+      predictor_.seen(sample.gaze.tNs, now.tNs);
     }
   }
-  return now.tNs + kEyePollPeriodNs;
+  return predict_ ? predictor_.nextPoll(now.tNs) : now.tNs + kEyePollPeriodNs;
 }
 
 void EyeGazeStream::writeStaticData(const SampleTime& now) {
