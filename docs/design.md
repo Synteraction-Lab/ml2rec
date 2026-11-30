@@ -180,7 +180,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - **Our own layouts, shaped to what ML2 provides.** Each stream has one ml2rec layout, specified in `docs/format.md` and versioned on its own. There are no fields that ML2 never fills.
 - **VRS's own pieces are kept:** its standard stream class IDs, and its DataLayout conventions for image size, pixel format, codec and key frames, which VRS's video handling relies on.
 - **Labels** are snake_case and say their units (`_ns`, `_m`, `_px`, `_rad_per_s`); transforms are named `T_a_b` (mapping b into a) with `_txyz_m` and `_qxyzw` parts.
-- **Frames:** `head` is OpenXR's VIEW space, `world` is the OpenXR app space, and `mlworld` is Magic Leap's perception world. Poses are stored as the runtime gives them, right-handed; nothing is converted to Unity's left-handed frame.
+- **Frames:** `head` is OpenXR's VIEW space, `world` is the OpenXR app space (from v0.1 an OpenXR space of the library's own, decision 21), and `mlworld` is Magic Leap's perception world. Poses are stored as the runtime gives them, right-handed; nothing is converted to Unity's left-handed frame, and positions an app gives in Unity coordinates are converted to `world` before they are stored.
 - projectaria_tools is not a target (settled 2026-11-29): it is not used to read ml2rec data. The layouts borrow Aria's naming habits, not its field sets.
 
 **Stream map.**
@@ -578,6 +578,7 @@ Open decisions show the current recommendation in brackets.
    - **Typed app streams:** `RegisterStream(schema)` declares fields (name, type, unit) at runtime and becomes its own VRS stream through `ManualDataLayout`, with the same no-allocation write path as the built-in low-rate streams.
    - **Timing:** `t_ns` defaults to now (MONOTONIC). Events tied to what the wearer sees, such as stimulus onsets, should pass `Clock.PredictedDisplayTimeNs`, the time the frame actually appears.
    - **Storage:** marks and spans go to an `EventRecordableClass` stream. A payload is serialised only when the app passes one.
+   - **Positions:** marks, spans and app streams that carry positions or poses give them in Unity coordinates; the library converts them to OpenXR `world` before they are stored (decision 21).
    - A trial helper (`BeginTrial`, `Response`, ...) is left to study packages built on spans.
 9. **External sync with other devices** (EEG, a laptop, a second headset). **Settled 2026-11-29: required, but not in v0.1.**
    - **v0.1** defines the time-pair stream: Aria's `TimeSyncMetadata` layout, `TimeRecordableClass`, one instance per clock domain, with the domain in a stream tag. Only the local 1 Hz anchors write to it (MONOTONIC ↔ BOOTTIME, XrTime, Unity time, UTC). The reader already converts between domains by interpolating between bracketing pairs, so external sources add writers, not format changes.
@@ -627,3 +628,9 @@ Open decisions show the current recommendation in brackets.
    - the longer encoder wait.
 
    The registry, presets, events and the other v0.1 work follow. Image sensors, audio and the remaining streams keep their later milestones.
+21. **The `world` space: OpenXR everywhere.** **Direction settled 2026-12-01;** to be confirmed on the headset before it is built.
+   - `world` is an OpenXR reference space that the library creates itself: Unbounded if the runtime offers it, else Local. The file says which one.
+   - The app's space is recorded as a transform to `world`, at the start and at every change, and every change event of `world` itself (a recentre) is recorded too. Data an app logged in Unity coordinates outside the API can then still be converted offline.
+   - Unity coordinates are converted in one place (Unity world, to tracking space through the XR Origin, to OpenXR axes, to `world`). Nothing is stored in Unity axes.
+   - Two things cannot be OpenXR: the camera pose, which comes from Magic Leap's perception API in `mlworld` and is linked to `world` per frame (decision 18), and the MLTime of Camera2, which is a clock of its own and is converted at capture.
+   - Rejected: using whatever space the app hands over. OpenXR cannot tell which kind of space that is, and a swap would make poses jump in the middle of a file.
