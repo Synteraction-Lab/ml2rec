@@ -32,6 +32,21 @@ TEST(XrReader, ReadsNothingForASessionThatIsGone) {
   EXPECT_TRUE(xr.readHead(after, now, &head));
 }
 
+TEST(XrReader, TakesTheWorldGazeOnlyOfTheSameSample) {
+  fake_xr::install();
+  XrReader& xr = XrReader::get();
+  const uint64_t generation = xr.generation();
+  const int64_t now = xr.monotonicNsToXrTime(ml2rec_clock_monotonic_ns());
+  XrEyeSample eye;
+  ASSERT_TRUE(xr.readEye(generation, now, &eye));
+  EXPECT_TRUE(eye.worldValid);
+  fake_xr::gSampleArrivesBetweenCalls = true;
+  ASSERT_TRUE(xr.readEye(generation, now, &eye));
+  fake_xr::gSampleArrivesBetweenCalls = false;
+  EXPECT_TRUE(eye.gaze.valid);
+  EXPECT_FALSE(eye.worldValid);
+}
+
 TEST(XrReader, AnotherAppSpaceIsNotAnotherSession) {
   fake_xr::install();
   const uint64_t before = XrReader::get().generation();

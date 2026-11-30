@@ -31,6 +31,10 @@ struct XrPoseSample {
   uint8_t confidence = 0;
 };
 
+// The runtime reports one tracker sample's time a few microseconds differently on each call, so
+// times closer than this are the same sample.
+constexpr int64_t kSameSampleNs = 1000000;
+
 // One read of the eye tracker. Poses are in the OpenXR VIEW space (the head), right-handed.
 struct XrEyeSample {
   int64_t queryXrTime = 0;

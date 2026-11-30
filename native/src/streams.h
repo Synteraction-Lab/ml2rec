@@ -10,10 +10,6 @@
 
 namespace ml2rec {
 
-// The runtime reports one tracker sample's time a few microseconds differently on each call, so
-// times closer than this are the same sample.
-constexpr int64_t kSameSampleNs = 1000000;
-
 class EyeGazeStream : public StreamBase {
  public:
   EyeGazeStream();

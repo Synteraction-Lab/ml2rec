@@ -3,6 +3,7 @@
 #include <time.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include <openxr/openxr.h>
@@ -261,7 +262,9 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
     if (x.appSpace != XR_NULL_HANDLE) {
       XrEyeTrackerPosesML inWorld;
       if (XR_SUCCEEDED(x.poses(x.appSpace, xrTime, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &inWorld)) &&
-          inWorld.pose[0].valid == XR_TRUE) {
+          inWorld.pose[0].valid == XR_TRUE &&
+          // The next sample can have arrived between the two calls.
+          std::llabs(inWorld.pose[0].time - poses.pose[0].time) < kSameSampleNs) {
         out->worldValid = true;
         out->worldOrigin = toVec(inWorld.pose[0].pose.position);
         out->worldDirection = forward(toQuat(inWorld.pose[0].pose.orientation));

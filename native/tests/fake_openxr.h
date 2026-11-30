@@ -32,6 +32,11 @@ inline std::atomic<int> gStaticDataFailures{0};
 // Creating the tracker fails, as it does when the eye-tracking permission is denied.
 inline std::atomic<bool> gEyeTrackerDenied{false};
 inline std::atomic<int> gEyeTrackersCreated{0};
+// The tracker runs but has no sample yet: its times are 0.
+inline std::atomic<bool> gNoSampleTime{false};
+// The next sample arrives between the gaze in the head's space and the gaze in the app space.
+inline std::atomic<bool> gSampleArrivesBetweenCalls{false};
+constexpr uintptr_t kViewSpace = 0x51;
 // Calls made with a destroyed instance.
 inline std::atomic<bool> gInstanceAlive{true};
 inline std::atomic<int> gCallsAfterDestroy{0};
@@ -51,7 +56,7 @@ inline float headYaw(XrTime t) { return 0.1f * static_cast<float>(t) * 1e-9f; }
 
 inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpaceCreateInfo*,
                                                 XrSpace* out) {
-  *out = reinterpret_cast<XrSpace>(0x51);
+  *out = reinterpret_cast<XrSpace>(kViewSpace);
   return XR_SUCCESS;
 }
 
@@ -143,7 +148,10 @@ inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehavi
 inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoML* info,
                                  XrEyeTrackerPosesML* out) {
   countCall();
-  const XrTime sampleTime = trackerSampleTime();
+  XrTime sampleTime = gNoSampleTime ? 0 : trackerSampleTime();
+  if (gSampleArrivesBetweenCalls && reinterpret_cast<uintptr_t>(info->baseSpace) != kViewSpace) {
+    sampleTime += kTrackerPeriodNs;
+  }
   const float offsets[4] = {0, -0.032f, 0.032f, 0};
   for (int i = 0; i < 4; ++i) {
     XrEyeTrackerPoseML& p = out->pose[i];
