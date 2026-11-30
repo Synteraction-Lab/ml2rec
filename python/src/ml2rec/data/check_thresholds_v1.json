@@ -1,9 +1,9 @@
 {
   "version": 1,
   "gap_factor": 1.2,
+  "gap_factor_by_stream": { "gaze_behavior": 1.5 },
   "rate_tolerance": 0.10,
   "drop_fraction_warn": 0.0,
-  "drop_fraction_warn_by_stream": { "head_pose": 0.005 },
   "drop_fraction_fail": 0.05,
   "edge_missing_s": 3.0,
   "video_edge_drops": 1,
@@ -20,6 +20,6 @@
     "camera_pose": { "warn": 0.9, "fail": 0.0 }
   },
   "nominal_rate_hz": {
-    "head_pose": 60.0
+    "gaze_behavior": 60.0
   }
 }

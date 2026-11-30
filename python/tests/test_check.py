@@ -136,24 +136,29 @@ def test_every_frame_finds_damage_the_sample_misses(synthetic, monkeypatch):
     assert (sample.status, full.status) == ("PASS", "FAIL")
 
 
-@pytest.mark.parametrize(
-    ("label", "missing", "warns"),
-    [("head_pose", 5, False), ("head_pose", 6, True), ("eye_gaze", 1, True)],
-)
-def test_head_pose_may_miss_half_a_percent(synthetic, monkeypatch, label, missing, warns):
-    def edit(t):
-        rows = np.arange(1000) % len(t["record_timestamp_s"])
-        t = {k: [v[i] for i in rows] if isinstance(v, list) else v[rows] for k, v in t.items()}
-        times = int(1e12) + (np.arange(1000) * (1e9 / 60)).astype(np.int64)
-        t["tracker_timestamp_ns" if label == "eye_gaze" else "capture_timestamp_ns"] = times
-        mask = np.ones(1000, bool)
-        mask[100 : 100 + 10 * missing : 10] = False
-        return keep(t, mask)
-
-    with_table(monkeypatch, label, edit)
+@pytest.mark.parametrize("label", ["head_pose", "eye_gaze", "gaze_behavior"])
+def test_one_missing_sample_is_a_warning(synthetic, monkeypatch, label):
+    with_table(monkeypatch, label, lambda t: keep(t, np.arange(len(t["record_timestamp_s"])) != 50))
     r = result(synthetic, label)
-    assert r.gap_drops == missing
-    assert any("samples missing" in m for m in r.messages) == warns
+    assert r.gap_drops == 1
+    assert any("1 samples missing" in m for m in r.messages)
+
+
+def test_gaze_behavior_may_be_a_little_late(synthetic, monkeypatch):
+    def edit(t):
+        late = np.arange(len(t["record_timestamp_s"])) == 50
+        return {**t, "capture_timestamp_ns": t["capture_timestamp_ns"] + late * 7_000_000}
+
+    with_table(monkeypatch, "gaze_behavior", edit)
+    assert result(synthetic, "gaze_behavior").gap_drops == 0
+
+
+def test_the_recordings_own_rate_comes_first(synthetic):
+    thresholds = check_module.load_thresholds()
+    thresholds["nominal_rate_hz"] = {"head_pose": 30, "gaze_behavior": 60}
+    rates = {r.label: r.nominal_rate_hz for r in check(synthetic, thresholds).streams}
+    assert rates["head_pose"] == 60
+    assert rates["gaze_behavior"] == 60
 
 
 @pytest.mark.parametrize(

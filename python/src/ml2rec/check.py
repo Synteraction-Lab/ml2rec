@@ -75,10 +75,12 @@ def _times(rec: Recording, label: str) -> np.ndarray:
 
 
 def _nominal_rate(rec: Recording, label: str, thresholds: dict) -> float | None:
-    if label in thresholds["nominal_rate_hz"]:
-        return float(thresholds["nominal_rate_hz"][label])
     config = rec.configuration(label)
-    rate = config.get("nominal_rate_hz") or config.get("sample_rate_hz")
+    rate = (
+        config.get("nominal_rate_hz")
+        or config.get("sample_rate_hz")
+        or thresholds["nominal_rate_hz"].get(label)
+    )
     return float(rate) if rate else None
 
 
@@ -217,15 +219,14 @@ def check_stream(
     if rate and len(unique) > 1:
         period = 1e9 / rate
         gaps = np.diff(unique)
-        long = gaps > thresholds["gap_factor"] * period
+        factor = thresholds["gap_factor_by_stream"].get(label, thresholds["gap_factor"])
+        long = gaps > factor * period
         r.gap_drops = int(np.sum(np.rint(gaps[long] / period) - 1))
         expected = len(unique) + r.gap_drops
         fraction = r.gap_drops / max(expected, 1)
         if fraction > thresholds["drop_fraction_fail"]:
             r.flag("FAIL", f"{r.gap_drops} samples missing ({fraction:.1%})")
-        elif fraction > thresholds["drop_fraction_warn_by_stream"].get(
-            label, thresholds["drop_fraction_warn"]
-        ):
+        elif fraction > thresholds["drop_fraction_warn"]:
             r.flag("WARN", f"{r.gap_drops} samples missing ({fraction:.1%})")
         median = float(np.median(gaps))
         error = abs(median - period) / period
