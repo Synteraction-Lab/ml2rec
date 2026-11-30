@@ -23,9 +23,9 @@ This directory builds `libml2rec.so` for Android x86-64 (API 29). It contains:
 
 ## Build
 - Host (quick tests only; never shipped):
-  `cmake -G Ninja -S native -B native/build/host && ninja -C native/build/host && native/build/host/ml2rec_tests`
+  `cmake -G Ninja -S native -B native/build/host && ninja -C native/build/host && ctest --test-dir native/build/host --output-on-failure`
 - Host under ThreadSanitizer, with the debug checks (`NDEBUG` off). It covers no Android code (cameras, encoder):
-  `cmake -G Ninja -S native -B native/build/tsan -DCMAKE_BUILD_TYPE=Debug -DML2REC_SANITIZE=thread && ninja -C native/build/tsan && native/build/tsan/ml2rec_tests`
+  `cmake -G Ninja -S native -B native/build/tsan -DCMAKE_BUILD_TYPE=Debug -DML2REC_SANITIZE=thread && ninja -C native/build/tsan && ctest --test-dir native/build/tsan --output-on-failure`
 - Android x86-64, with the NDK that Unity bundles (or r27c):
   `cmake -G Ninja -S native -B native/build/android -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static`
 - The Magic Leap C SDK must be installed: its `XR_ML_eye_tracker.h` is not in the Khronos headers yet. Set `ML2REC_MLSDK_DIR` if it is not at `~/MagicLeap/mlsdk/v1.12.0`.

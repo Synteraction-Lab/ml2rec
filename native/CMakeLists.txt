@@ -101,6 +101,12 @@ if(ML2REC_BUILD_TESTS)
   target_link_libraries(ml2rec_tests PRIVATE ml2rec_test_core GTest::gtest_main)
   gtest_discover_tests(ml2rec_tests DISCOVERY_TIMEOUT 30)
 
+  # What the test core replaces.
+  add_executable(ml2rec_system_tests tests/stop_event_test.cpp ${ML2REC_SYSTEM_SOURCES})
+  target_include_directories(ml2rec_system_tests PRIVATE src)
+  target_link_libraries(ml2rec_system_tests PRIVATE vrs_core GTest::gtest_main)
+  gtest_discover_tests(ml2rec_system_tests DISCOVERY_TIMEOUT 30)
+
   add_executable(ml2rec_write_synthetic tools/write_synthetic_main.cpp)
   target_link_libraries(ml2rec_write_synthetic PRIVATE ml2rec_test_core)
 endif()
