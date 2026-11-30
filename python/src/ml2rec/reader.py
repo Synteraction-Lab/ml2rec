@@ -119,12 +119,24 @@ class Recording:
         return t["monotonic_timestamp_ns"], t["domain_timestamp_ns"]
 
     def to_monotonic(self, domain: str, t_ns) -> np.ndarray:
-        mono, other = self.time_pairs(domain)
+        mono, other = self._conversion_pairs(domain)
         return interpolate_pairs(other, mono, np.atleast_1d(t_ns))
 
     def from_monotonic(self, domain: str, t_ns) -> np.ndarray:
-        mono, other = self.time_pairs(domain)
+        mono, other = self._conversion_pairs(domain)
         return interpolate_pairs(mono, other, np.atleast_1d(t_ns))
+
+    def _conversion_pairs(self, domain: str) -> tuple[np.ndarray, np.ndarray]:
+        if domain != "UNITY_REALTIME" or not self.has("unity_frame"):
+            return self.time_pairs(domain)
+        t = self.table("unity_frame")
+        mono = t.get("capture_timestamp_ns")
+        if mono is None or len(mono) < 2:
+            return self.time_pairs(domain)
+        # One offset per recording: single Unity frames, the first above all, read the clock late.
+        unity = np.rint(t["unity_realtime_s"] * 1e9).astype(np.int64)
+        ends = mono[[0, -1]]
+        return ends, ends + int(np.median(unity - mono))
 
     # ---- Video ------------------------------------------------------------------------------
 

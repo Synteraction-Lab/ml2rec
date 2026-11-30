@@ -42,6 +42,9 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
 
+Convert Unity time with `unity_frame`, which has both clocks on every frame, rather than with the pairs
+(single frames read the clock late). The Python reader does this.
+
 Time domains: `BOOTTIME`, `REALTIME` (UTC), `UNITY_REALTIME` (`Time.realtimeSinceStartupAsDouble`),
 `XR_TIME`. Stream IDs within a class are assigned in the order streams are added; find streams by
 their `label`.
