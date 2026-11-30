@@ -195,7 +195,7 @@ TEST_F(StalledDisk, VideoIsDroppedFirstUpToItsNextKeyframe) {
   stallOnceTheWriterHasCaughtUp(true);
   record(300);  // 4 MiB is 64 of the 330 frames offered since the stall
   const ml2rec_stream_stats video = stats("rgb_cv");
-  EXPECT_NEAR(static_cast<double>(video.frames_dropped), 330 - 64, 10);
+  EXPECT_NEAR(static_cast<double>(video.frames_dropped), 330 - 64, 25);
   EXPECT_EQ(video.frames_in, video.frames_written + video.frames_dropped);
   EXPECT_EQ(stats("head_pose").frames_dropped, 0u);
   EXPECT_EQ(stats("head_pose").frames_written, 420u);

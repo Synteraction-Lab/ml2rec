@@ -1,6 +1,6 @@
 // A fake camera and encoder for host tests, in place of Camera2 and AMediaCodec. The camera has its
 // own thread and runs on the core's clock, so a test's ManualClock drives it. Breaking a rule of the
-// interfaces (a frame into a freed encoder, a callback after a stop) is counted as a violation.
+// interfaces (a frame into an encoder whose input has ended, a camera freed while it runs) is counted as a violation.
 #pragma once
 
 #include <cstdint>
@@ -17,6 +17,7 @@ struct Options {
   bool cameraOpenFails = false;
   int64_t cameraFailsAfterNs = 0;  // the camera is taken away then; 0: never
   bool encoderNeverEnds = false;   // no end-of-stream
+  bool encodersEndTogether = false;  // no end-of-stream until every encoder's input has ended
   bool encoderFails = false;       // the encoder breaks on its first frame
   int64_t resultsStopAfterNs = 0;  // frames arrive without capture results from then on; 0: never
   uint32_t frameBytes = 4096;
@@ -29,7 +30,7 @@ class Install {
   ~Install();
 };
 
-// What the cameras and encoders were told to do, in order, such as "rgb_cv camera stopped".
+// What the cameras and encoders were told to do, in order, such as "rgb_cv camera closed".
 std::vector<std::string> events();
 int violations();
 

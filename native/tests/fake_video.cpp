@@ -18,6 +18,7 @@ bool gInstalled = false;
 Options gOptions;
 std::vector<std::string> gEvents;
 std::atomic<int> gViolations{0};
+std::atomic<int> gEncodersWithInput{0};
 
 Options options() {
   std::lock_guard<std::mutex> lock(gMutex);
@@ -60,6 +61,7 @@ class FakeEncoder : public ml2rec::Encoder {
 
   int start(const ml2rec_video_config& config, bool) override {
     kind_ = config.kind;
+    ++gEncodersWithInput;
     gop_ = config.keyframe_interval_frames > 0 ? static_cast<int>(config.keyframe_interval_frames) : 30;
     return ML2REC_OK;
   }
@@ -77,6 +79,7 @@ class FakeEncoder : public ml2rec::Encoder {
   }
   void endInput() override {
     event(kind_, "encoder input ended");
+    --gEncodersWithInput;
     std::lock_guard<std::mutex> lock(surface_->mutex);
     surface_->ended = true;
   }
@@ -101,7 +104,8 @@ class FakeEncoder : public ml2rec::Encoder {
             surface_->syncRequested = false;
           }
           ++sinceKey_;
-        } else if (surface_->ended && !opt.encoderNeverEnds) {
+        } else if (surface_->ended && !opt.encoderNeverEnds &&
+                   !(opt.encodersEndTogether && gEncodersWithInput > 0)) {
           out.kind = ml2rec::EncoderOutput::Kind::kFrame;
           out.end = true;
           return out;
@@ -211,6 +215,7 @@ Install::Install(const Options& options) {
   gOptions = options;
   gEvents.clear();
   gViolations = 0;
+  gEncodersWithInput = 0;
 }
 
 Install::~Install() {

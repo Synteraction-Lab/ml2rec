@@ -151,6 +151,19 @@ TEST_F(VideoPipeline, EverySourceStopsBeforeAnyIsDrained) {
   EXPECT_EQ(std::vector<std::string>(events.end() - expected.size(), events.end()), expected);
 }
 
+// A drain that is waited for before the last source has stopped would only end when it is given up.
+TEST_F(VideoPipeline, WaitsForNoDrainBeforeEverySourceHasStopped) {
+  fake_video::Options options;
+  options.encodersEndTogether = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(200);
+  EXPECT_LT(stopWhileTimeGoesOn(clock), 1500);
+}
+
 // The drain thread asks for a keyframe then, while the stream is being taken apart.
 TEST_F(VideoPipeline, LosesFramesWhileItDrains) {
   fake_video::Options options;
@@ -324,7 +337,7 @@ TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {
   clock.advanceMs(500);
   const int ms = stopWhileTimeGoesOn(clock);
   EXPECT_GE(ms, 1900);
-  EXPECT_LE(ms, 2500);
+  EXPECT_LE(ms, 6000);  // the file closes in real time, while simulated time goes on
 }
 
 }  // namespace
