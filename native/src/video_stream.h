@@ -58,10 +58,12 @@ class VideoStream : public StreamBase {
   const ml2rec_video_config& config() const { return cfg_; }
 
  protected:
-  bool mayWrite() const override { return backlog_ == nullptr || backlog_->videoMayWrite(); }
+  // writeEncoded() has asked already, before it moved its key frame on.
+  bool mayWrite() const override { return true; }
   const vrs::Record* createConfigurationRecord() override;
 
  private:
+  bool backlogHasRoom();
   int dropEncoded(int status);
 
   ml2rec_video_config cfg_;

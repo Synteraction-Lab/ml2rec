@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <thread>
 #include <vector>
 
 #include "clock.h"
@@ -40,8 +42,8 @@ class VideoStreamTest : public ::testing::Test {
   }
 
   const int64_t t0_ = monotonicNs();
-  uint64_t queueBytes_ = 0;
-  WriterBacklog backlog_{{1000, 2000}, 2000000000LL, [this] { return queueBytes_; }};
+  std::atomic<uint64_t> queueBytes_{0};
+  WriterBacklog backlog_{{1000, 2000}, 2000000000LL, [this] { return queueBytes_.load(); }};
   VideoStream stream_;
 };
 
@@ -65,6 +67,30 @@ TEST_F(VideoStreamTest, AFrameDroppedForTheBacklogEndsTheGroupToo) {
   EXPECT_FALSE(offer(2, false));
   EXPECT_TRUE(offer(3, true));
   EXPECT_TRUE(offer(4, false));
+}
+
+// Another thread measures the backlog while frames are written.
+TEST_F(VideoStreamTest, EveryDroppedFrameEndsTheGroupWhileTheBacklogChanges) {
+  std::atomic<bool> done{false};
+  std::thread other([&] {
+    while (!done) {
+      queueBytes_ = queueBytes_ == 0 ? 1001 : 0;
+      backlog_.update();
+    }
+  });
+  bool groupIntact = false;
+  int violations = 0;
+  for (int i = 0; i < 200000; ++i) {
+    const bool keyframe = i % 10 == 0;
+    const bool written = offer(i, keyframe);
+    if (written && !keyframe && !groupIntact) ++violations;
+    groupIntact = written && (keyframe || groupIntact);
+  }
+  done = true;
+  other.join();
+  EXPECT_EQ(violations, 0);
+  EXPECT_GT(stream_.counters().framesWritten, 100u);
+  EXPECT_GT(stream_.counters().framesDropped, 100u);
 }
 
 TEST_F(VideoStreamTest, AFrameOutOfOrderEndsTheGroupToo) {

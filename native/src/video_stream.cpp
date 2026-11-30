@@ -140,6 +140,14 @@ void VideoStream::encodedFrameLost() {
   }
 }
 
+bool VideoStream::backlogHasRoom() {
+  if (backlog_ == nullptr) {
+    return true;
+  }
+  backlog_->update();
+  return backlog_->videoMayWrite();
+}
+
 int VideoStream::dropEncoded(int status) {
   counters_.framesDropped++;
   encodedFrameLost();
@@ -156,13 +164,10 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
     counters_.framesDropped++;
     return ML2REC_OK;
   }
-  if (backlog_ != nullptr) {
-    backlog_->update();
-  }
   // A frame older than the last one would reorder the stream. The capture time can go back while the
   // presentation time does not, after a frame without its centre-of-exposure time.
   if (beforeStart(meta.captureTNs) || ptsUs <= lastPtsUs_ || meta.captureTNs <= lastCaptureTNs_ ||
-      !mayWrite()) {
+      !backlogHasRoom()) {
     return dropEncoded(ML2REC_OK);
   }
   lastPtsUs_ = ptsUs;
