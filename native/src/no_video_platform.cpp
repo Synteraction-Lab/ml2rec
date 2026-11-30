@@ -1,0 +1,12 @@
+// Host builds have no encoder or camera; only frames the caller encoded are accepted.
+#include "video_platform.h"
+
+namespace ml2rec {
+
+std::unique_ptr<Encoder> createEncoder() { return nullptr; }
+std::unique_ptr<Camera> createCamera(CameraListener&, const ml2rec_video_config&) { return nullptr; }
+void prepareMlPerception() {}
+int64_t mlTimeToMonotonicNs(int64_t) { return 0; }
+bool rgbCameraPose(int64_t, Vec3f*, Quatf*) { return false; }
+
+}  // namespace ml2rec

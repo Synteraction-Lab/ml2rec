@@ -8,10 +8,9 @@
 #include <mutex>
 #include <string>
 
-#include "android/logging.h"
 #include "android/ml_perception.h"
-#include "android/video_pipeline.h"
 #include "clock.h"
+#include "logging.h"
 
 namespace ml2rec {
 namespace {
@@ -24,12 +23,17 @@ bool find(const ACameraMetadata* metadata, uint32_t tag, uint32_t count,
 
 }  // namespace
 
-Camera2Source::Camera2Source(VideoPipeline& pipeline, const ml2rec_video_config& config)
-    : pipeline_(pipeline), cfg_(config), mr_(config.kind == ML2REC_VIDEO_RGB_MR) {}
+std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec_video_config& config) {
+  return std::make_unique<Camera2Source>(listener, config);
+}
+
+Camera2Source::Camera2Source(CameraListener& listener, const ml2rec_video_config& config)
+    : listener_(listener), cfg_(config), mr_(config.kind == ML2REC_VIDEO_RGB_MR) {}
 
 Camera2Source::~Camera2Source() { stop(); }
 
-int Camera2Source::start(ANativeWindow* encoderSurface) {
+int Camera2Source::start(void* surface) {
+  auto* encoderSurface = static_cast<ANativeWindow*>(surface);
   // Cameras are opened on their own threads, one at a time.
   static std::mutex openMutex;
   std::lock_guard<std::mutex> openLock(openMutex);
@@ -46,11 +50,11 @@ int Camera2Source::start(ANativeWindow* encoderSurface) {
   deviceCallbacks_.context = this;
   deviceCallbacks_.onDisconnected = [](void* ctx, ACameraDevice*) {
     LOGW("camera disconnected");
-    static_cast<Camera2Source*>(ctx)->pipeline_.onCameraFailed();
+    static_cast<Camera2Source*>(ctx)->listener_.onCameraFailed();
   };
   deviceCallbacks_.onError = [](void* ctx, ACameraDevice*, int error) {
     LOGW("camera error %d", error);
-    static_cast<Camera2Source*>(ctx)->pipeline_.onCameraFailed();
+    static_cast<Camera2Source*>(ctx)->listener_.onCameraFailed();
   };
   camera_status_t st = ACameraManager_openCamera(manager_, id.c_str(), &deviceCallbacks_, &device_);
   if (st != ACAMERA_OK) {
@@ -145,7 +149,7 @@ void Camera2Source::onCaptureCompleted(void* ctx, ACameraCaptureSession*, ACaptu
 
 void Camera2Source::onCaptureFailed(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
                                     ACameraCaptureFailure*) {
-  static_cast<Camera2Source*>(ctx)->pipeline_.onCaptureLost();
+  static_cast<Camera2Source*>(ctx)->listener_.onCaptureLost();
 }
 
 void Camera2Source::handleResult(const ACameraMetadata* result) {
@@ -155,7 +159,7 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
     sensorTs = e.data.i64[0];
   }
   if (sensorTs == 0) {
-    pipeline_.onCaptureLost();
+    listener_.onCaptureLost();
     return;
   }
   FrameMeta meta;
@@ -202,7 +206,7 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
       }
     }
   }
-  pipeline_.onCaptureResult(sensorTs / 1000, meta);
+  listener_.onCaptureResult(sensorTs / 1000, meta);
 }
 
 }  // namespace ml2rec

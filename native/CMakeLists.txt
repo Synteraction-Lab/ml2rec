@@ -44,18 +44,21 @@ set(ML2REC_SOURCES
   src/streams.cpp
   src/frame_matcher.cpp
   src/hevc_sps.cpp
+  src/video_pipeline.cpp
   src/video_stream.cpp
   src/xr_reader.cpp
 )
 if(ANDROID)
-  list(APPEND ML2REC_SOURCES
-    src/android/video_pipeline.cpp
+  set(ML2REC_PLATFORM_SOURCES
+    src/android/media_codec_encoder.cpp
     src/android/camera2_source.cpp
     src/android/ml_perception.cpp
   )
+else()
+  set(ML2REC_PLATFORM_SOURCES src/no_video_platform.cpp)
 endif()
 
-add_library(ml2rec SHARED ${ML2REC_SOURCES} ${ML2REC_CLOCK_SOURCES})
+add_library(ml2rec SHARED ${ML2REC_SOURCES} ${ML2REC_CLOCK_SOURCES} ${ML2REC_PLATFORM_SOURCES})
 target_include_directories(ml2rec
   PUBLIC include
   PRIVATE src)
@@ -63,7 +66,6 @@ target_compile_definitions(ml2rec PRIVATE ML2REC_BUILDING XR_USE_TIMESPEC)
 target_compile_options(ml2rec PRIVATE -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden)
 target_link_libraries(ml2rec PRIVATE vrs_core ml2rec_openxr_headers)
 if(ANDROID)
-  target_compile_definitions(ml2rec PRIVATE ML2REC_ANDROID_PIPELINE)
   target_link_libraries(ml2rec PRIVATE mediandk camera2ndk nativewindow android log dl)
   # Export only the C ABI.
   target_link_options(ml2rec PRIVATE
@@ -76,7 +78,8 @@ if(ML2REC_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
   # The core with a clock that tests can drive.
-  add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} tests/manual_clock.cpp)
+  add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} ${ML2REC_PLATFORM_SOURCES}
+    tests/manual_clock.cpp)
   target_include_directories(ml2rec_test_core PUBLIC include src tests)
   target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC)
   target_compile_options(ml2rec_test_core PRIVATE -Wall -Wextra -Wno-unused-parameter)

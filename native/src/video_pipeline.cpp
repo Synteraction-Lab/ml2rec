@@ -1,0 +1,208 @@
+#include "video_pipeline.h"
+
+#include <chrono>
+#include <cstring>
+
+#include "clock.h"
+#include "hevc_sps.h"
+#include "logging.h"
+#include "thread_name.h"
+
+namespace ml2rec {
+namespace {
+
+// A Camera2 capture result can arrive after its encoded frame; wait this long for it.
+constexpr std::chrono::milliseconds kCaptureResultWait{200};
+constexpr int64_t kOutputWaitUs = 10000;
+// How long the last output may take once the input has ended.
+constexpr int64_t kEndOfStreamWaitNs = 2000000000LL;
+
+int64_t toMonotonic(int64_t raw, uint32_t source) {
+  switch (source) {
+    case ML2REC_TIME_MLTIME:
+      return mlTimeToMonotonicNs(raw);
+    case ML2REC_TIME_BOOTTIME:
+      return boottimeToMonotonicNs(raw);
+    default:
+      return raw;
+  }
+}
+
+}  // namespace
+
+VideoPipeline::VideoPipeline(VideoStream& stream)
+    : stream_(stream), cfg_(stream.config()), matcher_(stream.counters()) {}
+
+VideoPipeline::~VideoPipeline() { stop(); }
+
+// On a failure the destructor frees what was made.
+int VideoPipeline::start() {
+  encoder_ = createEncoder();
+  if (encoder_ == nullptr) {
+    return ML2REC_ERR_UNSUPPORTED;
+  }
+  const bool fromCamera = stream_.source() == ML2REC_SOURCE_CAMERA2;
+  const int status = encoder_->start(cfg_, fromCamera);
+  if (!encoder_->name().empty()) {
+    stream_.setEncoderName(encoder_->name());
+    LOGI("%s encoder: %s", stream_.label().c_str(), encoder_->name().c_str());
+  }
+  if (status != ML2REC_OK) {
+    return status;
+  }
+  running_ = true;
+  inputEnded_ = false;
+  drainThread_ = std::thread([this] { drain(); });
+  requestSync();
+  if (fromCamera) {
+    // Opening a camera takes most of a second, and the caller is Unity's main thread.
+    cameraStart_ = std::thread([this] { startCamera(); });
+  }
+  return ML2REC_OK;
+}
+
+void VideoPipeline::startCamera() {
+  nameThread("ml2rec-camera");
+  camera_ = createCamera(*this, cfg_);
+  if (camera_->start(encoder_->inputSurface()) != ML2REC_OK) {
+    stream_.fail();
+  }
+}
+
+void VideoPipeline::requestSync() { encoder_->requestSync(); }
+
+void VideoPipeline::stop() {
+  if (cameraStart_.joinable()) {
+    cameraStart_.join();
+  }
+  if (camera_) {
+    camera_->stop();
+    camera_.reset();
+  }
+  if (encoder_ != nullptr && running_) {
+    // End the input and let the drain thread write everything up to end-of-stream.
+    encoder_->endInput();
+    inputEnded_ = true;
+  }
+  if (drainThread_.joinable()) {
+    drainThread_.join();
+  }
+  matcher_.finish();  // frames that arrived after the drain thread had ended
+  running_ = false;
+  encoder_.reset();
+}
+
+int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
+  StreamCounters& c = stream_.counters();
+  c.framesIn++;
+  if (encoder_ == nullptr || inputEnded_ || encoderFailed_ || f.width != cfg_.width || f.height != cfg_.height) {
+    c.framesDropped++;
+    return ML2REC_ERR_STATE;
+  }
+  FrameMeta meta;
+  meta.rawTimeNs = f.raw_capture_time_ns;
+  meta.arrivalTNs = monotonicNs();
+  meta.captureTNs = toMonotonic(f.raw_capture_time_ns, f.time_source);
+  if (f.time_source == ML2REC_TIME_MLTIME) {
+    meta.captureMlTimeNs = f.raw_capture_time_ns;
+    meta.poseValid = rgbCameraPose(f.raw_capture_time_ns, &meta.position, &meta.orientation);
+  }
+  meta.frameNumber = f.frame_number;
+  meta.exposureS = f.exposure_s;
+  meta.gain = f.gain;
+  meta.intrinsicsValid = f.intrinsics_valid != 0;
+  std::memcpy(meta.intrinsics, f.intrinsics, sizeof(meta.intrinsics));
+  if (meta.captureTNs == 0) {
+    c.framesDropped++;
+    return ML2REC_ERR_STATE;
+  }
+  const ptrdiff_t buffer = encoder_->fillInput(f);
+  if (buffer < 0) {
+    c.framesDropped++;
+    // With no free buffer the encoder is busy; never wait on the camera thread.
+    return buffer == ML2REC_ERR_STATE ? ML2REC_OK : static_cast<int>(buffer);
+  }
+  const int64_t ptsUs = meta.captureTNs / 1000;
+  matcher_.add(ptsUs, meta);
+  encoder_->queueInput(buffer, ptsUs);
+  return ML2REC_OK;
+}
+
+void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
+  if (encoderFailed_) {
+    matcher_.lost();
+    return;
+  }
+  matcher_.captured(ptsUs, meta);
+}
+
+void VideoPipeline::onCaptureLost() { matcher_.lost(); }
+
+void VideoPipeline::onCameraFailed() { stream_.fail(); }
+
+// ML2's encoder writes parameter sets that players misread: frames padded to 1472 columns without a
+// crop, and a limited colour range with no standard.
+const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size) {
+  const HevcFix fix = fixHevcSps(data, *size, cfg_.width, cfg_.height, fixedData_);
+  if (fix == HevcFix::kUnsupported && !fixWarned_) {
+    fixWarned_ = true;
+    LOGW("%s: the stream keeps its own size and colour labels", stream_.label().c_str());
+  }
+  if (fix != HevcFix::kFixed) {
+    return data;
+  }
+  *size = fixedData_.size();
+  return fixedData_.data();
+}
+
+void VideoPipeline::drain() {
+  nameThread("ml2rec-encode");
+  prepareMlPerception();
+  const auto metaWait = stream_.source() == ML2REC_SOURCE_CAMERA2 ? kCaptureResultWait
+                                                                : std::chrono::milliseconds(0);
+  int64_t giveUpNs = 0;  // set once the input has ended: stop waiting for end-of-stream then
+  while (true) {
+    const EncoderOutput out = encoder_->dequeue(kOutputWaitUs);
+    if (inputEnded_ && giveUpNs == 0) {
+      giveUpNs = monotonicNs() + kEndOfStreamWaitNs;
+    }
+    if (giveUpNs != 0 && monotonicNs() > giveUpNs) {
+      LOGW("%s: no end-of-stream from the encoder", stream_.label().c_str());
+      break;
+    }
+    if (out.kind == EncoderOutput::Kind::kNone) {
+      continue;
+    }
+    if (out.kind == EncoderOutput::Kind::kFailed) {
+      LOGW("%s: the encoder failed", stream_.label().c_str());
+      encoderFailed_ = true;
+      stream_.fail();
+      break;
+    }
+    const uint8_t* data = out.data;
+    size_t size = out.size;
+    const bool config = out.kind == EncoderOutput::Kind::kCodecConfig;
+    if (data != nullptr && size > 0 && (config || out.keyframe)) {
+      data = fixParameterSets(data, &size);
+    }
+    if (data != nullptr && size > 0 && config) {
+      stream_.setCodecConfig(data, size);
+    } else if (data != nullptr && size > 0) {
+      FrameMeta meta;
+      if (matcher_.take(out.ptsUs, &meta, metaWait)) {
+        stream_.writeEncoded(data, size, out.keyframe, out.ptsUs, meta);
+      } else {
+        stream_.encodedFrameLost();
+        LOGW("%s: no capture metadata for pts %lld", stream_.label().c_str(),
+             static_cast<long long>(out.ptsUs));
+      }
+    }
+    encoder_->release(out);
+    if (out.end) {
+      break;
+    }
+  }
+  matcher_.finish();
+}
+
+}  // namespace ml2rec

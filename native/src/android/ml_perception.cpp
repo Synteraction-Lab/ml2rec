@@ -3,7 +3,8 @@
 #include <dlfcn.h>
 #include <time.h>
 
-#include "android/logging.h"
+#include "logging.h"
+#include "video_platform.h"
 #include "clock.h"
 
 namespace ml2rec {
@@ -101,6 +102,14 @@ bool MlPerception::rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orienta
   *position = {t.position.x, t.position.y, t.position.z};
   *orientation = {t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w};
   return true;
+}
+
+void prepareMlPerception() { MlPerception::get().prepare(); }
+int64_t mlTimeToMonotonicNs(int64_t mlTime) {
+  return MlPerception::get().mlTimeToMonotonicNs(mlTime);
+}
+bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation) {
+  return MlPerception::get().rgbCameraPose(mlTime, position, orientation);
 }
 
 }  // namespace ml2rec
