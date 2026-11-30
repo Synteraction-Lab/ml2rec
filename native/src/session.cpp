@@ -35,7 +35,6 @@ Session::Session(BacklogLimits limits)
   tags_["time_domain"] = "CLOCK_MONOTONIC";
 }
 
-// Waits for a stop on another thread.
 Session::~Session() { stop(); }
 
 int Session::setTag(const std::string& key, const std::string& value) {
@@ -188,7 +187,6 @@ void Session::stopStreams() {
 }
 
 int Session::stop() {
-  std::lock_guard<std::mutex> stopping(stopMutex_);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ != State::kRunning) {

@@ -58,7 +58,6 @@ class Session {
   void writeStats(bool cleanStop);
 
   std::mutex mutex_;
-  std::mutex stopMutex_;  // held by stop() until the file is closed
   std::atomic<State> state_{State::kConfiguring};  // written under mutex_, read by any thread
   CallGate gate_;  // open while running: frames from the app
   std::map<std::string, std::string> tags_;
