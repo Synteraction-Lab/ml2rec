@@ -91,6 +91,11 @@ void StopEvent::set() {
   state().changed.notify_all();
 }
 
+void StopEvent::reset() {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  set_ = false;
+}
+
 bool StopEvent::waitForNs(int64_t ns) {
   State& s = state();
   std::unique_lock<std::mutex> lock(s.mutex);

@@ -101,7 +101,7 @@ void writeEncoded(ml2rec_session* s, int32_t stream, uint32_t bytes) {
   ml2rec_video_write_encoded(s, stream, &f);
 }
 
-// The housekeeping thread and the eye poll thread of a session with eye streams.
+// The housekeeping thread and the sampler of a session with eye streams.
 constexpr int kThreadsWithEye = 2;
 constexpr int kThreadsWithoutEye = 1;
 
@@ -200,8 +200,8 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
   EXPECT_EQ(count(vrs::RecordableTypeId::RgbCameraRecordableClass, "magicleap2/rgb_cv"), 30);
   EXPECT_EQ(count(vrs::RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame"), 30);
   EXPECT_GE(count(vrs::RecordableTypeId::TimeRecordableClass, "magicleap2/time"), 4);
-  ASSERT_EQ(counts.eyeWidthMax.size(), 1u);
-  EXPECT_FLOAT_EQ(counts.eyeWidthMax[0], 0.03f);
+  ASSERT_EQ(counts.eyeWidthMax.size(), 2u);  // the second once the tracker runs
+  EXPECT_FLOAT_EQ(counts.eyeWidthMax[1], 0.03f);
   ASSERT_EQ(counts.keyIndex.size(), 30u);
   for (size_t i = 0; i < counts.keyIndex.size(); ++i) {
     EXPECT_EQ(counts.keyIndex[i], i % 10);
@@ -427,6 +427,28 @@ TEST(Session, ReadsNoHeadPoseAtAnOldSessionsDisplayTime) {
   ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
   ml2rec_session_destroy(s);
   std::remove(path.c_str());
+}
+
+TEST(Session, ReleasesTheEyeTrackerWhenItStops) {
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  const std::string path = tempPath("ml2rec_release");
+  for (int i = 0; i < 2; ++i) {
+    fake_xr::setHandles(0x2 + i * 0x10);
+    fake_xr::gEyeTrackersCreated = fake_xr::gEyeTrackersDestroyed = 0;
+    ml2rec_session* s = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+    ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+    ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+    clock.waitForSleepers(kThreadsWithEye);
+    clock.advanceMs(200);
+    EXPECT_EQ(fake_xr::gEyeTrackersCreated, 1);
+    EXPECT_EQ(fake_xr::gEyeTrackersDestroyed, 0);
+    ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+    EXPECT_EQ(fake_xr::gEyeTrackersDestroyed, 1);
+    ml2rec_session_destroy(s);
+    std::remove(path.c_str());
+  }
 }
 
 TEST(Session, CallsNothingInADestroyedInstance) {

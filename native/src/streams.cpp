@@ -11,6 +11,15 @@ namespace ml2rec {
 using vrs::Record;
 using vrs::RecordableTypeId;
 
+namespace {
+
+// The eye tracker keeps only its latest sample, and when that sample becomes available jitters
+// by several milliseconds. Polling at the tracker's own rate reads some samples twice and misses the
+// next, so it is polled well above the fastest tracker rate.
+constexpr int64_t kEyePollPeriodNs = 2000000;
+
+}  // namespace
+
 // ---- Eye gaze ---------------------------------------------------------------------------------
 
 EyeGazeStream::EyeGazeStream()
@@ -25,13 +34,27 @@ EyeGazeStream::EyeGazeStream()
   config_.eyeHeightMax.set(layout::kNaNf);
 }
 
-void EyeGazeStream::setStaticData(float eyeWidthMax, float eyeHeightMax) {
-  config_.eyeWidthMax.set(eyeWidthMax);
-  config_.eyeHeightMax.set(eyeHeightMax);
+int64_t EyeGazeStream::sample(const SampleTime& now) {
+  XrReader& xr = XrReader::get();
+  const int64_t xrTime = xr.latestGazeXrTime(now.generation, now.xrTime);
+  if (xrTime != 0 && std::llabs(xrTime - lastXrTime_) >= kSameSampleNs) {
+    XrEyeSample sample;
+    if (xr.readEye(now.generation, now.xrTime, &sample) && now.generation == xr.generation()) {
+      writeStaticData(now);
+      write(sample);
+    }
+  }
+  return now.tNs + kEyePollPeriodNs;
 }
 
-void EyeGazeStream::updateStaticData(float eyeWidthMax, float eyeHeightMax) {
-  setStaticData(eyeWidthMax, eyeHeightMax);
+void EyeGazeStream::writeStaticData(const SampleTime& now) {
+  float width = 0, height = 0;
+  if (staticDataWritten_ || !XrReader::get().staticData(now.generation, &width, &height)) {
+    return;
+  }
+  staticDataWritten_ = true;
+  config_.eyeWidthMax.set(width);
+  config_.eyeHeightMax.set(height);
   writeConfiguration(nsToSeconds(monotonicNs()), config_);
 }
 
@@ -96,6 +119,16 @@ GazeBehaviorStream::GazeBehaviorStream()
                  "gaze_behavior") {
   setTag("units_unverified", "amplitude, direction, velocity");
   addLayout(Record::Type::DATA, data_);
+}
+
+// Some samples appear later than the gaze they belong to, so it is read on every wake.
+int64_t GazeBehaviorStream::sample(const SampleTime& now) {
+  XrReader& xr = XrReader::get();
+  XrGazeBehaviorSample sample;
+  if (xr.readGazeBehavior(now.generation, &sample) && now.generation == xr.generation()) {
+    write(sample);
+  }
+  return kWithAnyWake;
 }
 
 void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {

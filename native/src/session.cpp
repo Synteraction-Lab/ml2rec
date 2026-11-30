@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -16,11 +15,6 @@ namespace {
 // Records stay in memory this long before the writer thread takes them, so late frames (the
 // encoder's delay) still land in time order.
 constexpr int64_t kWriteDelayNs = 2000000000LL;
-
-// The eye tracker keeps only its latest sample, and when that sample becomes available jitters
-// by several milliseconds. Polling at the tracker's own rate (once per Unity frame) reads some
-// samples twice and misses the next, so a core thread polls well above the fastest tracker rate.
-constexpr int64_t kEyePollPeriodNs = 2000000;
 
 }  // namespace
 
@@ -92,8 +86,8 @@ int Session::start(const std::string& path) {
 }
 
 int Session::startStreams(const std::string& path) {
-  if (xrFlags_ & ML2REC_XR_EYE_GAZE) eye_ = add<EyeGazeStream>();
-  if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) gazeBehavior_ = add<GazeBehaviorStream>();
+  if (xrFlags_ & ML2REC_XR_EYE_GAZE) add<EyeGazeStream>();
+  if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) add<GazeBehaviorStream>();
   if (xrFlags_ & ML2REC_XR_HEAD_POSE) head_ = add<HeadPoseStream>();
   unity_ = add<UnityFrameStream>();
   boottime_ = add<TimeSyncStream>("BOOTTIME");
@@ -116,6 +110,9 @@ int Session::startStreams(const std::string& path) {
     s->setConfigTime(t0);
     s->setBacklog(&backlog_);
     writer_.addRecordable(s.get());
+    if (auto* sampled = dynamic_cast<Sampled*>(s.get())) {
+      sampler_.add(sampled);
+    }
   }
   for (const auto& [key, value] : tags_) {
     writer_.setTag(key, value);
@@ -131,15 +128,6 @@ int Session::startStreams(const std::string& path) {
       result = st;  // the session keeps running; the stream reports its failure in its stats
     }
   }
-  // Creating the file writes the configuration records, so the eye size limits are read first. If
-  // the tracker is not ready yet, pollEye() adds them later.
-  if (eye_ != nullptr) {
-    float w = 0, h = 0;
-    if (XrReader::get().staticData(&w, &h)) {
-      eye_->setStaticData(w, h);
-      eyeStaticDataWritten_ = true;
-    }
-  }
   const int status = writer_.createFileAsync(path);
   if (status != 0) {
     state_ = State::kStopped;
@@ -151,9 +139,7 @@ int Session::startStreams(const std::string& path) {
   state_ = State::kRunning;
   writeClockPairs();
   housekeeping_ = std::thread([this] { housekeeping(); });
-  if (eye_ != nullptr || gazeBehavior_ != nullptr) {
-    eyePoll_ = std::thread([this] { pollEye(); });
-  }
+  sampler_.start();
   gate_.open();
   return result;
 }
@@ -161,10 +147,7 @@ int Session::startStreams(const std::string& path) {
 // The order of every stop: nothing more is accepted, the sources stop, what is in flight is written.
 void Session::stopStreams() {
   gate_.close();
-  stopEyePoll_.set();
-  if (eyePoll_.joinable()) {
-    eyePoll_.join();
-  }
+  sampler_.stop();
   for (auto& s : streams_) {
     s->stopSource();
   }
@@ -246,40 +229,6 @@ void Session::housekeeping() {
     checkFile();
     writeStats(false);
   }
-}
-
-void Session::pollEye() {
-  nameThread("ml2rec-eye");
-  XrReader& xr = XrReader::get();
-  int64_t lastGazeXrTime = 0;
-  do {
-    const uint64_t generation = xr.generation();
-    const int64_t now = monotonicNs();
-    const int64_t xrNow = xr.monotonicNsToXrTime(now);
-    if (xrNow > 0 && eye_ != nullptr) {
-      const int64_t gazeXrTime = xr.latestGazeXrTime(generation, xrNow);
-      if (gazeXrTime != 0 && std::llabs(gazeXrTime - lastGazeXrTime) >= kSameSampleNs) {
-        XrEyeSample eye;
-        if (xr.readEye(generation, xrNow, &eye) && generation == xr.generation()) {
-          if (!eyeStaticDataWritten_) {
-            float w = 0, h = 0;
-            if (xr.staticData(&w, &h)) {
-              eye_->updateStaticData(w, h);
-              eyeStaticDataWritten_ = true;
-            }
-          }
-          eye_->write(eye);
-        }
-        lastGazeXrTime = gazeXrTime;
-      }
-    }
-    if (xrNow > 0 && gazeBehavior_ != nullptr) {
-      XrGazeBehaviorSample behavior;
-      if (xr.readGazeBehavior(generation, &behavior) && generation == xr.generation()) {
-        gazeBehavior_->write(behavior);
-      }
-    }
-  } while (!stopEyePoll_.waitForNs(kEyePollPeriodNs));
 }
 
 int Session::writeFrame(const ml2rec_frame_input& in) {

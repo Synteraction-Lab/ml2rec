@@ -101,7 +101,9 @@ class XrReader {
   bool readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out);
   bool readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out);
   bool readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out);
-  bool staticData(float* eyeWidthMax, float* eyeHeightMax);
+  bool staticData(uint64_t generation, float* eyeWidthMax, float* eyeHeightMax);
+  // The next read starts the tracker again.
+  void releaseEyeTracker();
 
   // Called by the hook.
   void onWaitFrame(int64_t predictedDisplayTime) { predictedDisplayTime_.store(predictedDisplayTime); }

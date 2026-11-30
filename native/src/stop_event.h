@@ -11,6 +11,7 @@ namespace ml2rec {
 class StopEvent {
  public:
   void set();
+  void reset();
   // Waits until set() or for the time given, on the clock of monotonicNs(). Returns whether it was set.
   bool waitForNs(int64_t ns);
 

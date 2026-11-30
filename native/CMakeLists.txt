@@ -40,6 +40,7 @@ set(ML2REC_SYSTEM_SOURCES
 )
 set(ML2REC_SOURCES
   src/capi.cpp
+  src/sampler.cpp
   src/session.cpp
   src/streams.cpp
   src/frame_matcher.cpp
@@ -95,6 +96,7 @@ if(ML2REC_BUILD_TESTS)
     tests/writer_backlog_test.cpp
     tests/fake_file.cpp
     tests/monotonic_condition_test.cpp
+    tests/sampler_test.cpp
     tests/streams_test.cpp
     tests/xr_reader_test.cpp
     tests/session_test.cpp

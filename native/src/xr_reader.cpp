@@ -55,6 +55,7 @@ struct XrReader::Impl {
   PFN_xrConvertTimeToTimespecTimeKHR timeToTimespec = nullptr;
   PFN_xrConvertTimespecTimeToTimeKHR timespecToTime = nullptr;
   PFN_xrCreateEyeTrackerML createEyeTracker = nullptr;
+  PFN_xrDestroyEyeTrackerML destroyEyeTracker = nullptr;
   PFN_xrGetEyeTrackerStaticDataML getStaticData = nullptr;
   PFN_xrGetEyeTrackerGeometricDataML getGeometricData = nullptr;
   PFN_xrGetEyeTrackerPupilDataML getPupilData = nullptr;
@@ -111,6 +112,7 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x.resolve("xrConvertTimeToTimespecTimeKHR", &x.timeToTimespec);
     x.resolve("xrConvertTimespecTimeToTimeKHR", &x.timespecToTime);
     x.resolve("xrCreateEyeTrackerML", &x.createEyeTracker);
+    x.resolve("xrDestroyEyeTrackerML", &x.destroyEyeTracker);
     x.resolve("xrGetEyeTrackerStaticDataML", &x.getStaticData);
     x.resolve("xrGetEyeTrackerGeometricDataML", &x.getGeometricData);
     x.resolve("xrGetEyeTrackerPupilDataML", &x.getPupilData);
@@ -200,11 +202,11 @@ XrResult XrReader::Impl::poses(XrSpace space, XrTime time, XrEyeTrackerPoseFlags
   return getPoses(eyeTracker, &info, out);
 }
 
-bool XrReader::staticData(float* eyeWidthMax, float* eyeHeightMax) {
+bool XrReader::staticData(uint64_t generation, float* eyeWidthMax, float* eyeHeightMax) {
   std::shared_lock<std::shared_mutex> lock(handles_);
   std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!eyeTrackerReady() || x.getStaticData == nullptr) {
+  if (generation != generation_ || !eyeTrackerReady() || x.getStaticData == nullptr) {
     return false;
   }
   XrEyeTrackerStaticDataGetInfoML info{XR_TYPE_EYE_TRACKER_STATIC_DATA_GET_INFO_ML};
@@ -215,6 +217,17 @@ bool XrReader::staticData(float* eyeWidthMax, float* eyeHeightMax) {
   *eyeWidthMax = data.eyeWidthMax;
   *eyeHeightMax = data.eyeHeightMax;
   return true;
+}
+
+void XrReader::releaseEyeTracker() {
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  std::lock_guard<std::mutex> eyeLock(eyeMutex_);
+  Impl& x = *impl();
+  if (x.eyeTracker != XR_NULL_HANDLE && x.destroyEyeTracker != nullptr) {
+    x.destroyEyeTracker(x.eyeTracker);
+  }
+  x.eyeTracker = XR_NULL_HANDLE;
+  x.nextEyeTrackerAttemptNs = 0;
 }
 
 int64_t XrReader::latestGazeXrTime(uint64_t generation, int64_t xrTime) {

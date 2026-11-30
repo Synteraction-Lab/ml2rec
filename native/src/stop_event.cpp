@@ -8,6 +8,11 @@ void StopEvent::set() {
   changed_.notifyAll();
 }
 
+void StopEvent::reset() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  set_ = false;
+}
+
 bool StopEvent::waitForNs(int64_t ns) {
   std::unique_lock<std::mutex> lock(mutex_);
   return changed_.waitForNs(lock, ns, [this] { return set_; });

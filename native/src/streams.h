@@ -6,34 +6,38 @@
 
 #include "layouts.h"
 #include "recordable.h"
+#include "sampler.h"
 #include "xr_reader.h"
 
 namespace ml2rec {
 
-class EyeGazeStream : public StreamBase {
+class EyeGazeStream : public StreamBase, public Sampled {
  public:
   EyeGazeStream();
-  // Before the file is created: goes into the first configuration record.
-  void setStaticData(float eyeWidthMax, float eyeHeightMax);
-  // While recording: writes another configuration record, which replaces the first.
-  void updateStaticData(float eyeWidthMax, float eyeHeightMax);
-  void write(const XrEyeSample& sample);
+  int64_t sample(const SampleTime& now) override;
 
  protected:
   const vrs::Record* createConfigurationRecord() override;
 
  private:
+  void write(const XrEyeSample& sample);
+  // Writes another configuration record, which replaces the first, once the tracker gives its limits.
+  void writeStaticData(const SampleTime& now);
+
   layout::EyeGazeConfig config_;
   layout::EyeGaze data_;
+  bool staticDataWritten_ = false;
   int64_t lastXrTime_ = 0;
 };
 
-class GazeBehaviorStream : public StreamBase {
+class GazeBehaviorStream : public StreamBase, public Sampled {
  public:
   GazeBehaviorStream();
-  void write(const XrGazeBehaviorSample& sample);
+  int64_t sample(const SampleTime& now) override;
 
  private:
+  void write(const XrGazeBehaviorSample& sample);
+
   layout::GazeBehavior data_;
   int64_t lastXrTime_ = 0;
 };

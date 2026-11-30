@@ -32,6 +32,7 @@ inline std::atomic<int> gStaticDataFailures{0};
 // Creating the tracker fails, as it does when the eye-tracking permission is denied.
 inline std::atomic<bool> gEyeTrackerDenied{false};
 inline std::atomic<int> gEyeTrackersCreated{0};
+inline std::atomic<int> gEyeTrackersDestroyed{0};
 // The tracker runs but has no sample yet: its times are 0.
 inline std::atomic<bool> gNoSampleTime{false};
 // The next sample arrives between the gaze in the head's space and the gaze in the app space.
@@ -96,6 +97,12 @@ inline XrResult XRAPI_CALL createEyeTracker(XrSession, const XrEyeTrackerCreateI
   }
   ++gEyeTrackersCreated;
   *out = reinterpret_cast<XrEyeTrackerML>(0xE7E);
+  return XR_SUCCESS;
+}
+
+inline XrResult XRAPI_CALL destroyEyeTracker(XrEyeTrackerML) {
+  countCall();
+  ++gEyeTrackersDestroyed;
   return XR_SUCCESS;
 }
 
@@ -181,6 +188,7 @@ inline XrResult XRAPI_CALL getInstanceProcAddr(XrInstance, const char* name,
       {"xrConvertTimeToTimespecTimeKHR", reinterpret_cast<PFN_xrVoidFunction>(&timeToTimespec)},
       {"xrConvertTimespecTimeToTimeKHR", reinterpret_cast<PFN_xrVoidFunction>(&timespecToTime)},
       {"xrCreateEyeTrackerML", reinterpret_cast<PFN_xrVoidFunction>(&createEyeTracker)},
+      {"xrDestroyEyeTrackerML", reinterpret_cast<PFN_xrVoidFunction>(&destroyEyeTracker)},
       {"xrGetEyeTrackerStaticDataML", reinterpret_cast<PFN_xrVoidFunction>(&staticData)},
       {"xrGetEyeTrackerGeometricDataML", reinterpret_cast<PFN_xrVoidFunction>(&geometric)},
       {"xrGetEyeTrackerPupilDataML", reinterpret_cast<PFN_xrVoidFunction>(&pupil)},
