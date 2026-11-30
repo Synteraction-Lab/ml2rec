@@ -284,6 +284,35 @@ TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
   EXPECT_LE(largestGap("stats"), 1.1);
 }
 
+#ifndef NDEBUG
+TEST_F(VideoPipeline, DestroyDuringAnotherCallAbortsInDebugBuilds) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  fake_video::Options options;
+  options.cameraCloseNs = 2000000000;
+  fake_video::Install fakes(options);
+  create(1);
+  EXPECT_DEATH(
+      {
+        ml2rec_session_start(s_, path_.c_str());
+        std::thread stopper([&] { ml2rec_session_stop(s_); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        ml2rec_session_destroy(s_);
+        stopper.join();
+      },
+      "another call on the session is running");
+}
+#endif
+
+TEST_F(VideoPipeline, DestroyStopsARunningSession) {
+  fake_video::Install fakes;
+  create(1);
+  start();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  destroy();
+  EXPECT_GE(times("rgb_cv").size(), 1u);
+  EXPECT_FALSE(times("stats").empty());
+}
+
 TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {
   fake_video::Options options;
   options.encoderNeverEnds = true;

@@ -1,7 +1,10 @@
 // The C ABI. Every entry point catches everything: no exception crosses into C#.
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <stdexcept>
+#include <utility>
 
 #include "clock.h"
 #include "ml2rec/ml2rec.h"
@@ -10,6 +13,9 @@
 
 struct ml2rec_session {
   ml2rec::Session impl;
+#ifndef NDEBUG
+  std::atomic<int> calls{0};
+#endif
 };
 
 namespace {
@@ -20,6 +26,20 @@ thread_local char gLastError[256];
 void setLastError(const char* what, const char* detail) {
   std::snprintf(gLastError, sizeof(gLastError), "%s: %s", what, detail);
 }
+
+// Counts a call on a session in debug builds, for ml2rec_session_destroy.
+class CallOn {
+ public:
+#ifndef NDEBUG
+  explicit CallOn(ml2rec_session* s) : s_(s) { ++s_->calls; }
+  ~CallOn() { --s_->calls; }
+
+ private:
+  ml2rec_session* s_;
+#else
+  explicit CallOn(ml2rec_session*) {}
+#endif
+};
 
 template <typename F>
 int32_t guarded(const char* what, F&& f) {
@@ -34,6 +54,12 @@ int32_t guarded(const char* what, F&& f) {
     setLastError(what, "unknown exception");
   }
   return ML2REC_ERR_INTERNAL;
+}
+
+template <typename F>
+int32_t guarded(const char* what, ml2rec_session* s, F&& f) {
+  const CallOn call(s);
+  return guarded(what, std::forward<F>(f));
 }
 
 }  // namespace
@@ -101,6 +127,12 @@ ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out) {
 }
 
 ML2REC_API void ml2rec_session_destroy(ml2rec_session* s) {
+#ifndef NDEBUG
+  if (s != nullptr && s->calls != 0) {
+    std::fprintf(stderr, "ml2rec_session_destroy: another call on the session is running\n");
+    std::abort();
+  }
+#endif
   try {
     delete s;
   } catch (...) {
@@ -109,63 +141,64 @@ ML2REC_API void ml2rec_session_destroy(ml2rec_session* s) {
 
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value) {
   if (s == nullptr || key == nullptr || value == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_set_tag", [&] { return s->impl.setTag(key, value); });
+  return guarded("session_set_tag", s, [&] { return s->impl.setTag(key, value); });
 }
 
 ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags) {
   if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_enable_xr_streams", [&] { return s->impl.enableXrStreams(flags); });
+  return guarded("session_enable_xr_streams", s, [&] { return s->impl.enableXrStreams(flags); });
 }
 
 ML2REC_API int32_t ml2rec_session_add_video(ml2rec_session* s, const ml2rec_video_config* c,
                                             int32_t* out) {
   if (s == nullptr || c == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_add_video", [&] { return s->impl.addVideo(*c, out); });
+  return guarded("session_add_video", s, [&] { return s->impl.addVideo(*c, out); });
 }
 
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* path) {
   if (s == nullptr || path == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_start", [&] { return s->impl.start(path); });
+  return guarded("session_start", s, [&] { return s->impl.start(path); });
 }
 
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s) {
   if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_stop", [&] { return s->impl.stop(); });
+  return guarded("session_stop", s, [&] { return s->impl.stop(); });
 }
 
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* in) {
   if (s == nullptr || in == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_write_frame", [&] { return s->impl.writeFrame(*in); });
+  return guarded("session_write_frame", s, [&] { return s->impl.writeFrame(*in); });
 }
 
 ML2REC_API int32_t ml2rec_video_submit_frame(ml2rec_session* s, int32_t stream,
                                              const ml2rec_image_frame* f) {
   if (s == nullptr || f == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("video_submit_frame", [&] { return s->impl.submitFrame(stream, *f); });
+  return guarded("video_submit_frame", s, [&] { return s->impl.submitFrame(stream, *f); });
 }
 
 ML2REC_API int32_t ml2rec_video_write_encoded(ml2rec_session* s, int32_t stream,
                                               const ml2rec_encoded_frame* f) {
   if (s == nullptr || f == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("video_write_encoded", [&] { return s->impl.writeEncoded(stream, *f); });
+  return guarded("video_write_encoded", s, [&] { return s->impl.writeEncoded(stream, *f); });
 }
 
 ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s) {
   if (s == nullptr) return 0;
+  const CallOn call(s);
   return s->impl.streamCount();
 }
 
 ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,
                                                uint32_t capacity) {
   if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_stream_label",
+  return guarded("session_stream_label", s,
                  [&] { return s->impl.streamLabel(stream, out, capacity); });
 }
 
 ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out) {
   if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_get_stats", [&] { return s->impl.stats(stream, out); });
+  return guarded("session_get_stats", s, [&] { return s->impl.stats(stream, out); });
 }
 
 }  // extern "C"

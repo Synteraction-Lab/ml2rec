@@ -76,8 +76,8 @@ ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* out_xr_time, int64_
 /* ---- Session ------------------------------------------------------------------------------ */
 
 ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out_session);
-/* Stops the session first, or waits for a stop on another thread. No other call may be running or
- * follow. */
+/* Stops the session first if it is running. No other call on the session may be running, not even a
+ * stop, and none may follow: debug builds of the core abort if one is running. */
 ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
 /* File tags. Set before start. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);

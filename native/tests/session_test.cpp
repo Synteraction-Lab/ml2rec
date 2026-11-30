@@ -483,34 +483,6 @@ TEST(Session, ReportsAFileThatCannotBeWritten) {
   std::remove(path.c_str());
 }
 
-TEST(Session, DestroyWaitsForAStopOnAnotherThread) {
-  fake_xr::install();
-  const std::string path = tempPath("ml2rec_destroy");
-  for (int i = 0; i < 20; ++i) {
-    ml2rec_session* s = nullptr;
-    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-    const int32_t id = addEncodedCv(s);
-    ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
-    for (int n = 0; n < 4; ++n) {
-      writeEncoded(s, id, 4096);
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    std::atomic<bool> inStop{false};
-    int result = 1;
-    std::thread stopper([&] {
-      inStop = true;
-      result = ml2rec_session_stop(s);
-    });
-    while (!inStop) {
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    ml2rec_session_destroy(s);
-    stopper.join();
-    EXPECT_EQ(result, ML2REC_OK);
-  }
-  std::remove(path.c_str());
-}
-
 TEST(Session, RejectsCodecsOtherThanH265) {
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
