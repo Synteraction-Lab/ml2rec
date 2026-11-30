@@ -1,15 +1,40 @@
-#include "android/media_codec_encoder.h"
-
+// An AMD hardware H.265 encoder (AMediaCodec), fed by raw frames (one copy) or by its input surface.
 #include <android/native_window.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
 #include <cstring>
+#include <string>
 
 #include "logging.h"
+#include "video_platform.h"
 
 namespace ml2rec {
 namespace {
+
+class MediaCodecEncoder : public Encoder {
+ public:
+  ~MediaCodecEncoder() override;
+
+  int start(const ml2rec_video_config& config, bool surfaceInput) override;
+  std::string name() const override { return name_; }
+  void* inputSurface() const override { return inputSurface_; }
+  void requestSync() override;
+  ptrdiff_t fillInput(const ml2rec_image_frame& frame) override;
+  void queueInput(ptrdiff_t buffer, int64_t ptsUs) override;
+  void endInput() override;
+  EncoderOutput dequeue(int64_t timeoutUs) override;
+  void release(const EncoderOutput& output) override;
+
+ private:
+  size_t inputSize() const { return static_cast<size_t>(inputStride_) * inputSliceHeight_ * 3 / 2; }
+
+  std::string name_;
+  AMediaCodec* codec_ = nullptr;
+  ANativeWindow* inputSurface_ = nullptr;
+  int32_t inputStride_ = 0;
+  int32_t inputSliceHeight_ = 0;
+};
 
 constexpr int32_t kColorFormatYuv420SemiPlanar = 21;  // NV12
 constexpr int32_t kColorFormatSurface = 0x7F000789;
