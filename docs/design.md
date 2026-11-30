@@ -40,7 +40,7 @@ The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last releas
 | Head pose | `xrLocateSpace` (VIEW in UNBOUNDED) at any time ≤500 ms back | any | XrTime | — |
 | Controller: 6DoF pose, trigger, bumper, touchpad, menu | ML2 controller profile | display rate | Unity / XrTime | — |
 | Hands, 26 joints each | XR Hands | 60 Hz | Unity / XrTime | HAND_TRACKING |
-| RGB, pure world (CV stream), per-frame intrinsics with distortion and pose | `MLCamera` CV + `MLCVCamera.GetFramePose` | 15/30/60 fps ≤3 MP | MLTime = XrTime | CAMERA |
+| RGB, pure world (CV stream), per-frame intrinsics with distortion and pose | `MLCamera` CV + `MLCVCamera.GetFramePose` | 15/30/60 fps ≤3 MP | MLTime | CAMERA |
 | RGB, MR composite (what the wearer saw) | `MLCamera` Main | 30/60 fps | MLTime | CAMERA |
 | World cameras ×3, grey 1016×1016, fisheye intrinsics, exposure | Pixel Sensor `/pixelsensor/world/*` | 30 fps per exposure stream | XrTime | CAMERA |
 | Depth (ToF): radial depth, confidence, flags | Pixel Sensor `/pixelsensor/depth/center` | short range 60 Hz (0.2–0.9 m); long range 5 Hz (≤4.5–7.5 m) | XrTime | DEPTH_CAMERA |
@@ -80,7 +80,8 @@ The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last releas
 Everything raw at once is about 175 MB/s, or ~630 GB/h, against a 256 GB disk and a 4-core CPU that is also rendering. So each stream needs its own rate, resolution and encoding settings, and the library must check the total budget before it starts.
 
 **Clocks.**
-- MLTime and XrTime are one clock. `MagicLeapFeature.ConvertXrTimeToSystemTime` maps it to CLOCK_MONOTONIC.
+- XrTime maps to CLOCK_MONOTONIC with `MagicLeapFeature.ConvertXrTimeToSystemTime`. On the test headset the two were equal.
+- The MLTime in Camera2's vendor tags is a different clock, although the SDK calls MLTime and XrTime synonymous. On the test headset it ran about 8 s ahead of CLOCK_MONOTONIC and drifted by a rate that varied between recordings (`docs/measurements/device-feasibility.md`). Never mix it with XrTime. The core converts each frame's time when it is captured, with `MLTimeConvertMLTimeToSystemTime`. Other sources of MLTime are unmeasured.
 - Android sensors are documented as CLOCK_BOOTTIME (MONOTONIC plus time spent suspended). On ML2 the IMU's clock ran 30-37 s ahead of BOOTTIME, by a different amount after each boot, and drifted about 10-20 ppm, so it needs its own time-pair fit. Camera2 reports the timestamp source UNKNOWN.
 - Unity time has no documented mapping, so it is logged against MONOTONIC every frame.
 - `MLTime.ConvertSystemTimeToMLTime` in SDK 2.6.0 has a nanosecond bug, so avoid it.
