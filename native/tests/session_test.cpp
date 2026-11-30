@@ -356,6 +356,39 @@ TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
   std::remove(path.c_str());
 }
 
+// The display time predicted in a session that is gone means nothing in the next one.
+TEST(Session, ReadsNoHeadPoseAtAnOldSessionsDisplayTime) {
+  ml2rec::ManualClock clock;
+  PFN_xrWaitFrame waitFrame = fake_xr::install();
+  const std::string path = tempPath("ml2rec_oldsession");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_HEAD_POSE), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreadsWithoutEye);
+  auto headPoses = [&] {
+    ml2rec_stream_stats st{};
+    EXPECT_EQ(ml2rec_session_get_stats(s, 0, &st), ML2REC_OK);
+    return st.frames_written;
+  };
+  for (int i = 0; i < 5; ++i) unityFrame(s, waitFrame, clock);
+  EXPECT_EQ(headPoses(), 5u);
+  ml2rec_xr_handles handles{0x1, 0x22, 0x3, 0};
+  ml2rec_xr_set_handles(&handles);
+  int64_t xr = -1, t = -1;
+  EXPECT_EQ(ml2rec_xr_predicted_display_time(&xr, &t), ML2REC_OK);
+  EXPECT_EQ(xr, 0);
+  EXPECT_EQ(t, 0);
+  ml2rec_frame_input in{};
+  EXPECT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+  EXPECT_EQ(headPoses(), 5u);
+  unityFrame(s, waitFrame, clock);  // the new session's first frame
+  EXPECT_EQ(headPoses(), 6u);
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
 TEST(Session, CallsNothingInADestroyedInstance) {
   ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();

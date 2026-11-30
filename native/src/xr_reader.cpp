@@ -91,6 +91,11 @@ void* XrReader::hookGetInstanceProcAddr(void* runtimeGetInstanceProcAddr) {
 int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace) {
   std::unique_lock<std::shared_mutex> lock(handles_);
   Impl& x = *impl();
+  if (x.instance != reinterpret_cast<XrInstance>(instance) ||
+      x.session != reinterpret_cast<XrSession>(session)) {
+    ++generation_;
+    predictedDisplayTime_ = 0;  // it was the old session's
+  }
   if (x.instance != reinterpret_cast<XrInstance>(instance)) {
     x = Impl{};
     x.instance = reinterpret_cast<XrInstance>(instance);
@@ -211,11 +216,11 @@ bool XrReader::staticData(float* eyeWidthMax, float* eyeHeightMax) {
   return true;
 }
 
-int64_t XrReader::latestGazeXrTime(int64_t xrTime) {
+int64_t XrReader::latestGazeXrTime(uint64_t generation, int64_t xrTime) {
   std::shared_lock<std::shared_mutex> lock(handles_);
   std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!eyeTrackerReady() || x.getPoses == nullptr || xrTime <= 0) {
+  if (generation != generation_ || !eyeTrackerReady() || x.getPoses == nullptr || xrTime <= 0) {
     return 0;
   }
   XrEyeTrackerPosesML poses;
@@ -225,11 +230,11 @@ int64_t XrReader::latestGazeXrTime(int64_t xrTime) {
   return poses.pose[XR_EYE_TRACKER_POSE_TYPE_GAZE_ML].time;
 }
 
-bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
+bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
   std::shared_lock<std::shared_mutex> lock(handles_);
   std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!eyeTrackerReady() || x.getPoses == nullptr || xrTime <= 0) {
+  if (generation != generation_ || !eyeTrackerReady() || x.getPoses == nullptr || xrTime <= 0) {
     return false;
   }
   *out = XrEyeSample{};
@@ -299,11 +304,11 @@ bool XrReader::readEye(int64_t xrTime, XrEyeSample* out) {
   return true;
 }
 
-bool XrReader::readGazeBehavior(XrGazeBehaviorSample* out) {
+bool XrReader::readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out) {
   std::shared_lock<std::shared_mutex> lock(handles_);
   std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
-  if (!eyeTrackerReady() || x.getGazeBehavior == nullptr) {
+  if (generation != generation_ || !eyeTrackerReady() || x.getGazeBehavior == nullptr) {
     return false;
   }
   XrEyeTrackerGazeBehaviorGetInfoML info{XR_TYPE_EYE_TRACKER_GAZE_BEHAVIOR_GET_INFO_ML};
@@ -328,10 +333,10 @@ bool XrReader::readGazeBehavior(XrGazeBehaviorSample* out) {
   return true;
 }
 
-bool XrReader::readHead(int64_t xrTime, XrHeadSample* out) {
+bool XrReader::readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out) {
   std::shared_lock<std::shared_mutex> lock(handles_);
   Impl& x = *impl();
-  if (x.session == XR_NULL_HANDLE || x.viewSpace == XR_NULL_HANDLE ||
+  if (generation != generation_ || x.session == XR_NULL_HANDLE || x.viewSpace == XR_NULL_HANDLE ||
       x.appSpace == XR_NULL_HANDLE || x.locateSpace == nullptr || xrTime <= 0) {
     return false;
   }

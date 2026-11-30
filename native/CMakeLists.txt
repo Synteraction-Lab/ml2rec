@@ -91,6 +91,7 @@ if(ML2REC_BUILD_TESTS)
     tests/video_stream_test.cpp
     tests/video_pipeline_test.cpp
     tests/streams_test.cpp
+    tests/xr_reader_test.cpp
     tests/session_test.cpp
     tests/abi_test.cpp)
   target_link_libraries(ml2rec_tests PRIVATE ml2rec_test_core GTest::gtest_main)

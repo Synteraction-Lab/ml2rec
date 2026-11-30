@@ -244,16 +244,17 @@ void Session::pollEye() {
   int64_t lastGazeXrTime = 0;
   int64_t lastFallbackNs = 0;
   do {
+    const uint64_t generation = xr.generation();
     const int64_t now = monotonicNs();
     const int64_t xrNow = xr.monotonicNsToXrTime(now);
     if (xrNow > 0 && eye_ != nullptr) {
-      const int64_t gazeXrTime = xr.latestGazeXrTime(xrNow);
+      const int64_t gazeXrTime = xr.latestGazeXrTime(generation, xrNow);
       const bool fresh = gazeXrTime != 0
                              ? std::llabs(gazeXrTime - lastGazeXrTime) >= kSameSampleNs
                              : now - lastFallbackNs >= kEyeFallbackPeriodNs;
       if (fresh) {
         XrEyeSample eye;
-        if (xr.readEye(xrNow, &eye)) {
+        if (xr.readEye(generation, xrNow, &eye) && generation == xr.generation()) {
           if (!eyeStaticDataWritten_) {
             float w = 0, h = 0;
             if (xr.staticData(&w, &h)) {
@@ -269,7 +270,7 @@ void Session::pollEye() {
     }
     if (xrNow > 0 && gazeBehavior_ != nullptr) {
       XrGazeBehaviorSample behavior;
-      if (xr.readGazeBehavior(&behavior)) {
+      if (xr.readGazeBehavior(generation, &behavior) && generation == xr.generation()) {
         gazeBehavior_->write(behavior);
       }
     }
@@ -283,13 +284,14 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   }
   const int64_t start = monotonicNs();
   XrReader& xr = XrReader::get();
+  const uint64_t generation = xr.generation();
   const int64_t displayXr = xr.predictedDisplayXrTime();
   const int64_t displayTNs = displayXr > 0 ? xr.xrTimeToMonotonicNs(displayXr) : 0;
 
   // The eye streams are read by pollEye(); the head pose is read here, at the time Unity renders.
   if (head_ != nullptr) {
     XrHeadSample head;
-    if (xr.readHead(displayXr, &head)) {
+    if (xr.readHead(generation, displayXr, &head) && generation == xr.generation()) {
       head_->write(head);
     }
   }

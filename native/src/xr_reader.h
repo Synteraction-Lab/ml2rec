@@ -87,12 +87,16 @@ class XrReader {
   int64_t xrTimeToMonotonicNs(int64_t xrTime);
   int64_t monotonicNsToXrTime(int64_t tNs);
 
+  // Counts the OpenXR instances and sessions. Take it before the times a read uses: a read for a
+  // generation that has passed gives nothing, and a sample from one is not written.
+  uint64_t generation() const { return generation_.load(); }
+
   // The XrTime of the tracker's latest gaze sample, from one cheap call; 0 when there is none.
-  int64_t latestGazeXrTime(int64_t xrTime);
+  int64_t latestGazeXrTime(uint64_t generation, int64_t xrTime);
   // Each returns false when OpenXR or the eye tracker is not ready yet.
-  bool readEye(int64_t xrTime, XrEyeSample* out);
-  bool readGazeBehavior(XrGazeBehaviorSample* out);
-  bool readHead(int64_t xrTime, XrHeadSample* out);
+  bool readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out);
+  bool readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out);
+  bool readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out);
   bool staticData(float* eyeWidthMax, float* eyeHeightMax);
 
   // Called by the hook.
@@ -113,6 +117,7 @@ class XrReader {
   // thread, which must not wait for the eye tracker.
   std::mutex eyeMutex_;
   std::atomic<int64_t> predictedDisplayTime_{0};
+  std::atomic<uint64_t> generation_{0};  // changes while handles_ is held exclusively
 };
 
 }  // namespace ml2rec
