@@ -161,9 +161,13 @@ their `label`.
 
 ### HeadPose (version 1)
 
+Each pose is a prediction for the predicted display time. It differs from the measured pose in quick head
+motion, by a lag that depends on the motion (`docs/measurements/device-feasibility.md`), so no fixed offset
+corrects it.
+
 | Field | Type | Notes |
 |---|---|---|
-| `capture_timestamp_ns` | int64 |  |
+| `capture_timestamp_ns` | int64 | The time the pose was predicted for. |
 | `xr_time_ns` | int64 |  |
 | `xr_location_flags` | uint64 |  |
 | `xr_velocity_flags` | uint64 |  |
