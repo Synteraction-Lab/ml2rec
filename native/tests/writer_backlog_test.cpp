@@ -128,9 +128,7 @@ class StalledDisk : public ::testing::Test {
   void record(int frames, bool withVideo = true) {
     static const std::vector<uint8_t> payload(kFrameBytes, 0x5a);
     for (int i = 0; i < frames; ++i, ++frame_) {
-      fake_xr::gDisplayTime = monotonicNs() + fake_xr::kXrOffsetNs;
-      XrFrameState state{XR_TYPE_FRAME_STATE};
-      waitFrame_(nullptr, nullptr, &state);
+      fake_xr::waitForFrame(waitFrame_, monotonicNs());
       session_->writeFrame({});
       ml2rec_encoded_frame f{};
       f.capture_t_ns = monotonicNs();

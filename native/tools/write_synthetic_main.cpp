@@ -88,9 +88,7 @@ int main(int argc, char** argv) {
   for (int64_t i = 0; i * frameS < durationS; ++i) {
     const int64_t now = t0 + static_cast<int64_t>(i * frameS * 1e9);
     clock.advanceNs(now - ml2rec_clock_monotonic_ns());
-    fake_xr::gDisplayTime = now + 30000000 + fake_xr::kXrOffsetNs;  // display 30 ms ahead
-    XrFrameState state{XR_TYPE_FRAME_STATE};
-    waitFrame(reinterpret_cast<XrSession>(0x2), nullptr, &state);
+    fake_xr::waitForFrame(waitFrame, now + 30000000);  // display 30 ms ahead
     ml2rec_frame_input in{};
     in.unity_frame_count = i;
     in.unity_realtime_s = static_cast<double>(now - t0) * 1e-9;

@@ -20,8 +20,7 @@ TEST(XrReader, ReadsNothingForASessionThatIsGone) {
   EXPECT_TRUE(xr.readGazeBehavior(before, &behavior));
   EXPECT_TRUE(xr.readHead(before, now, &head));
 
-  ml2rec_xr_handles handles{0x1, 0x33, 0x3, 0};
-  ml2rec_xr_set_handles(&handles);
+  fake_xr::setHandles(0x33);
   EXPECT_EQ(xr.latestGazeXrTime(before, now), 0);
   EXPECT_FALSE(xr.readEye(before, now, &eye));
   EXPECT_FALSE(xr.readGazeBehavior(before, &behavior));
@@ -36,8 +35,7 @@ TEST(XrReader, ReadsNothingForASessionThatIsGone) {
 TEST(XrReader, AnotherAppSpaceIsNotAnotherSession) {
   fake_xr::install();
   const uint64_t before = XrReader::get().generation();
-  ml2rec_xr_handles handles{0x1, 0x2, 0x44, 0};
-  ml2rec_xr_set_handles(&handles);
+  fake_xr::setHandles(0x2, 0x44);
   EXPECT_EQ(XrReader::get().generation(), before);
 }
 

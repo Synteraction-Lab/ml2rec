@@ -26,13 +26,13 @@ constexpr int kPerVideo = 2;
 
 class VideoPipeline : public ::testing::Test {
  protected:
-  void create(int videos) {
+  void create(int videos, uint32_t source = ML2REC_SOURCE_CAMERA2) {
     path_ = ::testing::TempDir() + "ml2rec_pipeline" + std::to_string(getpid()) + ".vrs";
     ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
     for (int i = 0; i < videos; ++i) {
       ml2rec_video_config vc{};
       vc.kind = i == 0 ? ML2REC_VIDEO_RGB_CV : ML2REC_VIDEO_RGB_MR;
-      vc.source = ML2REC_SOURCE_CAMERA2;
+      vc.source = source;
       vc.codec = ML2REC_CODEC_H265;
       vc.width = 64;
       vc.height = 64;
@@ -184,18 +184,8 @@ TEST_F(VideoPipeline, AcceptsNothingOnceItStops) {
   fake_video::Install fakes;
   fake_xr::install();
   for (int i = 0; i < 20; ++i) {
-    ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
-    path_ = ::testing::TempDir() + "ml2rec_accept" + std::to_string(getpid()) + ".vrs";
-    ml2rec_session_enable_xr_streams(s_, ML2REC_XR_HEAD_POSE);
-    ml2rec_video_config vc{};
-    vc.kind = ML2REC_VIDEO_RGB_CV;
-    vc.source = ML2REC_SOURCE_BUFFER;
-    vc.codec = ML2REC_CODEC_H265;
-    vc.width = 64;
-    vc.height = 64;
-    vc.fps = 30;
-    int32_t id = -1;
-    ASSERT_EQ(ml2rec_session_add_video(s_, &vc, &id), ML2REC_OK);
+    create(1, ML2REC_SOURCE_BUFFER);
+    ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_HEAD_POSE), ML2REC_OK);
     start();
     std::atomic<bool> stopped{false};
     std::thread camera([&] {
@@ -204,7 +194,7 @@ TEST_F(VideoPipeline, AcceptsNothingOnceItStops) {
         ml2rec_image_frame f{};
         f.width = f.height = 64;
         f.raw_capture_time_ns = ml2rec_clock_monotonic_ns();
-        status = ml2rec_video_submit_frame(s_, id, &f);
+        status = ml2rec_video_submit_frame(s_, 0, &f);
         std::this_thread::sleep_for(std::chrono::microseconds(50));
       }
     });
@@ -228,8 +218,8 @@ TEST_F(VideoPipeline, AcceptsNothingOnceItStops) {
       EXPECT_EQ(before[n].frames_in, after[n].frames_in);
       EXPECT_EQ(before[n].frames_written, after[n].frames_written);
     }
-    EXPECT_GT(before[id].frames_written, 0u);
-    EXPECT_EQ(before[id].frames_in, before[id].frames_written + before[id].frames_dropped);
+    EXPECT_GT(before[0].frames_written, 0u);
+    EXPECT_EQ(before[0].frames_in, before[0].frames_written + before[0].frames_dropped);
     destroy();
   }
 }

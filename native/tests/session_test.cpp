@@ -107,9 +107,7 @@ constexpr int kThreadsWithoutEye = 1;
 
 // One Unity frame: the runtime predicts its display, the app records it, 16 ms go by.
 void unityFrame(ml2rec_session* s, PFN_xrWaitFrame waitFrame, ml2rec::ManualClock& clock) {
-  fake_xr::gDisplayTime = ml2rec_clock_monotonic_ns() + fake_xr::kXrOffsetNs;
-  XrFrameState state{XR_TYPE_FRAME_STATE};
-  waitFrame(nullptr, nullptr, &state);
+  fake_xr::waitForFrame(waitFrame, ml2rec_clock_monotonic_ns());
   ml2rec_frame_input in{};
   EXPECT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
   clock.advanceMs(16);
@@ -279,8 +277,7 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
   ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
   fake_xr::gEyeTrackerDenied = true;
-  ml2rec_xr_handles handles{0x1, 0x7, 0x3, 0};  // a new session, so the tracker is created again
-  ml2rec_xr_set_handles(&handles);
+  fake_xr::setHandles(0x7);  // a new session, so the tracker is created again
   const std::string path = tempPath("ml2rec_nodata");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
@@ -335,8 +332,7 @@ TEST(Session, ReportsAStreamThatGivesNoData) {
 TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
   ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
-  ml2rec_xr_handles handles{0x1, 0x9, 0x3, 0};  // a new session: no tracker yet
-  ml2rec_xr_set_handles(&handles);
+  fake_xr::setHandles(0x9);  // a new session: no tracker yet
   fake_xr::gEyeTrackersCreated = 0;
   const std::string path = tempPath("ml2rec_headonly");
   ml2rec_session* s = nullptr;
@@ -373,8 +369,7 @@ TEST(Session, ReadsNoHeadPoseAtAnOldSessionsDisplayTime) {
   };
   for (int i = 0; i < 5; ++i) unityFrame(s, waitFrame, clock);
   EXPECT_EQ(headPoses(), 5u);
-  ml2rec_xr_handles handles{0x1, 0x22, 0x3, 0};
-  ml2rec_xr_set_handles(&handles);
+  fake_xr::setHandles(0x22);
   int64_t xr = -1, t = -1;
   EXPECT_EQ(ml2rec_xr_predicted_display_time(&xr, &t), ML2REC_OK);
   EXPECT_EQ(xr, 0);

@@ -190,6 +190,18 @@ inline XrResult XRAPI_CALL getInstanceProcAddr(XrInstance, const char* name,
   return XR_ERROR_FUNCTION_UNSUPPORTED;
 }
 
+inline void setHandles(uint64_t session, uint64_t appSpace = 0x3) {
+  const ml2rec_xr_handles handles{0x1, session, appSpace, 0};
+  ml2rec_xr_set_handles(&handles);
+}
+
+// One frame of the app: the runtime predicts that it is displayed at the time given.
+inline void waitForFrame(PFN_xrWaitFrame waitFrame, int64_t displayTNs) {
+  gDisplayTime = displayTNs + kXrOffsetNs;
+  XrFrameState state{XR_TYPE_FRAME_STATE};
+  waitFrame(nullptr, nullptr, &state);
+}
+
 // Hooks the fake runtime through ml2rec, as the C# feature does, and hands over the handles.
 // Returns the hooked xrWaitFrame, which a test calls once per frame.
 inline PFN_xrWaitFrame install() {
@@ -197,8 +209,7 @@ inline PFN_xrWaitFrame install() {
       ml2rec_xr_hook_get_instance_proc_addr(reinterpret_cast<void*>(&getInstanceProcAddr)));
   PFN_xrVoidFunction wait = nullptr;
   hooked(reinterpret_cast<XrInstance>(0x1), "xrWaitFrame", &wait);
-  ml2rec_xr_handles handles{0x1, 0x2, 0x3, 0};
-  ml2rec_xr_set_handles(&handles);
+  setHandles(0x2);
   return reinterpret_cast<PFN_xrWaitFrame>(wait);
 }
 
