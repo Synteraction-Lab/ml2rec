@@ -516,6 +516,21 @@ TEST(Session, RejectsAnUnknownVideoKind) {
   ml2rec_session_destroy(s);
 }
 
+TEST(Session, RejectsAnUnknownVideoSource) {
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_video_config vc{};
+  vc.kind = ML2REC_VIDEO_RGB_CV;
+  vc.source = 99;
+  vc.codec = ML2REC_CODEC_H265;
+  vc.width = 1440;
+  vc.height = 1080;
+  vc.fps = 30;
+  int32_t id = -1;
+  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG);
+  ml2rec_session_destroy(s);
+}
+
 TEST(Session, RejectsEncodedFramesForAStreamThatEncodes) {
   const std::string path = tempPath("ml2rec_source");
   ml2rec_session* s = nullptr;
