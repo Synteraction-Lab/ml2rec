@@ -114,7 +114,6 @@ namespace Ml2Rec
             uint n = FrameTimingManager.GetLatestTimings(1, timings);
             FrameInput input;
             input.UnityFrameCount = Time.frameCount;
-            input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
             input.UnityDeltaTimeS = Time.unscaledDeltaTime;
             input.CpuMainThreadMs = n > 0 ? (float)timings[0].cpuMainThreadFrameTime : float.NaN;
             // ML2 reports 0 for these: that means not measured.
@@ -123,6 +122,8 @@ namespace Ml2Rec
             input.MainThreadCaptureMs = (float)(lastCaptureTicks * 1000.0 / Stopwatch.Frequency);
             input.Reserved0 = 0;
             input.GcAllocatedBytes = GC.GetTotalMemory(false);
+            // Last, so that it is as close as possible to the core's CLOCK_MONOTONIC read.
+            input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
             if (NativeMethods.ml2rec_session_write_frame(session, &input) == (int)Status.IO) FileFailed = true;
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
         }
