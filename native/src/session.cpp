@@ -149,13 +149,7 @@ int Session::startStreams(const std::string& path) {
     stopStreams();
     return ML2REC_ERR_IO;
   }
-  writer_.autoWriteRecordsAsync(
-      [this] {
-        const int64_t cutoffNs = backlog_.cutoffNs();
-        backlog_.collecting(cutoffNs);
-        return nsToSeconds(cutoffNs);
-      },
-      0.5);
+  writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
   state_ = State::kRunning;
   writeClockPairs();
   housekeeping_ = std::thread([this] { housekeeping(); });

@@ -81,7 +81,7 @@ class StreamBase : public vrs::Recordable {
         from, noData ? ML2REC_STREAM_NO_DATA : ML2REC_STREAM_RUNNING);
   }
 
-  // Before start(). Without one nothing is refused.
+  // Before start(). Every stream needs one.
   void setBacklog(WriterBacklog* backlog) { backlog_ = backlog; }
 
   // Time of the configuration record: the session start.
@@ -116,7 +116,7 @@ class StreamBase : public vrs::Recordable {
   }
 
   // Whether the writer's backlog has room for a record of this stream.
-  virtual bool mayWrite() const { return backlog_ == nullptr || backlog_->smallMayWrite(); }
+  virtual bool mayWrite() const { return backlog_->smallMayWrite(); }
 
   // Writes a data record of the layout, then the chunks, and counts it as written, or as dropped if
   // the backlog has no room.
@@ -128,9 +128,7 @@ class StreamBase : public vrs::Recordable {
     }
     const vrs::DataSource source(layout, chunks...);
     createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
-    if (backlog_ != nullptr) {
-      backlog_->added(source.getDataSize());
-    }
+    backlog_->added(source.getDataSize());
     counters_.framesWritten++;
     counters_.bytesWritten += source.getDataSize();
     counters_.lastTNs = tNs;

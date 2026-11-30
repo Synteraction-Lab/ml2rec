@@ -5,11 +5,12 @@
 // collects nothing. So what is due but not collected is counted here.
 #pragma once
 
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <mutex>
+
+#include "fixed_queue.h"
 
 namespace ml2rec {
 
@@ -36,9 +37,8 @@ class WriterBacklog {
   // Measures the backlog. Called about once a second, and for every video frame; not on a thread that
   // must not wait.
   void update();
-  // The writer collects the records up to this time now.
-  void collecting(int64_t cutoffNs);
-  int64_t cutoffNs() const;
+  // The writer collects the records up to the time returned now.
+  int64_t collect();
 
  private:
   // What had been added by a time. A record's time is close to when it is added, so this tells how much
@@ -48,7 +48,7 @@ class WriterBacklog {
     uint64_t added = 0;
   };
   static constexpr int64_t kMarkNs = 50000000;
-  uint64_t addedBy(int64_t tNs) const;  // holds mutex_
+  uint64_t addedBy(int64_t tNs);  // holds mutex_
 
   const BacklogLimits limits_;
   const int64_t holdNs_;
@@ -56,8 +56,7 @@ class WriterBacklog {
   std::atomic<uint64_t> added_{0};
   std::atomic<uint64_t> bytes_{0};
   std::mutex mutex_;
-  std::array<Mark, 64> marks_;  // a ring that covers the hold
-  size_t next_ = 0;
+  FixedQueue<Mark, 64> marks_;  // covers the hold
   uint64_t collected_ = 0;
 };
 

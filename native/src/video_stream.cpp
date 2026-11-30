@@ -141,9 +141,6 @@ void VideoStream::encodedFrameLost() {
 }
 
 bool VideoStream::backlogHasRoom() {
-  if (backlog_ == nullptr) {
-    return true;
-  }
   backlog_->update();
   return backlog_->videoMayWrite();
 }

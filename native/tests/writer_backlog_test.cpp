@@ -50,7 +50,7 @@ TEST_F(Backlog, CountsWhatIsDueAndNotCollected) {
   EXPECT_EQ(backlog_.bytes(), 1500u);
   EXPECT_FALSE(backlog_.videoMayWrite());
   EXPECT_TRUE(backlog_.smallMayWrite());
-  backlog_.collecting(backlog_.cutoffNs());
+  backlog_.collect();
   backlog_.update();
   EXPECT_EQ(backlog_.bytes(), 0u);
 }
@@ -74,7 +74,7 @@ TEST_F(Backlog, LosesNoBytesInALongStall) {
   backlog_.update();
   EXPECT_NEAR(static_cast<double>(backlog_.bytes()), static_cast<double>(total), 20);
   clock_.advanceMs(100);
-  backlog_.collecting(backlog_.cutoffNs());
+  backlog_.collect();
   backlog_.update();
   EXPECT_EQ(backlog_.bytes(), 0u);
 }

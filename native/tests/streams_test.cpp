@@ -6,6 +6,8 @@ namespace ml2rec {
 
 TEST(TimeSyncStream, WritesOnlyPairsThatAreLaterThanTheLast) {
   TimeSyncStream stream("TEST");
+  WriterBacklog backlog({}, 0, [] { return 0; });
+  stream.setBacklog(&backlog);
   stream.start();
   const StreamCounters& c = stream.counters();
   stream.write(1000, 1);
