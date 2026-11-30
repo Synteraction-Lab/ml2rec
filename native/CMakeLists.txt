@@ -77,9 +77,9 @@ endif()
 if(ML2REC_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
-  # The core with a clock that tests can drive.
-  add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} ${ML2REC_PLATFORM_SOURCES}
-    tests/manual_clock.cpp)
+  # The core with a clock that tests can drive, and a fake camera and encoder.
+  add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} tests/manual_clock.cpp
+    tests/fake_video.cpp)
   target_include_directories(ml2rec_test_core PUBLIC include src tests)
   target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC)
   target_compile_options(ml2rec_test_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -89,6 +89,7 @@ if(ML2REC_BUILD_TESTS)
     tests/frame_matcher_test.cpp
     tests/hevc_sps_test.cpp
     tests/video_stream_test.cpp
+    tests/video_pipeline_test.cpp
     tests/streams_test.cpp
     tests/session_test.cpp
     tests/abi_test.cpp)

@@ -1,0 +1,161 @@
+// Sessions with the fake camera and encoder: the threads and the stop order that ship.
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <atomic>
+#include <cstdio>
+#include <string>
+#include <thread>
+
+#include "fake_video.h"
+#include "manual_clock.h"
+#include "ml2rec/ml2rec.h"
+
+namespace {
+
+// The housekeeping thread, and the camera and drain threads of one video stream.
+constexpr int kHousekeeping = 1;
+constexpr int kPerVideo = 2;
+
+class VideoPipeline : public ::testing::Test {
+ protected:
+  void create(int videos) {
+    path_ = ::testing::TempDir() + "ml2rec_pipeline" + std::to_string(getpid()) + ".vrs";
+    ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
+    for (int i = 0; i < videos; ++i) {
+      ml2rec_video_config vc{};
+      vc.kind = i == 0 ? ML2REC_VIDEO_RGB_CV : ML2REC_VIDEO_RGB_MR;
+      vc.source = ML2REC_SOURCE_CAMERA2;
+      vc.codec = ML2REC_CODEC_H265;
+      vc.width = 64;
+      vc.height = 64;
+      vc.fps = 30;
+      int32_t id = -1;
+      ASSERT_EQ(ml2rec_session_add_video(s_, &vc, &id), ML2REC_OK);
+    }
+  }
+  void start() { ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK); }
+
+  // Stops on another thread while time goes on. Returns the simulated milliseconds it took.
+  int stopWhileTimeGoesOn(ml2rec::ManualClock& clock, int expected = ML2REC_OK) {
+    std::atomic<bool> done{false};
+    int result = 1;
+    std::thread stopper([&] {
+      result = ml2rec_session_stop(s_);
+      done = true;
+    });
+    int ms = 0;
+    while (!done) {
+      clock.advanceMs(1);
+      ++ms;
+      std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    stopper.join();
+    EXPECT_EQ(result, expected);
+    return ms;
+  }
+
+  ml2rec_stream_stats stats(int32_t stream) {
+    ml2rec_stream_stats st{};
+    EXPECT_EQ(ml2rec_session_get_stats(s_, stream, &st), ML2REC_OK);
+    return st;
+  }
+
+  void TearDown() override {
+    ml2rec_session_destroy(s_);
+    std::remove(path_.c_str());
+    EXPECT_EQ(fake_video::violations(), 0);
+  }
+
+  std::string path_;
+  ml2rec_session* s_ = nullptr;
+};
+
+TEST_F(VideoPipeline, RecordsTwoCameras) {
+  fake_video::Install fakes;
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(1000);
+  stopWhileTimeGoesOn(clock);
+  for (int32_t i = 0; i < 2; ++i) {
+    const ml2rec_stream_stats st = stats(i);
+    EXPECT_GE(st.frames_written, 28u);
+    EXPECT_EQ(st.frames_in, st.frames_written + st.frames_dropped);
+    EXPECT_LE(st.frames_dropped, 1u);
+    EXPECT_EQ(st.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+  }
+}
+
+TEST_F(VideoPipeline, StopsWhileACameraIsOpening) {
+  fake_video::Options options;
+  options.cameraOpenNs = 800000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);  // the cameras' opening waits count too
+  clock.advanceMs(100);
+  stopWhileTimeGoesOn(clock);
+  EXPECT_EQ(stats(0).frames_in, stats(0).frames_written + stats(0).frames_dropped);
+}
+
+TEST_F(VideoPipeline, ACameraThatDoesNotOpenFails) {
+  fake_video::Options options;
+  options.cameraOpenFails = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + 1);
+  clock.advanceMs(100);
+  stopWhileTimeGoesOn(clock);
+  EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+}
+
+TEST_F(VideoPipeline, ACameraThatIsTakenAwayFails) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 500000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(1000);
+  EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  stopWhileTimeGoesOn(clock);
+  EXPECT_GE(stats(0).frames_written, 13u);
+}
+
+TEST_F(VideoPipeline, AnEncoderThatBreaksDropsTheRest) {
+  fake_video::Options options;
+  options.encoderFails = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(500);
+  stopWhileTimeGoesOn(clock);
+  EXPECT_EQ(stats(0).frames_written, 0u);
+  EXPECT_EQ(stats(0).frames_in, stats(0).frames_dropped);
+  EXPECT_GE(stats(0).frames_in, 13u);
+}
+
+TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {
+  fake_video::Options options;
+  options.encoderNeverEnds = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(500);
+  const int ms = stopWhileTimeGoesOn(clock);
+  EXPECT_GE(ms, 1900);
+  EXPECT_LE(ms, 2500);
+}
+
+}  // namespace

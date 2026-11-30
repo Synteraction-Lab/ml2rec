@@ -1,0 +1,35 @@
+// A fake camera and encoder for host tests, in place of Camera2 and AMediaCodec. The camera has its
+// own thread and runs on the core's clock, so a test's ManualClock drives it. Breaking a rule of the
+// interfaces (a frame into a freed encoder, a callback after a stop) is counted as a violation.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "ml2rec/ml2rec.h"
+
+namespace fake_video {
+
+struct Options {
+  int64_t cameraOpenNs = 0;   // how long a camera takes to open
+  int64_t cameraCloseNs = 0;  // and to close
+  bool cameraOpenFails = false;
+  int64_t cameraFailsAfterNs = 0;  // the camera is taken away then; 0: never
+  bool encoderNeverEnds = false;   // no end-of-stream
+  bool encoderFails = false;       // the encoder breaks on its first frame
+  uint32_t frameBytes = 4096;
+};
+
+// Installs the fakes while in scope.
+class Install {
+ public:
+  explicit Install(const Options& options = {});
+  ~Install();
+};
+
+// What the cameras and encoders were told to do, in order, such as "rgb_cv camera stopped".
+std::vector<std::string> events();
+int violations();
+
+}  // namespace fake_video
