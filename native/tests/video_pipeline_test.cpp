@@ -3,19 +3,25 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include <vrs/RecordFileReader.h>
+
+#include "fake_openxr.h"
 #include "fake_video.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
 
 namespace {
 
-// The housekeeping thread, and the camera and drain threads of one video stream.
+// The housekeeping thread, the eye poll thread, and the camera and drain threads of one video stream.
 constexpr int kHousekeeping = 1;
+constexpr int kEyePoll = 1;
 constexpr int kPerVideo = 2;
 
 class VideoPipeline : public ::testing::Test {
@@ -62,8 +68,34 @@ class VideoPipeline : public ::testing::Test {
     return st;
   }
 
-  void TearDown() override {
+  // The record times in seconds of every data record of a stream, after destroy().
+  std::vector<double> times(const std::string& label) {
+    vrs::RecordFileReader reader;
+    EXPECT_EQ(reader.openFile(path_), 0);
+    std::vector<double> out;
+    for (const auto& record : reader.getIndex()) {
+      if (record.recordType == vrs::Record::Type::DATA &&
+          reader.getTag(record.streamId, "label") == label) {
+        out.push_back(record.timestamp);
+      }
+    }
+    return out;
+  }
+  double largestGap(const std::string& label) {
+    const std::vector<double> t = times(label);
+    double gap = 0;
+    for (size_t i = 1; i < t.size(); ++i) {
+      gap = std::max(gap, t[i] - t[i - 1]);
+    }
+    return gap;
+  }
+
+  void destroy() {
     ml2rec_session_destroy(s_);
+    s_ = nullptr;
+  }
+  void TearDown() override {
+    if (s_ != nullptr) destroy();
     std::remove(path_.c_str());
     EXPECT_EQ(fake_video::violations(), 0);
   }
@@ -142,6 +174,27 @@ TEST_F(VideoPipeline, AnEncoderThatBreaksDropsTheRest) {
   EXPECT_EQ(stats(0).frames_written, 0u);
   EXPECT_EQ(stats(0).frames_in, stats(0).frames_dropped);
   EXPECT_GE(stats(0).frames_in, 13u);
+}
+
+TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
+  fake_video::Options options;
+  options.cameraCloseNs = 2500000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  create(2);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  start();
+  clock.waitForSleepers(kHousekeeping + kEyePoll + 2 * kPerVideo);
+  clock.advanceMs(2000);
+  stopWhileTimeGoesOn(clock);
+  for (int32_t i = 0; i < 3; ++i) {  // the eye stream too, which had stopped long before
+    EXPECT_EQ(stats(i).state, static_cast<uint32_t>(ML2REC_STREAM_IDLE)) << i;
+  }
+  destroy();
+  EXPECT_GE(times("time_BOOTTIME").size(), 7u);
+  EXPECT_LE(largestGap("time_BOOTTIME"), 1.1);
+  EXPECT_LE(largestGap("stats"), 1.1);
 }
 
 TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {

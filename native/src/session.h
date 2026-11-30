@@ -49,7 +49,8 @@ class Session {
   int32_t lastIndex() const { return streamCount() - 1; }
   VideoStream* video(int32_t stream);  // null if it is not a video stream
   int startStreams(const std::string& path);
-  void joinThreads();
+  void joinEyePoll();
+  void joinHousekeeping();
   void checkFile();
   void housekeeping();
   void pollEye();
@@ -79,7 +80,8 @@ class Session {
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
   std::thread eyePoll_;
-  StopEvent stopThreads_;
+  StopEvent stopEyePoll_;
+  StopEvent stopHousekeeping_;
 };
 
 }  // namespace ml2rec

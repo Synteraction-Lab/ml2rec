@@ -84,10 +84,11 @@ int Session::start(const std::string& path) {
   } catch (...) {
     // Half started: nothing may keep running, and it cannot be started again.
     state_ = State::kStopped;
-    joinThreads();
+    joinEyePoll();
     for (auto& s : streams_) {
       s->stop();
     }
+    joinHousekeeping();
     writer_.waitForFileClosed();
     throw;
   }
@@ -159,13 +160,17 @@ int Session::startStreams(const std::string& path) {
   return result;
 }
 
-void Session::joinThreads() {
-  stopThreads_.set();
-  if (housekeeping_.joinable()) {
-    housekeeping_.join();
-  }
+void Session::joinEyePoll() {
+  stopEyePoll_.set();
   if (eyePoll_.joinable()) {
     eyePoll_.join();
+  }
+}
+
+void Session::joinHousekeeping() {
+  stopHousekeeping_.set();
+  if (housekeeping_.joinable()) {
+    housekeeping_.join();
   }
 }
 
@@ -178,12 +183,12 @@ int Session::stop() {
     }
     state_ = State::kStopped;
   }
-  joinThreads();
-  // Stopping the cameras takes about a second, and the pairs are due once a second.
-  writeClockPairs();
+  joinEyePoll();
   for (auto& s : streams_) {
     s->stop();
   }
+  // Last: a camera can take seconds to close, and the clock pairs are due once a second.
+  joinHousekeeping();
   writeClockPairs();
   writeStats(true);
   const int status = writer_.waitForFileClosed();
@@ -225,10 +230,12 @@ void Session::checkFile() {
 
 void Session::housekeeping() {
   nameThread("ml2rec-house");
-  while (!stopThreads_.waitForNs(1000000000LL)) {
+  while (!stopHousekeeping_.waitForNs(1000000000LL)) {
     writeClockPairs();
-    for (auto& s : streams_) {
-      s->updateHealth(monotonicNs());
+    if (state_ == State::kRunning) {  // streams that are stopping give no data, rightly
+      for (auto& s : streams_) {
+        s->updateHealth(monotonicNs());
+      }
     }
     checkFile();
     writeStats(false);
@@ -270,7 +277,7 @@ void Session::pollEye() {
         gazeBehavior_->write(behavior);
       }
     }
-  } while (!stopThreads_.waitForNs(kEyePollPeriodNs));
+  } while (!stopEyePoll_.waitForNs(kEyePollPeriodNs));
 }
 
 int Session::writeFrame(const ml2rec_frame_input& in) {
