@@ -177,12 +177,14 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
     counters_.framesDropped++;
     return ML2REC_OK;
   }
-  // A frame older than the last one would reorder the stream.
-  if (beforeStart(meta.captureTNs) || ptsUs <= lastPtsUs_ ||
+  // A frame older than the last one would reorder the stream. The capture time can go back while the
+  // presentation time does not, after a frame without its centre-of-exposure time.
+  if (beforeStart(meta.captureTNs) || ptsUs <= lastPtsUs_ || meta.captureTNs <= lastCaptureTNs_ ||
       (backlog_ && backlog_() > kMaxWriterBacklogBytes)) {
     return dropEncoded(ML2REC_OK);
   }
   lastPtsUs_ = ptsUs;
+  lastCaptureTNs_ = meta.captureTNs;
   if (keyframe) {
     keyFrameTimeS_ = tS;
     keyFrameIndex_ = 0;

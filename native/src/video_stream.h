@@ -75,6 +75,7 @@ class VideoStream : public StreamBase {
   double keyFrameTimeS_ = -1;
   uint32_t keyFrameIndex_ = 0;
   int64_t lastPtsUs_ = -1;
+  int64_t lastCaptureTNs_ = 0;
   bool syncRequested_ = false;
   std::unique_ptr<VideoPipeline> pipeline_;
   std::mutex submitMutex_;  // held while a raw frame is in the pipeline, and by stop()

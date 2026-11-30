@@ -28,12 +28,13 @@ class VideoStreamTest : public ::testing::Test {
   }
 
   // Offers frame i of a 30 fps stream. Returns whether it was written.
-  bool offer(int i, bool keyframe, int64_t offsetNs = 0) {
+  bool offer(int i, bool keyframe, int64_t offsetNs = 0, int64_t captureOffsetNs = 0) {
     const std::vector<uint8_t> nal = {0, 0, 0, 1, static_cast<uint8_t>((keyframe ? 32 : 1) << 1), 1};
     FrameMeta meta;
-    meta.captureTNs = t0_ + i * 33333333LL + offsetNs;
+    const int64_t ptsNs = t0_ + i * 33333333LL + offsetNs;
+    meta.captureTNs = ptsNs + captureOffsetNs;
     const uint64_t before = stream_.counters().framesWritten;
-    stream_.writeEncoded(nal.data(), nal.size(), keyframe, meta.captureTNs / 1000, meta);
+    stream_.writeEncoded(nal.data(), nal.size(), keyframe, ptsNs / 1000, meta);
     return stream_.counters().framesWritten == before + 1;
   }
 
@@ -68,6 +69,15 @@ TEST_F(VideoStreamTest, AFrameOutOfOrderEndsTheGroupToo) {
   EXPECT_TRUE(offer(0, true));
   EXPECT_TRUE(offer(2, false));
   EXPECT_FALSE(offer(1, false));
+  EXPECT_FALSE(offer(3, false));
+  EXPECT_TRUE(offer(4, true));
+}
+
+// Frame 1 only has the sensor's time, which is later than the centre of exposure.
+TEST_F(VideoStreamTest, AFrameWhoseCaptureTimeGoesBackEndsTheGroupToo) {
+  EXPECT_TRUE(offer(0, true));
+  EXPECT_TRUE(offer(1, false, 0, 35000000));
+  EXPECT_FALSE(offer(2, false));
   EXPECT_FALSE(offer(3, false));
   EXPECT_TRUE(offer(4, true));
 }
