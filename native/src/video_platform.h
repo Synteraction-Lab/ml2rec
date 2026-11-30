@@ -20,7 +20,7 @@ struct EncoderOutput {
     kFailed,       // the encoder is gone
   };
   Kind kind = Kind::kNone;
-  const uint8_t* data = nullptr;  // valid until release()
+  const uint8_t* data = nullptr;  // `size` bytes, valid until release()
   size_t size = 0;
   int64_t ptsUs = 0;
   bool keyframe = false;

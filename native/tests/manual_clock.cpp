@@ -28,7 +28,6 @@ struct State {
   std::condition_variable changed;
   bool manual = false;
   int64_t nowNs = kStartNs;
-  int64_t suspendedNs = 0;
   std::set<Sleeper*> sleepers;
   int running = 0;  // threads that have waited before and are not waiting now
 };
@@ -61,15 +60,13 @@ int64_t readClock(clockid_t id) {
   return timespecToNs(ts);
 }
 
-void waitOrAbort(std::unique_lock<std::mutex>& lock, const char* what, bool (*done)(int), int arg) {
-  if (!state().changed.wait_for(lock, std::chrono::seconds(20), [&] { return done(arg); })) {
+template <typename Predicate>
+void waitOrAbort(std::unique_lock<std::mutex>& lock, const char* what, Predicate done) {
+  if (!state().changed.wait_for(lock, std::chrono::seconds(20), done)) {
     std::fprintf(stderr, "ManualClock: timed out waiting for %s\n", what);
     std::abort();
   }
 }
-
-bool noneRunning(int) { return state().running == 0; }
-bool enoughSleepers(int n) { return static_cast<int>(state().sleepers.size()) >= n; }
 
 }  // namespace
 
@@ -80,7 +77,7 @@ int64_t monotonicNs() {
 
 int64_t boottimeNs() {
   std::lock_guard<std::mutex> lock(state().mutex);
-  return state().manual ? state().nowNs + state().suspendedNs : readClock(CLOCK_MONOTONIC);
+  return state().manual ? state().nowNs : readClock(CLOCK_MONOTONIC);
 }
 
 int64_t realtimeNs() {
@@ -127,7 +124,6 @@ ManualClock::ManualClock() {
   }
   state().manual = true;
   state().nowNs = kStartNs;
-  state().suspendedNs = 0;
 }
 
 ManualClock::~ManualClock() {
@@ -138,7 +134,8 @@ ManualClock::~ManualClock() {
 
 void ManualClock::waitForSleepers(int count) {
   std::unique_lock<std::mutex> lock(state().mutex);
-  waitOrAbort(lock, "threads to wait", &enoughSleepers, count);
+  waitOrAbort(lock, "threads to wait",
+              [count] { return static_cast<int>(state().sleepers.size()) >= count; });
 }
 
 void ManualClock::advanceNs(int64_t ns) {
@@ -146,7 +143,7 @@ void ManualClock::advanceNs(int64_t ns) {
   std::unique_lock<std::mutex> lock(s.mutex);
   const int64_t target = s.nowNs + ns;
   while (true) {
-    waitOrAbort(lock, "a running thread", &noneRunning, 0);
+    waitOrAbort(lock, "a running thread", [&s] { return s.running == 0; });
     int64_t next = target;
     for (const Sleeper* sleeper : s.sleepers) {
       if (sleeper->deadlineNs < next) next = sleeper->deadlineNs;
@@ -165,11 +162,6 @@ void ManualClock::advanceNs(int64_t ns) {
     }
     s.changed.notify_all();
   }
-}
-
-void ManualClock::suspendNs(int64_t ns) {
-  std::lock_guard<std::mutex> lock(state().mutex);
-  state().suspendedNs += ns;
 }
 
 }  // namespace ml2rec

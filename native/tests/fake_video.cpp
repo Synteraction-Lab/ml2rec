@@ -4,6 +4,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include "clock.h"
@@ -14,15 +15,14 @@ namespace fake_video {
 namespace {
 
 std::mutex gMutex;
-bool gInstalled = false;
-Options gOptions;
+std::optional<Options> gOptions;  // set while the fakes are installed
 std::vector<std::string> gEvents;
 std::atomic<int> gViolations{0};
 std::atomic<int> gEncodersWithInput{0};
 
 Options options() {
   std::lock_guard<std::mutex> lock(gMutex);
-  return gOptions;
+  return gOptions.value_or(Options{});
 }
 
 std::string label(uint32_t kind) { return kind == ML2REC_VIDEO_RGB_MR ? "rgb_mr" : "rgb_cv"; }
@@ -211,7 +211,6 @@ class FakeCamera : public ml2rec::Camera {
 
 Install::Install(const Options& options) {
   std::lock_guard<std::mutex> lock(gMutex);
-  gInstalled = true;
   gOptions = options;
   gEvents.clear();
   gViolations = 0;
@@ -220,7 +219,7 @@ Install::Install(const Options& options) {
 
 Install::~Install() {
   std::lock_guard<std::mutex> lock(gMutex);
-  gInstalled = false;
+  gOptions.reset();
 }
 
 std::vector<std::string> events() {
@@ -232,7 +231,7 @@ int violations() { return gViolations; }
 
 bool installed() {
   std::lock_guard<std::mutex> lock(gMutex);
-  return gInstalled;
+  return gOptions.has_value();
 }
 
 }  // namespace fake_video

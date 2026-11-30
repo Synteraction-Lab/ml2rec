@@ -19,9 +19,6 @@ class ManualClock {
   // it waits again or exits, before time moves further.
   void advanceNs(int64_t ns);
   void advanceMs(int64_t ms) { advanceNs(ms * 1000000); }
-
-  // Moves BOOTTIME on against MONOTONIC, as a sleep does.
-  void suspendNs(int64_t ns);
 };
 
 }  // namespace ml2rec

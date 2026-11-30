@@ -186,12 +186,12 @@ void VideoPipeline::drainLoop() {
     const uint8_t* data = out.data;
     size_t size = out.size;
     const bool config = out.kind == EncoderOutput::Kind::kCodecConfig;
-    if (data != nullptr && size > 0 && (config || out.keyframe)) {
+    if (size > 0 && (config || out.keyframe)) {
       data = fixParameterSets(data, &size);
     }
-    if (data != nullptr && size > 0 && config) {
+    if (size > 0 && config) {
       stream_.setCodecConfig(data, size);
-    } else if (data != nullptr && size > 0) {
+    } else if (size > 0) {
       FrameMeta meta;
       if (matcher_.take(out.ptsUs, &meta, metaWait)) {
         stream_.writeEncoded(data, size, out.keyframe, out.ptsUs, meta);
