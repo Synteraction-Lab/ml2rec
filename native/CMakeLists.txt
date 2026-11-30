@@ -90,6 +90,7 @@ if(ML2REC_BUILD_TESTS)
     tests/hevc_sps_test.cpp
     tests/video_stream_test.cpp
     tests/video_pipeline_test.cpp
+    tests/capi_test.cpp
     tests/streams_test.cpp
     tests/xr_reader_test.cpp
     tests/session_test.cpp

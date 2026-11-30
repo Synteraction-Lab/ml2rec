@@ -1,7 +1,7 @@
 // The C ABI. Every entry point catches everything: no exception crosses into C#.
+#include <cstdio>
 #include <exception>
 #include <stdexcept>
-#include <string>
 
 #include "clock.h"
 #include "ml2rec/ml2rec.h"
@@ -14,19 +14,24 @@ struct ml2rec_session {
 
 namespace {
 
-thread_local std::string gLastError;
+// Fixed: storing an error must not throw, even when memory has run out.
+thread_local char gLastError[256];
+
+void setLastError(const char* what, const char* detail) {
+  std::snprintf(gLastError, sizeof(gLastError), "%s: %s", what, detail);
+}
 
 template <typename F>
 int32_t guarded(const char* what, F&& f) {
   try {
     return f();
   } catch (const std::invalid_argument& e) {
-    gLastError = std::string(what) + ": " + e.what();
+    setLastError(what, e.what());
     return ML2REC_ERR_INVALID_ARG;
   } catch (const std::exception& e) {
-    gLastError = std::string(what) + ": " + e.what();
+    setLastError(what, e.what());
   } catch (...) {
-    gLastError = std::string(what) + ": unknown exception";
+    setLastError(what, "unknown exception");
   }
   return ML2REC_ERR_INTERNAL;
 }
@@ -37,7 +42,7 @@ extern "C" {
 
 ML2REC_API uint32_t ml2rec_abi_version(void) { return ML2REC_ABI_VERSION; }
 ML2REC_API const char* ml2rec_version_string(void) { return "0.0.1-dev"; }
-ML2REC_API const char* ml2rec_last_error(void) { return gLastError.c_str(); }
+ML2REC_API const char* ml2rec_last_error(void) { return gLastError; }
 
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
   switch (id) {
