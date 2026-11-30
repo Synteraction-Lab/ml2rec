@@ -43,6 +43,9 @@ prints at the end.
 `ml2rec check` fails the killed recording of test 6 (it was not stopped cleanly) and the eye gaze of
 desk runs (an unworn headset gives only low confidence). Both are expected.
 
+After a change that should not alter what is recorded, compare a run with one from before it:
+`python tools/compare_recordings.py before.vrs after.vrs`.
+
 Test 5 is too short to show heat build-up or slow memory growth; before long study sessions, repeat it
 once with `duration 600` (the desk is fine). After test 7, grant the permissions again as in Setup.
 Denying the camera on the headset also blocks it in app-ops, which
