@@ -117,20 +117,41 @@ TEST_F(VideoStreamTest, KeepsItsFailure) {
   offer(0, true);
   stream_.updateHealth(t0_ + 10000000000LL);
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
-  stream_.drain();
+  stream_.finish();
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_FAILED);
 }
 
-TEST_F(VideoStreamTest, KeepsThatItGaveNoData) {
+TEST_F(VideoStreamTest, WaitsUntilItsFirstSample) {
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_WAITING);
   stream_.updateHealth(t0_ + 3000000000LL);
-  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
-  stream_.drain();
-  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_NO_DATA);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_WAITING);
+  stream_.finish();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_WAITING);
+}
+
+TEST_F(VideoStreamTest, IsLostWhenItsSamplesStopAndComesBack) {
+  offer(0, true);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_RUNNING);
+  stream_.updateHealth(t0_ + 1000000000LL);
+  stream_.updateHealth(t0_ + 2500000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_RUNNING);
+  stream_.updateHealth(t0_ + 3500000000LL);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_LOST);
+  offer(1, false);
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_RUNNING);
+}
+
+TEST_F(VideoStreamTest, KeepsThatItWasLost) {
+  offer(0, true);
+  stream_.updateHealth(t0_ + 1000000000LL);
+  stream_.updateHealth(t0_ + 3500000000LL);
+  stream_.finish();
+  EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_LOST);
 }
 
 TEST_F(VideoStreamTest, IsIdleAfterAStopWithoutAProblem) {
   offer(0, true);
-  stream_.drain();
+  stream_.finish();
   EXPECT_EQ(stream_.counters().state, ML2REC_STREAM_IDLE);
 }
 

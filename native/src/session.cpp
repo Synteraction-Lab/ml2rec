@@ -85,6 +85,7 @@ int Session::start(const std::string& path) {
     // Half started: nothing may keep running, and it cannot be started again.
     state_ = State::kStopped;
     stopStreams();
+    finishStreams();
     writer_.waitForFileClosed();
     throw;
   }
@@ -143,6 +144,7 @@ int Session::startStreams(const std::string& path) {
   if (status != 0) {
     state_ = State::kStopped;
     stopStreams();
+    finishStreams();
     return ML2REC_ERR_IO;
   }
   writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
@@ -176,6 +178,12 @@ void Session::stopStreams() {
   }
 }
 
+void Session::finishStreams() {
+  for (auto& s : streams_) {
+    s->finish();
+  }
+}
+
 int Session::stop() {
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -187,6 +195,7 @@ int Session::stop() {
   stopStreams();
   writeClockPairs();
   writeStats(true);
+  finishStreams();
   const int status = writer_.waitForFileClosed();
   return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
 }

@@ -39,8 +39,8 @@ struct StreamCounters {
   }
 };
 
-// A stream that writes nothing for this long has no data.
-constexpr int64_t kNoDataNs = 2000000000LL;
+// A stream that has written and then writes nothing for this long is lost.
+constexpr int64_t kLostNs = 2000000000LL;
 
 class StreamBase : public vrs::Recordable {
  public:
@@ -53,32 +53,26 @@ class StreamBase : public vrs::Recordable {
   StreamCounters& counters() { return counters_; }
 
   // Called before the file is created.
-  virtual int start() { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
+  virtual int start() { counters_.state = ML2REC_STREAM_WAITING; return ML2REC_OK; }
   // Before the file closes, first of every stream: nothing new comes in after it returns.
   virtual void stopSource() {}
   // Then of every stream: what is in flight is written, and the stream's threads have ended.
-  virtual void drain() {
-    // A stream that failed or gave no data still says so afterwards.
-    uint32_t running = ML2REC_STREAM_RUNNING;
-    counters_.state.compare_exchange_strong(running, ML2REC_STREAM_IDLE);
-  }
+  virtual void drain() {}
+  // After its last record. A stream that failed, was lost or never gave a sample still says so.
+  void finish() { changeState(ML2REC_STREAM_RUNNING, ML2REC_STREAM_IDLE); }
 
   // Any thread. Final: nothing sets a failed stream running again.
   void fail() { counters_.state = ML2REC_STREAM_FAILED; }
 
-  // Called about once a second while recording, by one thread. Tells a running stream that stopped
-  // writing from one that writes.
+  // Called about once a second while recording, by one thread. Finds a stream that stopped writing.
   void updateHealth(int64_t nowNs) {
     const uint64_t written = counters_.framesWritten.load();
-    if (written != healthWritten_ || healthNs_ == 0) {
+    if (written != healthWritten_) {
       healthWritten_ = written;
-      healthNs_ = written > 0 ? nowNs : configTNs_;
+      healthNs_ = nowNs;
+    } else if (nowNs - healthNs_ > kLostNs) {
+      changeState(ML2REC_STREAM_RUNNING, ML2REC_STREAM_LOST);
     }
-    // Exchanges, so a failure on another thread is not overwritten.
-    const bool noData = nowNs - healthNs_ > kNoDataNs;
-    uint32_t from = noData ? ML2REC_STREAM_RUNNING : ML2REC_STREAM_NO_DATA;
-    counters_.state.compare_exchange_strong(
-        from, noData ? ML2REC_STREAM_NO_DATA : ML2REC_STREAM_RUNNING);
   }
 
   // Before start(). Every stream needs one.
@@ -129,6 +123,8 @@ class StreamBase : public vrs::Recordable {
     const vrs::DataSource source(layout, chunks...);
     createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
     backlog_->added(source.getDataSize());
+    changeState(ML2REC_STREAM_WAITING, ML2REC_STREAM_RUNNING);
+    changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
     counters_.framesWritten++;
     counters_.bytesWritten += source.getDataSize();
     counters_.lastTNs = tNs;
@@ -137,6 +133,11 @@ class StreamBase : public vrs::Recordable {
   // A sensor sample taken before the session started would sort ahead of the configuration
   // record, where readers cannot decode it. Such samples are not part of the recording.
   bool beforeStart(int64_t tNs) const { return tNs < configTNs_; }
+
+  // Only from the state given, so that a failure on another thread is not overwritten.
+  void changeState(uint32_t from, uint32_t to) {
+    if (counters_.state.load() == from) counters_.state.compare_exchange_strong(from, to);
+  }
 
   WriterBacklog* backlog_ = nullptr;
   int64_t configTNs_ = 0;

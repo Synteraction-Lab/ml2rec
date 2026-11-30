@@ -115,7 +115,6 @@ void VideoStream::drain() {
     pipeline_->drain();  // its thread uses pipeline_
     pipeline_.reset();
   }
-  StreamBase::drain();
 }
 
 int VideoStream::submitFrame(const ml2rec_image_frame& frame) {

@@ -229,12 +229,13 @@ namespace Ml2Rec.DeviceTest
                 for (int i = 0; i < recorder.StreamCount; ++i)
                 {
                     StreamStats st = recorder.GetStats(i);
-                    bool bad = st.State == StreamState.Failed || st.State == StreamState.NoData;
+                    bool waiting = st.State == StreamState.Waiting && Time.realtimeSinceStartupAsDouble - startedAt > 2;
+                    bool bad = st.State == StreamState.Failed || st.State == StreamState.Lost || waiting;
                     problem |= bad;
                     string label = recorder.GetLabel(i);
                     if (!bad && !IsDataStream(label)) continue;
                     sb.Append(label).Append(": ").Append(st.FramesWritten).Append(" written, ").Append(st.FramesDropped).Append(" dropped");
-                    if (bad) sb.Append(st.State == StreamState.Failed ? "  FAILED" : "  NO DATA");
+                    if (bad) sb.Append("  ").Append(st.State.ToString().ToUpperInvariant());
                     sb.Append('\n');
                 }
                 status.color = problem ? Color.red : Color.white;
@@ -273,7 +274,7 @@ namespace Ml2Rec.DeviceTest
                 string label = recorder.GetLabel(i);
                 StreamStats st = recorder.GetStats(i);
                 sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} bytes {st.BytesWritten} state {st.State}\n");
-                if (st.State == StreamState.Failed || st.State == StreamState.NoData || st.FramesWritten == 0) problems.Add(label);
+                if (st.State == StreamState.Failed || st.State == StreamState.Lost || st.FramesWritten == 0) problems.Add(label);
             }
             Log("final stats\n" + sb);
             return string.Join(", ", problems);

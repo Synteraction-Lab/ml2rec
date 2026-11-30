@@ -79,8 +79,10 @@ namespace Ml2Rec.Native
         Running = 1,
         /// <summary>Did not start, or its camera or encoder failed. Stays so.</summary>
         Failed = 2,
-        /// <summary>Started, but nothing was written for about 2 s or more.</summary>
-        NoData = 3,
+        /// <summary>Gave samples, but none for about 2 s or more. May come back.</summary>
+        Lost = 3,
+        /// <summary>Started, no sample yet.</summary>
+        Waiting = 4,
     }
 
     [StructLayout(LayoutKind.Sequential)]

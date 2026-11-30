@@ -53,6 +53,7 @@ class Session {
   VideoStream* video(int32_t stream);  // null if it is not a video stream
   int startStreams(const std::string& path);
   void stopStreams();
+  void finishStreams();
   void checkFile();
   void housekeeping();
   void pollEye();

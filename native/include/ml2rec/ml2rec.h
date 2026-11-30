@@ -208,7 +208,8 @@ typedef enum ml2rec_stream_state {
   ML2REC_STREAM_IDLE = 0,     /* not started, or stopped without a problem */
   ML2REC_STREAM_RUNNING = 1,
   ML2REC_STREAM_FAILED = 2,   /* did not start, or its camera or encoder failed; stays so */
-  ML2REC_STREAM_NO_DATA = 3,  /* started, but nothing was written for about 2 s or more */
+  ML2REC_STREAM_LOST = 3,     /* gave samples, but none for about 2 s or more; may come back */
+  ML2REC_STREAM_WAITING = 4,  /* started, no sample yet */
 } ml2rec_stream_state;
 
 typedef struct ml2rec_stream_stats {
