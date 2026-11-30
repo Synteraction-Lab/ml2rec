@@ -111,7 +111,7 @@ class StalledDisk : public ::testing::Test {
   void start(BacklogLimits limits) {
     waitFrame_ = fake_xr::install();
     path_ = ::testing::TempDir() + "ml2rec_backlog" + std::to_string(getpid()) + ".vrs";
-    session_ = std::make_unique<Session>(limits);
+    session_ = std::make_unique<Session>(limits, fake_file::create());
     session_->enableXrStreams(ML2REC_XR_HEAD_POSE);
     ml2rec_video_config vc{};
     vc.kind = ML2REC_VIDEO_RGB_CV;

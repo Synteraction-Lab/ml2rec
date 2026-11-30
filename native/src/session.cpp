@@ -7,7 +7,6 @@
 #include <stdexcept>
 
 #include "clock.h"
-#include "file_handler.h"
 #include "thread_name.h"
 
 namespace ml2rec {
@@ -28,8 +27,11 @@ constexpr int64_t kEyeFallbackPeriodNs = 16666667;
 
 }  // namespace
 
-Session::Session(BacklogLimits limits)
+Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file)
     : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }) {
+  if (file != nullptr) {
+    writer_.setWriteFileHandler(std::move(file));
+  }
   tags_["device_type"] = "MagicLeap2";
   tags_["ml2rec_version"] = ml2rec_version_string();
   tags_["time_domain"] = "CLOCK_MONOTONIC";
@@ -121,9 +123,6 @@ int Session::startStreams(const std::string& path) {
     writer_.setTag(key, value);
   }
   writer_.trackBackgroundThreadQueueByteSize();
-  if (auto file = createFileHandler()) {
-    writer_.setWriteFileHandler(std::move(file));
-  }
 
   // Streams start before the file exists, so what they learn on start (an encoder's name) is in
   // their configuration records. Records made meanwhile wait in memory for the writer.

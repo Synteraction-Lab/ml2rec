@@ -5,8 +5,6 @@
 
 #include <vrs/DiskFile.h>
 
-#include "file_handler.h"
-
 namespace fake_file {
 namespace {
 
@@ -31,6 +29,8 @@ class StallingFile : public vrs::DiskFile {
 
 }  // namespace
 
+std::unique_ptr<vrs::WriteFileHandler> create() { return std::make_unique<StallingFile>(); }
+
 void stall() {
   std::lock_guard<std::mutex> lock(gMutex);
   gStall = true;
@@ -48,11 +48,3 @@ void resume() {
 }
 
 }  // namespace fake_file
-
-namespace ml2rec {
-
-std::unique_ptr<vrs::WriteFileHandler> createFileHandler() {
-  return std::make_unique<fake_file::StallingFile>();
-}
-
-}  // namespace ml2rec

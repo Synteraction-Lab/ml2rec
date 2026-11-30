@@ -36,7 +36,6 @@ include(VrsCore)
 # The host tests replace these.
 set(ML2REC_SYSTEM_SOURCES
   src/clock.cpp
-  src/file_handler.cpp
   src/stop_event.cpp
 )
 set(ML2REC_SOURCES
@@ -79,9 +78,9 @@ endif()
 if(ML2REC_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
-  # The core with a clock that tests can drive, a file they can stall, and a fake camera and encoder.
+  # The core with a clock that tests can drive, and a fake camera and encoder.
   add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} tests/manual_clock.cpp
-    tests/fake_video.cpp tests/fake_file.cpp)
+    tests/fake_video.cpp)
   target_include_directories(ml2rec_test_core PUBLIC include src tests)
   target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC)
   target_compile_options(ml2rec_test_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -94,6 +93,7 @@ if(ML2REC_BUILD_TESTS)
     tests/video_pipeline_test.cpp
     tests/capi_test.cpp
     tests/writer_backlog_test.cpp
+    tests/fake_file.cpp
     tests/monotonic_condition_test.cpp
     tests/streams_test.cpp
     tests/xr_reader_test.cpp

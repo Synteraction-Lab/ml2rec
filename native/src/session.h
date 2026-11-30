@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <vrs/RecordFileWriter.h>
+#include <vrs/WriteFileHandler.h>
 
 #include "call_gate.h"
 #include "stop_event.h"
@@ -21,7 +22,8 @@ namespace ml2rec {
 
 class Session {
  public:
-  explicit Session(BacklogLimits limits = {});
+  // `file`: what the recording is written through; null for VRS's own.
+  explicit Session(BacklogLimits limits = {}, std::unique_ptr<vrs::WriteFileHandler> file = nullptr);
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
