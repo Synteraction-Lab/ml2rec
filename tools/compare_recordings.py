@@ -2,14 +2,16 @@
 
     python tools/compare_recordings.py before.vrs after.vrs [--rate-tolerance 0.05] [--ignore TEXT]
 
-Prints every difference in streams, tags, configurations and columns, then each stream's record
-count and rate. Exits 1 if anything differs; counts are only printed, since recordings differ in
-length.
+Prints every difference in streams, tags, configurations and stored layouts, then each stream's
+record count and rate. Exits 1 if anything differs; counts are only printed, since recordings differ
+in length.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import sys
 
 import numpy as np
@@ -17,12 +19,38 @@ import numpy as np
 from ml2rec.reader import Recording
 
 MIN_RECORDS_FOR_RATE = 10
+HEADER_BYTES = 1 << 22
+# VRS writes each stream's tags as length-prefixed strings at the start of the file: ours, with the
+# stream's label, then the layouts of its records as JSON.
+TAG = re.compile(rb"\x05\x00\x00\x00label(?=....)|DL:(\w+:\d+:\d+)(?=....\{)", re.DOTALL)
+
+
+def stored_layouts(path) -> dict[str, str]:
+    """The type and place of every field as the file states them: the reader widens the types."""
+    with open(path, "rb") as f:
+        header = f.read(HEADER_BYTES)
+    out: dict[str, str] = {}
+    label = ""
+    for m in TAG.finditer(header):
+        size = int.from_bytes(header[m.end() : m.end() + 4], "little")
+        value = header[m.end() + 4 : m.end() + 4 + size]
+        if m.group(1) is None:
+            label = value.decode()
+            continue
+        for field in json.loads(value)["data_layout"]:
+            place = field.get("offset", field.get("index"))
+            name = f"{label}: {m.group(1).decode()} {field['name']}"
+            out[name] = f"{field['type']}[{field.get('size', 1)}] at {place}"
+    if not out:
+        raise ValueError(f"{path}: no layouts in its first {HEADER_BYTES} bytes")
+    return out
 
 
 def describe(path) -> tuple[dict[str, str], dict[str, tuple[int, float]]]:
     """The recording's format as flat key-value pairs, and each stream's (count, rate in Hz)."""
     rec = Recording(path)
     out = {f"file tag {k}": v for k, v in rec.file_tags.items() if not k.startswith("VRS")}
+    out.update(stored_layouts(path))
     rates = {}
     for s in rec.streams:
         out[f"{s.label}: id"] = s.stream_id
@@ -31,11 +59,7 @@ def describe(path) -> tuple[dict[str, str], dict[str, tuple[int, float]]]:
             out[f"{s.label}: tag {k}"] = str(v)
         for k, v in rec.configuration(s.label).items():
             out[f"{s.label}: configuration {k}"] = str(np.asarray(v).tolist())
-        table = rec.table(s.label)
-        for k, v in table.items():
-            column = np.asarray(v)
-            out[f"{s.label}: column {k}"] = f"{column.dtype}{list(column.shape[1:])}"
-        t = table["record_timestamp_s"]
+        t = rec.table(s.label)["record_timestamp_s"]
         span = float(t[-1] - t[0]) if len(t) > 1 else 0.0
         rates[s.label] = (len(t), (len(t) - 1) / span if span > 0 else float("nan"))
     return out, rates
