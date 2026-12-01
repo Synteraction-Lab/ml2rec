@@ -14,8 +14,6 @@ import numpy as np
 
 from .reader import Recording
 
-# Wider than the jitter of a steady stream, narrower than one missing sample.
-DEFAULT_GAP_PERIODS = 1.5
 # XrSpaceLocationFlags: orientation and position valid, then tracked.
 HEAD_VALID_AND_TRACKED = 0xF
 
@@ -38,6 +36,12 @@ def linear(t_ns, values, at_ns, max_gap_ns: int, valid=None) -> Resampled:
     out = np.full((len(i), *values.shape[1:]), np.nan)
     out[ok] = (values[i] * (1 - f) + values[j] * f)[ok]
     return Resampled(out, ok)
+
+
+def direction(t_ns, values, at_ns, max_gap_ns: int, valid=None) -> Resampled:
+    """As `linear`, for unit vectors, which keep their length."""
+    out = linear(t_ns, values, at_ns, max_gap_ns, valid)
+    return Resampled(out.values / np.linalg.norm(out.values, axis=1, keepdims=True), out.valid)
 
 
 def slerp(t_ns, qxyzw, at_ns, max_gap_ns: int, valid=None) -> Resampled:
@@ -72,12 +76,17 @@ def as_of(t_ns, values, at_ns, max_gap_ns: int, valid=None) -> Resampled:
     return Resampled(out, ok)
 
 
+def default_gap_ns(t_ns: np.ndarray) -> int:
+    """One and a half median periods: wider than jitter, narrower than one missing sample."""
+    return round(1.5 * float(np.median(np.diff(t_ns)))) if len(t_ns) > 1 else 0
+
+
 def resample(
     rec: Recording, label: str, column: str, at_ns, max_gap_ns: int | None = None
 ) -> Resampled:
     """A stream's column at other times: `resample(rec, "eye_gaze", ..., rec.times_ns("rgb_cv"))`.
 
-    Quaternions are interpolated by `slerp`, other floats by `linear` (directions keep unit length)
+    Quaternions are interpolated by `slerp`, unit vectors by `direction`, other floats by `linear`
     and the rest by `as_of`. Uses the column's own times, which for the pupils, for example, are
     not those of the gaze, and its own valid flags. `max_gap_ns` defaults to 1.5 median periods.
     """
@@ -87,15 +96,13 @@ def resample(
     order = np.argsort(t, kind="stable")  # a pupil sample read twice has slightly earlier times
     t, values, valid = t[order], values[order], valid[order]
     if max_gap_ns is None:
-        max_gap_ns = round(DEFAULT_GAP_PERIODS * float(np.median(np.diff(t)))) if len(t) > 1 else 0
+        max_gap_ns = default_gap_ns(t)
     if values.dtype.kind != "f":
         return as_of(t, values, at_ns, max_gap_ns, valid)
     if "qxyzw" in column:
         return slerp(t, values, at_ns, max_gap_ns, valid)
-    out = linear(t, values, at_ns, max_gap_ns, valid)
-    if "direction_in_" in column:
-        return Resampled(out.values / np.linalg.norm(out.values, axis=1, keepdims=True), out.valid)
-    return out
+    method = direction if "direction_in_" in column else linear
+    return method(t, values, at_ns, max_gap_ns, valid)
 
 
 # Columns that have their own time or valid flag: stream, column, time column, flag.
