@@ -1,7 +1,9 @@
 // The low-rate streams: eye gaze, gaze behaviour, head pose, time pairs, Unity frames and stats.
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "layouts.h"
@@ -14,6 +16,7 @@ namespace ml2rec {
 class EyeGazeStream : public StreamBase, public Sampled {
  public:
   EyeGazeStream();
+  void join(StreamHost& host) override { host.sampler.add(this); }
   int64_t sample(const SampleTime& now) override;
 
  protected:
@@ -33,6 +36,7 @@ class EyeGazeStream : public StreamBase, public Sampled {
 class GazeBehaviorStream : public StreamBase, public Sampled {
  public:
   GazeBehaviorStream();
+  void join(StreamHost& host) override { host.sampler.add(this); }
   int64_t sample(const SampleTime& now) override;
 
  private:
@@ -46,6 +50,7 @@ class GazeBehaviorStream : public StreamBase, public Sampled {
 class HeadPoseStream : public StreamBase, public Sampled {
  public:
   explicit HeadPoseStream(double rateHz);
+  void join(StreamHost& host) override { host.sampler.add(this); }
   int start() override;
   void stopSource() override;
   int64_t sample(const SampleTime& now) override;
@@ -73,6 +78,7 @@ class HeadPoseStream : public StreamBase, public Sampled {
 class RenderedPoseStream : public StreamBase, public Sampled {
  public:
   RenderedPoseStream();
+  void join(StreamHost& host) override { host.sampler.add(this); }
   int start() override;
   void stopSource() override;
   void drain() override;
@@ -83,7 +89,7 @@ class RenderedPoseStream : public StreamBase, public Sampled {
   layout::RenderedPose data_;
 };
 
-// One stream per clock domain, once a second: pairs of (t_ns on MONOTONIC, the same instant in the domain).
+// Pairs of (t_ns on MONOTONIC, the same instant in another clock domain), once a second.
 class TimeSyncStream : public StreamBase {
  public:
   explicit TimeSyncStream(std::string domain);
@@ -99,22 +105,50 @@ class TimeSyncStream : public StreamBase {
   int64_t lastMonotonicNs_ = 0;
 };
 
-class UnityFrameStream : public StreamBase {
+// A clock of the system's.
+class SystemTimeStream : public TimeSyncStream, public Ticked {
+ public:
+  SystemTimeStream(std::string domain, int64_t (*read)());
+  void join(StreamHost& host) override { host.ticked.push_back(this); }
+  void tick(When when) override;
+
+ private:
+  int64_t (*const read_)();
+};
+
+class XrTimeStream : public TimeSyncStream, public Ticked {
+ public:
+  XrTimeStream() : TimeSyncStream("XR_TIME") {}
+  void join(StreamHost& host) override { host.ticked.push_back(this); }
+  void tick(When when) override;
+};
+
+class UnityTimeStream : public TimeSyncStream, public FrameDriven {
+ public:
+  UnityTimeStream() : TimeSyncStream("UNITY_REALTIME") {}
+  void join(StreamHost& host) override { host.frameDriven.push_back(this); }
+  void onFrame(const UnityFrame& frame) override;
+
+ private:
+  int64_t nextNs_ = 0;
+};
+
+class UnityFrameStream : public StreamBase, public FrameDriven {
  public:
   UnityFrameStream();
-  void write(const ml2rec_frame_input& input, int64_t tNs, int64_t displayXrTime,
-             int64_t displayTNs, float lastWriteFrameMs);
+  void join(StreamHost& host) override { host.frameDriven.push_back(this); }
+  void onFrame(const UnityFrame& frame) override;
 
  private:
   layout::UnityFrame data_;
 };
 
-class StatsStream : public StreamBase {
+// The counters of every stream of the session.
+class StatsStream : public StreamBase, public Ticked {
  public:
   StatsStream();
-  void setLabels(std::vector<std::string> labels) { labels_ = std::move(labels); }
-  void write(int64_t tNs, const std::vector<std::unique_ptr<StreamBase>>& streams,
-             uint64_t queueBytes, bool cleanStop);
+  void join(StreamHost& host) override;
+  void tick(When when) override;
 
  protected:
   // One small record a second, and it says what the others dropped.
@@ -122,7 +156,8 @@ class StatsStream : public StreamBase {
   const vrs::Record* createConfigurationRecord() override;
 
  private:
-  std::vector<std::string> labels_;
+  const std::vector<std::unique_ptr<StreamBase>>* streams_ = nullptr;
+  std::function<uint64_t()> writerQueueBytes_;
   layout::StatsConfig config_;
   layout::Stats data_;
 };

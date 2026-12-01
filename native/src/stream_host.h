@@ -1,0 +1,54 @@
+// What drives a stream that has no thread of its own.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "ml2rec/ml2rec.h"
+
+namespace ml2rec {
+
+class Sampler;
+class SensorThread;
+class StreamBase;
+
+// A stream that the housekeeping thread calls once a second.
+class Ticked {
+ public:
+  enum class When {
+    kStart,    // as soon as the thread runs
+    kRegular,
+    kEnd,      // once, when every stream has stopped cleanly
+  };
+  virtual ~Ticked() = default;
+  virtual void tick(When when) = 0;
+};
+
+struct UnityFrame {
+  const ml2rec_frame_input& input;
+  int64_t tNs;
+  int64_t displayXrTime;
+  int64_t displayTNs;
+  float lastWriteFrameMs;  // the whole native call of the frame before
+};
+
+// A stream that gets every Unity frame, on the app's main thread: no runtime call, no wait.
+class FrameDriven {
+ public:
+  virtual ~FrameDriven() = default;
+  virtual void onFrame(const UnityFrame& frame) = 0;
+};
+
+// The session, as a stream sees it. Outlives the streams' threads.
+struct StreamHost {
+  Sampler& sampler;
+  SensorThread& sensors;
+  std::vector<Ticked*>& ticked;
+  std::vector<FrameDriven*>& frameDriven;
+  const std::vector<std::unique_ptr<StreamBase>>& streams;
+  std::function<uint64_t()> writerQueueBytes;
+};
+
+}  // namespace ml2rec

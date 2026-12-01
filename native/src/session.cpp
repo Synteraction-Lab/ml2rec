@@ -1,7 +1,6 @@
 #include "session.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -125,16 +124,14 @@ int Session::startStreams(const std::string& path) {
   if (xrFlags_ & ML2REC_XR_HEAD_POSE) add<HeadPoseStream>(headPoseRateHz_);
   if (xrFlags_ & ML2REC_XR_RENDERED_POSE) add<RenderedPoseStream>();
   if (imu_) {
-    for (const ImuStream::Sensor& sensor : ImuStream::allowed()) {
-      sensors_.add(add<ImuStream>(sensor));
-    }
+    for (const ImuStream::Sensor& sensor : ImuStream::allowed()) add<ImuStream>(sensor);
   }
-  unity_ = add<UnityFrameStream>();
-  boottime_ = add<TimeSyncStream>("BOOTTIME");
-  realtime_ = add<TimeSyncStream>("REALTIME");
-  unityTime_ = add<TimeSyncStream>("UNITY_REALTIME");
-  if (xrFlags_ & ML2REC_XR_TIME_PAIRS) xrTime_ = add<TimeSyncStream>("XR_TIME");
-  stats_ = add<StatsStream>();
+  add<UnityFrameStream>();
+  add<SystemTimeStream>("BOOTTIME", &boottimeNs);
+  add<SystemTimeStream>("REALTIME", &realtimeNs);
+  add<UnityTimeStream>();
+  if (xrFlags_ & ML2REC_XR_TIME_PAIRS) add<XrTimeStream>();
+  add<StatsStream>();
   std::vector<std::string> labels;
   for (auto& s : streams_) {
     // Readers find a stream by its label.
@@ -143,16 +140,15 @@ int Session::startStreams(const std::string& path) {
     }
     labels.push_back(s->label());
   }
-  stats_->setLabels(labels);
 
   const int64_t t0 = monotonicNs();
+  StreamHost host{sampler_, sensors_, ticked_, frameDriven_, streams_,
+                  [this] { return writer_.getBackgroundThreadQueueByteSize(); }};
   for (auto& s : streams_) {
     s->setConfigTime(t0);
     s->setBacklog(&backlog_);
+    s->join(host);
     writer_.addRecordable(s.get());
-    if (auto* sampled = dynamic_cast<Sampled*>(s.get())) {
-      sampler_.add(sampled);
-    }
   }
   for (const auto& [key, value] : tags_) {
     writer_.setTag(key, value);
@@ -189,10 +185,10 @@ void Session::stopStreams() {
   gate_.close();
   sampler_.stop();
   sensors_.stop();
-  // A camera can take seconds to close, so the streams that stop at once go first: all end together.
-  for (const bool cameras : {false, true}) {
-    for (int32_t i = 0; i < streamCount(); ++i) {
-      if ((video(i) != nullptr) == cameras) streams_[i]->stopSource();
+  // The streams that stop at once go first: all end together.
+  for (const bool slow : {false, true}) {
+    for (auto& s : streams_) {
+      if (s->slowToStop() == slow) s->stopSource();
     }
   }
   for (auto& s : streams_) {
@@ -221,34 +217,16 @@ int Session::stop() {
   }
   const EndRecording end{state_};
   stopStreams();
-  writeClockPairs();
-  writeStats(true);
+  tick(Ticked::When::kEnd);
   finishStreams();
   const int status = writer_.waitForFileClosed();
   return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
 }
 
-void Session::writeClockPairs() {
-  // Bracket the other clock between two MONOTONIC reads and pair it with their midpoint.
-  auto pair = [](TimeSyncStream* stream, int64_t (*read)()) {
-    const int64_t a = monotonicNs();
-    const int64_t other = read();
-    const int64_t b = monotonicNs();
-    stream->write(a + (b - a) / 2, other);
-  };
-  pair(boottime_, &boottimeNs);
-  pair(realtime_, &realtimeNs);
-  if (xrTime_ != nullptr) {
-    const int64_t now = monotonicNs();
-    const int64_t xrNow = XrReader::get().monotonicNsToXrTime(now);
-    if (xrNow > 0) {
-      xrTime_->write(now, xrNow);
-    }
+void Session::tick(Ticked::When when) {
+  for (Ticked* t : ticked_) {
+    t->tick(when);
   }
-}
-
-void Session::writeStats(bool cleanStop) {
-  stats_->write(monotonicNs(), streams_, writer_.getBackgroundThreadQueueByteSize(), cleanStop);
 }
 
 // After a failed write VRS throws every later record away, so no stream is being recorded any more.
@@ -263,9 +241,8 @@ void Session::checkFile() {
 
 void Session::housekeeping() {
   nameThread("ml2rec-house");
-  writeClockPairs();
+  tick(Ticked::When::kStart);
   while (!stopHousekeeping_.waitForNs(1000000000LL)) {
-    writeClockPairs();
     if (state_ == State::kRunning) {  // streams that are stopping give no data, rightly
       for (auto& s : streams_) {
         s->updateHealth(monotonicNs());
@@ -273,7 +250,7 @@ void Session::housekeeping() {
     }
     backlog_.update();
     checkFile();
-    writeStats(false);
+    tick(Ticked::When::kRegular);
   }
 }
 
@@ -286,11 +263,10 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   int64_t displayXr = 0, displayTNs = 0;
   XrReader::get().predictedDisplayTime(&displayXr, &displayTNs);
 
-  if (start >= nextUnityPairNs_) {
-    nextUnityPairNs_ = start + 1000000000LL;
-    unityTime_->write(start, static_cast<int64_t>(std::llround(in.unity_realtime_s * 1e9)));
+  const UnityFrame frame{in, start, displayXr, displayTNs, lastWriteFrameMs_};
+  for (FrameDriven* f : frameDriven_) {
+    f->onFrame(frame);
   }
-  unity_->write(in, start, displayXr, displayTNs, lastWriteFrameMs_);
   lastWriteFrameMs_ = static_cast<float>(monotonicNs() - start) * 1e-6f;
   return fileFailed_ ? ML2REC_ERR_IO : ML2REC_OK;
 }

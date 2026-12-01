@@ -327,6 +327,32 @@ void TimeSyncStream::write(int64_t mono, int64_t domainNs) {
   writeData(mono, data_);
 }
 
+SystemTimeStream::SystemTimeStream(std::string domain, int64_t (*read)())
+    : TimeSyncStream(std::move(domain)), read_(read) {}
+
+void SystemTimeStream::tick(When) {
+  // Bracket the other clock between two MONOTONIC reads and pair it with their midpoint.
+  const int64_t a = monotonicNs();
+  const int64_t other = read_();
+  const int64_t b = monotonicNs();
+  write(a + (b - a) / 2, other);
+}
+
+void XrTimeStream::tick(When) {
+  const int64_t now = monotonicNs();
+  const int64_t xrNow = XrReader::get().monotonicNsToXrTime(now);
+  if (xrNow > 0) {
+    write(now, xrNow);
+  }
+}
+
+void UnityTimeStream::onFrame(const UnityFrame& frame) {
+  if (frame.tNs >= nextNs_) {
+    nextNs_ = frame.tNs + 1000000000LL;
+    write(frame.tNs, static_cast<int64_t>(std::llround(frame.input.unity_realtime_s * 1e9)));
+  }
+}
+
 // ---- Unity frames -----------------------------------------------------------------------------
 
 UnityFrameStream::UnityFrameStream()
@@ -334,22 +360,22 @@ UnityFrameStream::UnityFrameStream()
   addLayout(Record::Type::DATA, data_);
 }
 
-void UnityFrameStream::write(const ml2rec_frame_input& in, int64_t tNs, int64_t displayXrTime,
-                             int64_t displayTNs, float lastWriteFrameMs) {
+void UnityFrameStream::onFrame(const UnityFrame& frame) {
+  const ml2rec_frame_input& in = frame.input;
   counters_.framesIn++;
-  data_.captureTimestampNs.set(tNs);
+  data_.captureTimestampNs.set(frame.tNs);
   data_.frameCount.set(in.unity_frame_count);
   data_.unityRealtimeS.set(in.unity_realtime_s);
   data_.deltaTimeS.set(in.unity_delta_time_s);
-  data_.predictedDisplayTimestampNs.set(displayTNs);
-  data_.predictedDisplayXrTimeNs.set(displayXrTime);
+  data_.predictedDisplayTimestampNs.set(frame.displayTNs);
+  data_.predictedDisplayXrTimeNs.set(frame.displayXrTime);
   data_.cpuMainThreadMs.set(in.cpu_main_thread_ms);
   data_.cpuRenderThreadMs.set(in.cpu_render_thread_ms);
   data_.gpuFrameMs.set(in.gpu_frame_ms);
   data_.mainThreadCaptureMs.set(in.main_thread_capture_ms);
-  data_.lastWriteFrameMs.set(lastWriteFrameMs);
+  data_.lastWriteFrameMs.set(frame.lastWriteFrameMs);
   data_.gcAllocatedBytes.set(in.gc_allocated_bytes);
-  writeData(tNs, data_);
+  writeData(frame.tNs, data_);
 }
 
 // ---- Stats ------------------------------------------------------------------------------------
@@ -360,15 +386,26 @@ StatsStream::StatsStream()
   addLayout(Record::Type::DATA, data_);
 }
 
+void StatsStream::join(StreamHost& host) {
+  host.ticked.push_back(this);
+  streams_ = &host.streams;
+  writerQueueBytes_ = host.writerQueueBytes;
+}
+
 const Record* StatsStream::createConfigurationRecord() {
-  config_.streamLabels.stage(labels_);
+  std::vector<std::string> labels;
+  for (const auto& s : *streams_) labels.push_back(s->label());
+  config_.streamLabels.stage(labels);
   return writeConfiguration(configTimeS_, config_);
 }
 
-void StatsStream::write(int64_t tNs, const std::vector<std::unique_ptr<StreamBase>>& streams,
-                        uint64_t queueBytes, bool cleanStop) {
+void StatsStream::tick(When when) {
+  if (when == When::kStart) {
+    return;
+  }
+  const int64_t tNs = monotonicNs();
   std::vector<uint64_t> in, written, dropped, bytes;
-  for (const auto& s : streams) {
+  for (const auto& s : *streams_) {
     const StreamCounters& c = s->counters();
     in.push_back(c.framesIn.load());
     written.push_back(c.framesWritten.load());
@@ -382,11 +419,11 @@ void StatsStream::write(int64_t tNs, const std::vector<std::unique_ptr<StreamBas
   data_.framesWritten.stage(written);
   data_.framesDropped.stage(dropped);
   data_.bytesWritten.stage(bytes);
-  data_.writerQueueBytes.set(queueBytes);
+  data_.writerQueueBytes.set(writerQueueBytes_());
   data_.processUserCpuS.set(usage.ru_utime.tv_sec + usage.ru_utime.tv_usec * 1e-6);
   data_.processSystemCpuS.set(usage.ru_stime.tv_sec + usage.ru_stime.tv_usec * 1e-6);
   data_.processMaxRssKb.set(usage.ru_maxrss);
-  data_.cleanStop.set(cleanStop);
+  data_.cleanStop.set(when == When::kEnd);
   writeData(tNs, data_);
 }
 

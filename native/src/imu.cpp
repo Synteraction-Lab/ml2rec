@@ -43,6 +43,8 @@ ImuStream::ImuStream(const Sensor& sensor)
   addLayout(vrs::Record::Type::DATA, data_);
 }
 
+void ImuStream::join(StreamHost& host) { host.sensors.add(this); }
+
 int ImuStream::start() {
   for (const SensorInfo& info : listSensors()) {
     if (info.name == sensor_.name && info.type == sensor_.type) {

@@ -40,6 +40,7 @@ class VideoStream : public StreamBase {
 
   int start() override;
   void stopSource() override;
+  bool slowToStop() const override { return true; }  // a camera
   void drain() override;
 
   uint32_t source() const { return cfg_.source; }

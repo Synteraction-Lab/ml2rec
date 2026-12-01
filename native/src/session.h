@@ -72,8 +72,7 @@ class Session {
   void finishStreams();
   void checkFile();
   void housekeeping();
-  void writeClockPairs();
-  void writeStats(bool cleanStop);
+  void tick(Ticked::When when);
 
   std::mutex mutex_;
   std::atomic<State> state_{State::kConfiguring};  // written under mutex_, read by any thread
@@ -85,13 +84,8 @@ class Session {
   WriterBacklog backlog_;
   std::vector<std::unique_ptr<StreamBase>> streams_;
 
-  UnityFrameStream* unity_ = nullptr;
-  TimeSyncStream* boottime_ = nullptr;
-  TimeSyncStream* realtime_ = nullptr;
-  TimeSyncStream* xrTime_ = nullptr;
-  TimeSyncStream* unityTime_ = nullptr;
-  StatsStream* stats_ = nullptr;
-  int64_t nextUnityPairNs_ = 0;
+  std::vector<Ticked*> ticked_;
+  std::vector<FrameDriven*> frameDriven_;
   float lastWriteFrameMs_ = layout::kNaNf;
 
   vrs::RecordFileWriter writer_;

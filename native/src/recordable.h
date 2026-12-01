@@ -11,6 +11,7 @@
 
 #include "clock.h"
 #include "ml2rec/ml2rec.h"
+#include "stream_host.h"
 #include "writer_backlog.h"
 #include "xr_reader.h"
 
@@ -52,10 +53,14 @@ class StreamBase : public vrs::Recordable {
   const std::string& label() const { return label_; }
   StreamCounters& counters() { return counters_; }
 
+  // Before start(), of every stream: it registers with what drives it.
+  virtual void join(StreamHost& host) {}
   // Called before the file is created.
   virtual int start() { counters_.state = ML2REC_STREAM_WAITING; return ML2REC_OK; }
   // Before the file closes, first of every stream: nothing new comes in after it returns.
   virtual void stopSource() {}
+  // Whether stopSource() can take seconds.
+  virtual bool slowToStop() const { return false; }
   // Then of every stream: what is in flight is written, and the stream's threads have ended.
   virtual void drain() {}
   // After its last record. A stream that failed, was lost or never gave a sample still says so.

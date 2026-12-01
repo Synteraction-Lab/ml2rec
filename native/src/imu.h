@@ -30,6 +30,7 @@ class ImuStream : public StreamBase {
   static const std::array<Sensor, 4>& allowed();
 
   explicit ImuStream(const Sensor& sensor);
+  void join(StreamHost& host) override;
   // ML2REC_ERR_UNSUPPORTED if the device does not have the sensor.
   int start() override;
 
