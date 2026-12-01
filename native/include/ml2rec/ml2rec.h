@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 1
+#define ML2REC_ABI_VERSION 2
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,

@@ -24,4 +24,4 @@ TEST(Abi, ImageFrameOffsets) {
   EXPECT_EQ(offsetof(ml2rec_image_frame, exposure_s), 136u);
 }
 
-TEST(Abi, VersionIsOne) { EXPECT_EQ(ml2rec_abi_version(), 1u); }
+TEST(Abi, VersionIsTwo) { EXPECT_EQ(ml2rec_abi_version(), 2u); }
