@@ -51,8 +51,14 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
     XrEyeSample sample;
     if (xr.readEye(now.generation, now.xrTime, &sample) && now.generation == xr.generation()) {
       writeStaticData(now);
-      write(sample);
-      predictor_.seen(sample.gaze.tNs, now.tNs);
+      // Without a sample time there is no sample.
+      if (sample.gaze.tNs != 0) {
+        lastXrTime_ = sample.gaze.xrTime;
+        if (!beforeStart(sample.gaze.tNs)) {
+          write(sample);
+          predictor_.seen(sample.gaze.tNs, now.tNs);
+        }
+      }
     }
   }
   return predict_ ? predictor_.nextPoll(now.tNs) : now.tNs + kEyePollPeriodNs;
@@ -76,12 +82,7 @@ const Record* EyeGazeStream::createConfigurationRecord() {
 }
 
 void EyeGazeStream::write(const XrEyeSample& s) {
-  // The core polls faster than the tracker samples. Without a sample time there is no sample.
   const int64_t tNs = s.gaze.tNs;
-  if (tNs == 0 || std::llabs(s.gaze.xrTime - lastXrTime_) < kSameSampleNs || beforeStart(tNs)) {
-    return;
-  }
-  lastXrTime_ = s.gaze.xrTime;
   counters_.framesIn++;
   data_.trackerTimestampNs.set(tNs);
   data_.trackerXrTimeNs.set(s.gaze.xrTime);

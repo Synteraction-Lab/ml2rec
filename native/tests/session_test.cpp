@@ -717,3 +717,27 @@ TEST(Session, TimesTheWholeWriteFrameCall) {
   EXPECT_LE(recordedMs, callsMs);
   EXPECT_GT(recordedMs, 0.42 * callsMs);
 }
+
+// The tracker's first samples are from before the recording: they cost the cheap call a poll, like one that
+// was written.
+TEST(Session, ReadsASampleFromBeforeTheStartOnce) {
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  const std::string path = ::testing::TempDir() + "ml2rec_before" + std::to_string(getpid()) + ".vrs";
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreads);
+  const auto callsIn40Ms = [&] {
+    const int64_t before = fake_xr::gTrackerCalls;
+    clock.advanceMs(40);
+    return fake_xr::gTrackerCalls - before;
+  };
+  const int64_t first = callsIn40Ms();
+  clock.advanceMs(1000);
+  EXPECT_NEAR(static_cast<double>(first), static_cast<double>(callsIn40Ms()), 12);
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
