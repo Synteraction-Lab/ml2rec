@@ -25,12 +25,12 @@ def cmd_check(args) -> int:
     try:
         result = check_mod.check(args.path, thresholds, args.every_frame)
     except Exception as e:  # a file that cannot be read fails; it must not look like a warning
-        print(f"FAIL  {args.path}\n  FAIL: cannot be read: {e}")
-        return check_mod.LEVELS.index("FAIL")
+        message = f"FAIL: cannot be read: {e}"
+        result = check_mod.CheckResult(args.path, "FAIL", thresholds["version"], [], [message])
     print(check_mod.format_result(result))
-    if args.json:
-        with open(args.json, "w") as f:
-            f.write(result.to_json())
+    out_dir = args.out or check_mod.output_dir(args.path)
+    if out_dir:
+        result.write(out_dir)
     return check_mod.LEVELS.index(result.status)
 
 
@@ -56,7 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check", help="health check: exit 0 PASS, 1 WARN, 2 FAIL")
     p.add_argument("path")
     p.add_argument("--thresholds", help="thresholds JSON (default: the packaged v2)")
-    p.add_argument("--json", help="also write the result as JSON")
+    p.add_argument(
+        "--out",
+        help="where summary.json and drops.csv go (default: derived/check next to the recording, "
+        "if it is in a session folder)",
+    )
     p.add_argument("--every-frame", action="store_true", help="decode all video, not a sample")
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("export", help="write each stream as a table")

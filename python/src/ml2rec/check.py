@@ -16,6 +16,7 @@ Thresholds live in versioned JSON files; results are PASS, WARN or FAIL (exit co
 
 from __future__ import annotations
 
+import csv
 import json
 from dataclasses import asdict, dataclass, field
 from importlib import resources
@@ -38,6 +39,15 @@ def load_thresholds(path: str | Path | None = None) -> dict:
 
 
 @dataclass
+class Gap:
+    """Samples missing between two samples of a stream."""
+
+    last_sample_ns: int
+    next_sample_ns: int
+    missing_samples: int
+
+
+@dataclass
 class StreamResult:
     label: str
     stream_id: str
@@ -51,6 +61,7 @@ class StreamResult:
     out_of_order: int = 0
     native_dropped: int | None = None
     messages: list[str] = field(default_factory=list)
+    gaps: list[Gap] = field(default_factory=list)
 
     def flag(self, level: str, message: str) -> None:
         self.messages.append(f"{level}: {message}")
@@ -67,7 +78,22 @@ class CheckResult:
     messages: list[str]
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), indent=2)
+        """Everything but the single gaps, which can be many."""
+        out = asdict(self)
+        for stream in out["streams"]:
+            del stream["gaps"]
+        return json.dumps(out, indent=2)
+
+    def write(self, out_dir: str | Path) -> None:
+        """Writes `summary.json` and `drops.csv`, which lists every gap."""
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "summary.json").write_text(self.to_json() + "\n")
+        with open(out_dir / "drops.csv", "w", newline="") as f:
+            rows = csv.writer(f)
+            rows.writerow(["stream", *Gap.__dataclass_fields__])
+            for s in self.streams:
+                rows.writerows([s.label, *asdict(g).values()] for g in s.gaps)
 
 
 # Streams that say nothing for seconds: something has to happen, or they are slow.
@@ -319,7 +345,7 @@ def check_stream(
         r.out_of_order = int(np.sum(np.diff(t) < 0))
     if r.out_of_order:
         r.flag("FAIL", f"{r.out_of_order} samples out of time order")
-    unique = np.unique(steady)
+    unique, first = np.unique(steady, return_index=True)
     r.unique_samples = len(unique)
     if len(unique) < len(steady):
         r.flag("WARN", f"{len(steady) - len(unique)} repeated timestamps (same sample read twice)")
@@ -332,7 +358,13 @@ def check_stream(
         gaps = np.diff(unique)
         factor = thresholds.get("gap_factor_by_stream", {}).get(label, thresholds["gap_factor"])
         long = gaps > factor * period
-        r.gap_drops = int(np.sum(np.rint(gaps[long] / period) - 1))
+        missing = np.rint(gaps / period).astype(np.int64) - 1
+        r.gap_drops = int(np.sum(missing[long]))
+        at = t[first]
+        r.gaps = [
+            Gap(int(at[i]), int(at[i + 1]), int(missing[i]))
+            for i in np.flatnonzero(long & (missing > 0))
+        ]
         expected = len(unique) + r.gap_drops
         fraction = r.gap_drops / max(expected, 1)
         # The eye tracker skips a sample now and then, never two in a row. The IMU gives an old
@@ -430,6 +462,12 @@ def check(
         results.append(missing)
         status = "FAIL"
     return CheckResult(str(path), status, thresholds["version"], results, messages)
+
+
+def output_dir(path: str | Path) -> Path | None:
+    """Where the results of a recording in a session folder go. None if it is not in one."""
+    folder = Path(path).resolve().parent
+    return folder / "derived" / "check" if (folder / "session.json").exists() else None
 
 
 def format_result(result: CheckResult) -> str:

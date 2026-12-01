@@ -227,6 +227,9 @@ def test_imu_samples_missing_inside_a_batch_count(synthetic, monkeypatch):
     with_imu_samples(monkeypatch, set_times(lambda v: v + 3 * period * (np.arange(len(v)) >= 100)))
     r = result(synthetic, GYROSCOPE)
     assert (r.status, r.gap_drops, r.nominal_rate_hz) == ("WARN", 3, 1024)
+    (gap,) = r.gaps
+    t = Recording(synthetic).samples(GYROSCOPE)["capture_timestamp_ns"]
+    assert (gap.last_sample_ns, gap.next_sample_ns, gap.missing_samples) == (t[99], t[100], 3)
 
 
 def test_one_imu_sample_missing_without_a_repeat_warns(synthetic, monkeypatch):
@@ -448,6 +451,16 @@ def test_a_few_skips_of_the_eye_tracker_pass(synthetic, monkeypatch, label, miss
     r = result(synthetic, label)
     assert r.gap_drops == len(missing)
     assert bool(gap_messages(r)) == warns
+
+
+def test_a_late_sample_is_no_drop(synthetic, monkeypatch):
+    def edit(t):
+        late = np.arange(len(t["record_timestamp_s"])) == 50
+        return {**t, "capture_timestamp_ns": t["capture_timestamp_ns"] + late * 6_000_000}
+
+    with_table(monkeypatch, "head_pose", edit)
+    r = result(synthetic, "head_pose")
+    assert (r.gap_drops, r.gaps) == (0, [])
 
 
 def test_settings_without_gap_factors_by_stream_work(synthetic):
