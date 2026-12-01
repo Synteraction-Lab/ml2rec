@@ -24,6 +24,13 @@ def keep(table, mask):
     }
 
 
+TIME_OF = {
+    "head_pose": "capture_timestamp_ns",
+    "eye_gaze": "tracker_timestamp_ns",
+    "gaze_behavior": "capture_timestamp_ns",
+}
+
+
 def result(path, label):
     return {r.label: r for r in check(path).streams}[label]
 
@@ -138,10 +145,19 @@ def test_every_frame_finds_damage_the_sample_misses(synthetic, monkeypatch):
 
 @pytest.mark.parametrize("label", ["head_pose", "eye_gaze", "gaze_behavior"])
 def test_one_missing_sample_is_a_warning(synthetic, monkeypatch, label):
-    with_table(monkeypatch, label, lambda t: keep(t, np.arange(len(t["record_timestamp_s"])) != 50))
+    """Even in a recording so long that it is a tiny part."""
+
+    def edit(t):
+        n = 2000
+        rows = np.arange(n) % len(t["record_timestamp_s"])
+        times = int(t[TIME_OF[label]][0]) + np.rint(np.arange(n) * 1e9 / 60).astype(np.int64)
+        t = {k: [v[i] for i in rows] if isinstance(v, list) else v[rows] for k, v in t.items()}
+        return keep({**t, TIME_OF[label]: times}, np.arange(n) != 50)
+
+    with_table(monkeypatch, label, edit)
     r = result(synthetic, label)
     assert r.gap_drops == 1
-    assert any("1 samples missing" in m for m in r.messages)
+    assert "WARN: 1 samples missing (0.1%)" in r.messages
 
 
 def test_settings_without_gap_factors_by_stream_work(synthetic):
