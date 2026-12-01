@@ -219,7 +219,7 @@ def check_stream(
     if rate and len(unique) > 1:
         period = 1e9 / rate
         gaps = np.diff(unique)
-        factor = thresholds["gap_factor_by_stream"].get(label, thresholds["gap_factor"])
+        factor = thresholds.get("gap_factor_by_stream", {}).get(label, thresholds["gap_factor"])
         long = gaps > factor * period
         r.gap_drops = int(np.sum(np.rint(gaps[long] / period) - 1))
         expected = len(unique) + r.gap_drops

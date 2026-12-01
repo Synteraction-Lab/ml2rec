@@ -144,6 +144,12 @@ def test_one_missing_sample_is_a_warning(synthetic, monkeypatch, label):
     assert any("1 samples missing" in m for m in r.messages)
 
 
+def test_settings_without_gap_factors_by_stream_work(synthetic):
+    thresholds = check_module.load_thresholds()
+    del thresholds["gap_factor_by_stream"]
+    assert check(synthetic, thresholds).status == check(synthetic).status
+
+
 def test_gaze_behavior_may_be_a_little_late(synthetic, monkeypatch):
     def edit(t):
         late = np.arange(len(t["record_timestamp_s"])) == 50
