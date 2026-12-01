@@ -58,7 +58,7 @@ with:
 
 - `rgb camera2|none`, `streams cv`, `mr` or `cv,mr`
 - `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default 10 Mb/s at 1440x1080)
-- `rendered 1` (the rendered pose stream), `headrate` (head poses per second, default 60)
+- `rendered 1` (the rendered pose stream), `imu 0` (no headset IMU), `headrate` (head poses per second, default 60)
 - `duration` in seconds (default 600), `repeat` (that many recordings in a row, default 1; set `LIMIT`
   for the script's time limit, which counts one), `target 0` hides the fixation dot, `text 0` hides the
   text while recording unless something fails, `quit 0` keeps the app open after the run
@@ -68,6 +68,9 @@ with:
 - **Managed allocation:** what the recorder's own calls allocate.
 - **Video:** CPU, drops, capture-to-metadata delay, intrinsics and frame pose filled or not, and the
   offset between the raw and converted capture times (`python tools/device/report.py <run>`).
+- **IMU:** its delay against the head pose, its rotation to the head, and how far the head pose follows it
+  in frequency (`python tools/device/gyro_match.py <run>/device/recording.vrs`). Wear the headset and turn
+  your head fast about every axis; record with `headrate 500` for the frequencies.
 - **Eye data:** which eye fields are filled (constants show as `constant`), unique samples per
   second, poll-minus-sample latency, and whether the runtime's gaze in the world is placed with the head
   pose at the sample time.
