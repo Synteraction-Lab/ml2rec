@@ -7,6 +7,7 @@
   "license": "Apache-2.0",
   "author": { "name": "ml2rec contributors" },
   "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.1",
     "com.unity.xr.openxr": "1.14.3",
     "com.magicleap.unitysdk": "2.6.0"
   }

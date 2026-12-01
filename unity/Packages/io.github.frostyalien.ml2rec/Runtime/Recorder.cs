@@ -39,11 +39,24 @@ namespace Ml2Rec
 
         public void SetTag(string key, string value) => Check(NativeMethods.ml2rec_session_set_tag(session, key, value), "set_tag");
 
-        /// <summary>
-        /// The streams to record, as the JSON document that docs/design.md, section 4.6, describes. Once,
-        /// before Start. Throws with the path of the key that is wrong.
-        /// </summary>
-        public void Configure(string json) => Check(NativeMethods.ml2rec_session_configure(session, json), "configure");
+        /// <summary>The streams to record. Once, before Start. Throws a ConfigException with every mistake.</summary>
+        public ResolvedConfig Configure(RecordingConfig config)
+        {
+            ResolvedConfig resolved = config.Resolve();
+            Configure(resolved);
+            return resolved;
+        }
+
+        public void Configure(ResolvedConfig config)
+        {
+            SetTag("requested_config_json", config.RequestedJson);
+            SetTag("app_id", Application.identifier);
+            SetTag("app_version", Application.version);
+            SetTag("unity_version", Application.unityVersion);
+            SetTag("os_version", SystemInfo.operatingSystem);
+            SetTag("device_id", SystemInfo.deviceUniqueIdentifier);
+            Check(NativeMethods.ml2rec_session_configure(session, config.Json), "configure");
+        }
 
         /// <summary>
         /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A

@@ -3,9 +3,11 @@
 //
 //   mode=heap                    managed allocation per frame with each part turned on in turn
 //   mode=record                  gaze, head and RGB video
-//     rgb=camera2|none           capture path (default camera2)
-//     streams=cv,mr              which RGB streams (default cv,mr)
-//     width, height, fps, bitrate, duration (s), target (0/1)
+//     preset                     a preset (default cv_mr), which these change:
+//     rgb=none                   no video
+//     streams=cv,mr              which RGB streams
+//     width, height, fps, bitrate
+//     duration (s), target (0/1)
 //     rendered=1                 the rendered pose stream
 //     imu=0                      no headset IMU (default on)
 //     headrate                   head poses per second (default 60)
@@ -97,7 +99,7 @@ namespace Ml2Rec.DeviceTest
             headTracking = true;
             yield return Measure("head tracking camera", seconds, report);
             recorder = new Recorder();
-            recorder.Configure(Config(Eyes, Always));
+            recorder.Configure(RecordingConfig.FromPreset("gaze_only"));
             Log("start: " + recorder.Start(Path.Combine(runDir, "recording.vrs")));
             yield return Measure("+ recorder, no WriteFrame", seconds, report);
             var driver = gameObject.AddComponent<RecorderDriver>();
@@ -177,7 +179,8 @@ namespace Ml2Rec.DeviceTest
             recorder.SetTag("test_args", string.Join(" ", args));
             try
             {
-                recorder.Configure(RecordConfig());
+                ResolvedConfig config = recorder.Configure(Config());
+                foreach (string warning in config.Warnings) Log("warning: " + warning);
             }
             catch (Exception e)
             {
@@ -252,31 +255,23 @@ namespace Ml2Rec.DeviceTest
             if (problems.Length > 0) recordProblems = "streams without data: " + problems;
         }
 
-        const string Always = "\"unity_frame\": {}, \"time_BOOTTIME\": {}, \"time_REALTIME\": {}, \"time_UNITY_REALTIME\": {}, \"time_XR_TIME\": {}, \"stats\": {}";
-        const string Eyes = "\"eye_gaze\": {}, \"gaze_behavior\": {}, \"head_pose\": {\"rate_hz\": 60}";
-
-        static string Config(params string[] streams) => "{\"version\": 1, \"streams\": {" + string.Join(", ", streams) + "}}";
-
-        string RecordConfig()
+        RecordingConfig Config()
         {
-            var streams = new List<string> { Always, "\"eye_gaze\": {}, \"gaze_behavior\": {}" };
-            string headRate = ArgF("headrate", 60).ToString("R", CultureInfo.InvariantCulture);
-            streams.Add($"\"head_pose\": {{\"rate_hz\": {headRate}}}");
-            if (ArgI("rendered", 0) != 0) streams.Add("\"rendered_pose\": {}");
-            if (ArgI("imu", 1) != 0)
+            RecordingConfig config = RecordingConfig.FromPreset(Arg("preset", "cv_mr")).Set(Streams.HeadPose, "rate_hz", ArgF("headrate", 60));
+            if (ArgI("rendered", 0) != 0) config.Enable(Streams.RenderedPose);
+            if (ArgI("imu", 1) == 0) config.Disable(Streams.Imu);
+            string videos = Arg("rgb", "") == "none" ? "none" : Arg("streams", "");
+            foreach ((string name, string stream) in new[] { ("cv", Streams.RgbCv), ("mr", Streams.RgbMr) })
             {
-                foreach (string side in new[] { "left", "right" })
-                    streams.Add($"\"imu_{side}_accelerometer\": {{}}, \"imu_{side}_gyroscope\": {{}}");
+                if (videos.Length > 0 && Array.IndexOf(videos.Split(','), name) < 0)
+                {
+                    config.Disable(stream);
+                    continue;
+                }
+                foreach ((string arg, string option) in new[] { ("width", "width"), ("height", "height"), ("fps", "fps"), ("bitrate", "bitrate_bps") })
+                    if (args.ContainsKey(arg)) config.Set(stream, option, (long)ArgI(arg, 0));
             }
-            if (Arg("rgb", "camera2") != "none")
-            {
-                string fps = ArgF("fps", 30).ToString("R", CultureInfo.InvariantCulture);
-                string video = $"\"width\": {ArgI("width", 1440)}, \"height\": {ArgI("height", 1080)}, \"fps\": {fps}, " +
-                    $"\"bitrate_bps\": {ArgI("bitrate", 0)}, \"keyframe_interval_frames\": 0";
-                foreach (string s in Arg("streams", "cv,mr").Split(','))
-                    streams.Add(s == "mr" ? $"\"rgb_mr\": {{{video}, \"capture_mode\": \"mixed_reality\"}}" : $"\"rgb_cv\": {{{video}}}");
-            }
-            return Config(streams.ToArray());
+            return config;
         }
 
         static bool IsDataStream(string label) => !label.StartsWith("time_") && label != "stats" && label != "unity_frame";
@@ -389,7 +384,7 @@ namespace Ml2Rec.DeviceTest
 
         static readonly string[] Keys =
         {
-            "mode", "rgb", "streams", "width", "height", "fps", "bitrate",
+            "mode", "preset", "rgb", "streams", "width", "height", "fps", "bitrate",
             "duration", "repeat", "phase", "rendered", "imu", "headrate", "target", "text", "cues", "quit",
         };
 

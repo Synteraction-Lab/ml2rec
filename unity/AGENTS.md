@@ -11,6 +11,10 @@ This directory holds the Unity package (`Packages/`) and the sample recorder app
 - No LINQ, `foreach` over interfaces, boxing, string interpolation, or closures in per-frame code. Allocate in `Start` or on session start.
 - One native call per Unity frame (`Recorder.WriteFrame`) records that frame and makes no runtime call; a core thread reads the eye tracker and the head pose. Never read sensor data in C# to pass it down.
 
+## Tests
+Edit mode tests (the resolver), in batch mode; results in the XML:
+`Unity -batchmode -projectPath unity -runTests -testPlatform EditMode -testResults artifacts/editmode.xml -logFile artifacts/editmode.log`
+
 ## Style
 - Use the standard .NET naming conventions.
 - Each module gets one assembly definition. Runtime code never references `UnityEditor`.

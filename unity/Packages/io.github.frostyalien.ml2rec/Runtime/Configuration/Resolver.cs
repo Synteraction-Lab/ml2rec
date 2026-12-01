@@ -1,0 +1,244 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+
+namespace Ml2Rec
+{
+    /// <summary>Why a configuration cannot be recorded, one line per mistake.</summary>
+    public sealed class ConfigException : Exception
+    {
+        public IReadOnlyList<string> Errors { get; }
+
+        public ConfigException(IReadOnlyList<string> errors) : base(string.Join("\n", errors)) => Errors = errors;
+    }
+
+    // What a configuration records: the streams asked for and what they need. The same function exists in
+    // Python (resolver.py). Both run the cases of registry/resolver_cases.json; a change here is a change there.
+    static class Resolver
+    {
+        public const int Version = 1;
+
+        public static JObject Resolve(JObject config, JObject registry, JObject presets)
+        {
+            var errors = new List<string>();
+            config = WithPreset(config, presets, errors);
+            Check(config, registry, errors, out JObject given, out JObject session, out List<string> wanted);
+            if (errors.Count > 0) throw new ConfigException(errors);
+
+            var entries = (JObject)registry["streams"];
+            var outputs = (JObject)registry["outputs"];
+            var reasons = new Dictionary<string, string>();
+
+            bool Add(string name, string reason)
+            {
+                if (given.ContainsKey(name)) return false;
+                if ((bool?)entries[name]["sensitive"] == true)
+                {
+                    errors.Add($"{reason}: needs {name}, which is never switched on by itself: add it");
+                    return false;
+                }
+                given[name] = new JObject();
+                reasons[name] = reason;
+                return true;
+            }
+
+            foreach (string output in wanted)
+                foreach (string name in Names(outputs[output]["needs"]))
+                    Add(name, "outputs." + output);
+            foreach (JProperty entry in entries.Properties())
+                if ((bool?)entry.Value["always"] == true) Add(entry.Name, "in every recording");
+            var pending = new Queue<string>(entries.Properties().Select(p => p.Name).Where(given.ContainsKey));
+            while (pending.Count > 0)
+            {
+                string name = pending.Dequeue();
+                foreach (string needed in Names(entries[name]["needs_streams"]))
+                    if (Add(needed, "streams." + name)) pending.Enqueue(needed);
+            }
+            var streams = new JObject();
+            foreach (JProperty entry in entries.Properties())
+            {
+                if (!(given[entry.Name] is JObject options)) continue;
+                var part = new JObject();
+                if (entry.Value["options"] is JObject known)
+                    foreach (JProperty o in known.Properties()) part[o.Name] = (options[o.Name] ?? o.Value["default"]).DeepClone();
+                streams[entry.Name] = part;
+            }
+            CheckConflicts(streams, session, entries, errors);
+            if (errors.Count > 0) throw new ConfigException(errors);
+
+            var supported = new JArray();
+            var unsupported = new JObject();
+            var warnings = new JArray();
+            foreach (JProperty output in outputs.Properties())
+            {
+                string[] missing = Missing(output.Value["needs"], streams);
+                if (missing.Length > 0)
+                {
+                    unsupported[output.Name] = new JArray(missing.Cast<object>().ToArray());
+                    continue;
+                }
+                supported.Add(output.Name);
+                string[] better = Missing(output.Value["improved_by"], streams);
+                if (wanted.Contains(output.Name) && better.Length > 0)
+                    warnings.Add($"outputs.{output.Name}: better with {string.Join(", ", better)}");
+            }
+            var resolved = new JObject { ["version"] = Version };
+            if (config["preset"] != null) resolved["preset"] = config["preset"].DeepClone();
+            foreach (JProperty p in session.Properties()) resolved[p.Name] = p.Value.DeepClone();
+            resolved["streams"] = streams;
+            resolved["added"] = new JArray(streams.Properties().Where(s => reasons.ContainsKey(s.Name))
+                .Select(s => new JObject { ["stream"] = s.Name, ["reason"] = reasons[s.Name] }).Cast<object>().ToArray());
+            resolved["outputs"] = new JObject
+            {
+                ["wanted"] = new JArray(wanted.Cast<object>().ToArray()),
+                ["supported"] = supported,
+                ["unsupported"] = unsupported,
+            };
+            resolved["warnings"] = warnings;
+            return resolved;
+        }
+
+        static IEnumerable<string> Names(JToken list) => list == null ? Enumerable.Empty<string>() : list.Values<string>();
+
+        static string[] Missing(JToken names, JObject streams) => Names(names).Where(n => !streams.ContainsKey(n)).ToArray();
+
+        // The preset's values, replaced by the configuration's own.
+        static JObject WithPreset(JObject config, JObject presets, List<string> errors)
+        {
+            JToken name = config["preset"];
+            if (name == null) return config;
+            if (name.Type != JTokenType.String || !(presets[(string)name] is JObject preset))
+            {
+                errors.Add($"preset: no preset {name}");
+                return config;
+            }
+            var merged = new JObject();
+            foreach (JProperty p in preset.Properties())
+                if (p.Name != "streams" && p.Name != "measured") merged[p.Name] = p.Value.DeepClone();
+            foreach (JProperty p in config.Properties())
+                if (p.Name != "streams") merged[p.Name] = p.Value.DeepClone();
+            var streams = (JObject)preset["streams"].DeepClone();
+            merged["streams"] = streams;
+            JToken own = config["streams"];
+            if (own == null) return merged;
+            if (!(own is JObject ownStreams))
+            {
+                merged["streams"] = own.DeepClone();
+                return merged;
+            }
+            foreach (JProperty s in ownStreams.Properties())
+            {
+                if (s.Value is JObject options && streams[s.Name] is JObject old)
+                    foreach (JProperty o in options.Properties()) old[o.Name] = o.Value.DeepClone();
+                else
+                    streams[s.Name] = s.Value.DeepClone();
+            }
+            return merged;
+        }
+
+        // The enabled streams with the options given, the session options, and the wanted outputs.
+        static void Check(JObject config, JObject registry, List<string> errors, out JObject streams, out JObject session, out List<string> wanted)
+        {
+            var entries = (JObject)registry["streams"];
+            var sessionOptions = (JObject)registry["session"];
+            foreach (JProperty p in config.Properties())
+            {
+                if (p.Name != "version" && p.Name != "preset" && p.Name != "streams" && p.Name != "outputs" && !sessionOptions.ContainsKey(p.Name))
+                    errors.Add(p.Name + ": unknown");
+            }
+            JToken version = config["version"];
+            if (version == null || version.Type != JTokenType.Integer || (long)version != Version) errors.Add($"version: must be {Version}");
+            session = new JObject();
+            foreach (JProperty o in sessionOptions.Properties())
+            {
+                JToken value = config[o.Name] ?? o.Value["default"];
+                session[o.Name] = value.DeepClone();
+                string problem = Problem(value, o.Value);
+                if (problem != null) errors.Add($"{o.Name}: {problem}");
+            }
+            streams = new JObject();
+            if (!(config["streams"] is JObject given))
+            {
+                errors.Add("streams: must be an object");
+                given = new JObject();
+            }
+            foreach (JProperty s in given.Properties())
+            {
+                if (!(entries[s.Name] is JObject entry))
+                {
+                    errors.Add($"streams.{s.Name}: no such stream");
+                    continue;
+                }
+                if (!(s.Value is JObject options))
+                {
+                    errors.Add($"streams.{s.Name}: must be an object");
+                    continue;
+                }
+                var part = new JObject();
+                bool enabled = true;
+                foreach (JProperty o in options.Properties())
+                {
+                    string path = $"streams.{s.Name}.{o.Name}";
+                    if (o.Name == "enabled")
+                    {
+                        if (o.Value.Type != JTokenType.Boolean) errors.Add(path + ": must be true or false");
+                        else if (!(enabled = (bool)o.Value) && (bool?)entry["always"] == true) errors.Add($"{path}: {s.Name} is in every recording");
+                        continue;
+                    }
+                    JToken option = entry["options"]?[o.Name];
+                    string problem = option == null ? "unknown" : Problem(o.Value, option);
+                    if (problem != null) errors.Add($"{path}: {problem}");
+                    part[o.Name] = o.Value.DeepClone();
+                }
+                if (enabled) streams[s.Name] = part;
+            }
+            wanted = new List<string>();
+            JToken outputs = config["outputs"];
+            if (outputs == null) return;
+            if (!(outputs is JArray list))
+            {
+                errors.Add("outputs: must be a list");
+                return;
+            }
+            foreach (JToken o in list)
+            {
+                if (o.Type != JTokenType.String || registry["outputs"][(string)o] == null) errors.Add("outputs: no output " + o);
+                else wanted.Add((string)o);
+            }
+        }
+
+        static string Problem(JToken value, JToken option)
+        {
+            string type = (string)option["type"];
+            if (type == "choice")
+            {
+                bool ok = value.Type == JTokenType.String && Names(option["choices"]).Contains((string)value);
+                return ok ? null : "must be one of " + string.Join(", ", Names(option["choices"]));
+            }
+            bool integer = type == "integer";
+            if (value.Type == JTokenType.Integer || (value.Type == JTokenType.Float && !integer))
+            {
+                double v = (double)value;
+                if (v >= (double)option["min"] && v <= (double)option["max"]) return null;
+            }
+            return string.Format(CultureInfo.InvariantCulture, "must be {0} from {1} to {2}", integer ? "an integer" : "a number", option["min"], option["max"]);
+        }
+
+        static void CheckConflicts(JObject streams, JObject session, JObject entries, List<string> errors)
+        {
+            foreach (JProperty s in streams.Properties())
+            {
+                if (entries[s.Name]["needs_session"] is JObject needs)
+                    foreach (JProperty n in needs.Properties())
+                        if (!JToken.DeepEquals(session[n.Name], n.Value)) errors.Add($"streams.{s.Name}: needs {n.Name} to be {n.Value}");
+                if (!(entries[s.Name]["same_options"] is JObject same)) continue;
+                foreach (JProperty other in same.Properties())
+                    foreach (string key in Names(other.Value))
+                        if (streams[other.Name] != null && (double)s.Value[key] != (double)streams[other.Name][key])
+                            errors.Add($"streams.{s.Name}.{key}: must equal streams.{other.Name}.{key}");
+            }
+        }
+    }
+}

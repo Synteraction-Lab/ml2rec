@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+
+namespace Ml2Rec
+{
+    /// <summary>The streams' names, for RecordingConfig.</summary>
+    public static class Streams
+    {
+        public const string RgbCv = "rgb_cv";
+        public const string RgbMr = "rgb_mr";
+        public const string EyeGaze = "eye_gaze";
+        public const string GazeBehavior = "gaze_behavior";
+        public const string HeadPose = "head_pose";
+        public const string RenderedPose = "rendered_pose";
+        public const string ImuLeftAccelerometer = "imu_left_accelerometer";
+        public const string ImuLeftGyroscope = "imu_left_gyroscope";
+        public const string ImuRightAccelerometer = "imu_right_accelerometer";
+        public const string ImuRightGyroscope = "imu_right_gyroscope";
+
+        /// <summary>The headset's accelerometers and gyroscopes.</summary>
+        public static readonly IReadOnlyList<string> Imu = new[] { ImuLeftAccelerometer, ImuLeftGyroscope, ImuRightAccelerometer, ImuRightGyroscope };
+    }
+
+    /// <summary>
+    /// What to record: a preset, or streams one by one, or both. Built in code or read from JSON; every way
+    /// gives the same document. registry/registry.json has every stream and its options.
+    /// </summary>
+    public sealed class RecordingConfig
+    {
+        readonly JObject json;
+
+        public RecordingConfig() : this(new JObject { ["version"] = Resolver.Version, ["streams"] = new JObject() }) { }
+
+        RecordingConfig(JObject json) => this.json = json;
+
+        /// <summary>The preset's streams, which the other methods change.</summary>
+        public static RecordingConfig FromPreset(string preset)
+        {
+            var config = new RecordingConfig();
+            config.json["preset"] = preset;
+            return config;
+        }
+
+        /// <summary>Throws if it is not a JSON object. What it says is checked by Resolve.</summary>
+        public static RecordingConfig FromJson(string json) => new RecordingConfig(Registry.Parse(json));
+
+        /// <summary>The presets' names.</summary>
+        public static IEnumerable<string> Presets => Registry.Presets.Properties().Select(p => p.Name);
+
+        public RecordingConfig Enable(string stream) => SetValue(stream, "enabled", true);
+
+        public RecordingConfig Enable(IEnumerable<string> streams)
+        {
+            foreach (string s in streams) Enable(s);
+            return this;
+        }
+
+        public RecordingConfig Disable(string stream) => SetValue(stream, "enabled", false);
+
+        public RecordingConfig Disable(IEnumerable<string> streams)
+        {
+            foreach (string s in streams) Disable(s);
+            return this;
+        }
+
+        /// <summary>An option of a stream, which it also enables unless it is disabled.</summary>
+        public RecordingConfig Set(string stream, string option, double value) => SetValue(stream, option, value);
+
+        public RecordingConfig Set(string stream, string option, long value) => SetValue(stream, option, value);
+
+        public RecordingConfig Set(string stream, string option, string value) => SetValue(stream, option, value);
+
+        RecordingConfig SetValue(string stream, string option, JToken value)
+        {
+            if (!(json["streams"] is JObject streams)) json["streams"] = streams = new JObject();
+            if (!(streams[stream] is JObject options)) streams[stream] = options = new JObject();
+            options[option] = value;
+            return this;
+        }
+
+        /// <summary>Says that this output is wanted: what it needs is then added, or refused with the reason.</summary>
+        public RecordingConfig Want(string output)
+        {
+            if (!(json["outputs"] is JArray outputs)) json["outputs"] = outputs = new JArray();
+            outputs.Add(output);
+            return this;
+        }
+
+        /// <summary>That the app opens the main RGB camera itself. Mixed reality video is then refused.</summary>
+        public RecordingConfig AppOwnsMainCamera()
+        {
+            json["main_camera_owner"] = "app";
+            return this;
+        }
+
+        public string ToJson() => json.ToString(Formatting.None);
+
+        /// <summary>The streams to record, or a ConfigException with every mistake.</summary>
+        public ResolvedConfig Resolve() => new ResolvedConfig(ToJson(), Resolver.Resolve(json, Registry.Document, Registry.Presets));
+    }
+
+    /// <summary>A configuration that can be recorded: what Recorder.Configure takes.</summary>
+    public sealed class ResolvedConfig
+    {
+        /// <summary>The configuration it was made from.</summary>
+        public string RequestedJson { get; }
+        /// <summary>What the core gets and the file keeps.</summary>
+        public string Json { get; }
+        public IReadOnlyList<string> Streams { get; }
+        /// <summary>The streams that were not asked for, each with the reason.</summary>
+        public IReadOnlyDictionary<string, string> Added { get; }
+        public IReadOnlyList<string> SupportedOutputs { get; }
+        /// <summary>The outputs that will not be possible, each with the streams it lacks.</summary>
+        public IReadOnlyDictionary<string, string[]> UnsupportedOutputs { get; }
+        public IReadOnlyList<string> Warnings { get; }
+        /// <summary>The Android permissions the streams need.</summary>
+        public string[] Permissions { get; }
+
+        internal ResolvedConfig(string requested, JObject json)
+        {
+            RequestedJson = requested;
+            Json = json.ToString(Formatting.None);
+            Streams = ((JObject)json["streams"]).Properties().Select(p => p.Name).ToArray();
+            Added = json["added"].ToDictionary(a => (string)a["stream"], a => (string)a["reason"]);
+            SupportedOutputs = json["outputs"]["supported"].Values<string>().ToArray();
+            UnsupportedOutputs = ((JObject)json["outputs"]["unsupported"]).Properties().ToDictionary(p => p.Name, p => p.Value.Values<string>().ToArray());
+            Warnings = json["warnings"].Values<string>().ToArray();
+            Permissions = Streams.SelectMany(s => Registry.Document["streams"][s]["permissions"]?.Values<string>() ?? Enumerable.Empty<string>()).Distinct().ToArray();
+        }
+    }
+
+    // The package's copy of registry/registry.json and registry/presets.json.
+    static class Registry
+    {
+        static JObject document, presets;
+
+        public static JObject Document => document ??= Load("registry");
+        public static JObject Presets => presets ??= (JObject)Load("presets")["presets"];
+
+        static JObject Load(string name) => Parse(Resources.Load<TextAsset>("ml2rec/" + name).text);
+
+        // Without Newtonsoft's guessing: a string that looks like a date stays a string.
+        public static JObject Parse(string json)
+        {
+            using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
+                return JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+        }
+    }
+}

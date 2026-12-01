@@ -56,8 +56,9 @@ Denying the camera on the headset also blocks it in app-ops, which
 `mode heap` (managed allocation; `phase` seconds per step) or `mode record` (gaze, head and RGB video)
 with:
 
-- `rgb camera2|none`, `streams cv`, `mr` or `cv,mr`
-- `width`, `height` (default 1440x1080), `fps` (30), `bitrate` (bps, default 10 Mb/s at 1440x1080)
+- `preset` (default `cv_mr`; `registry/presets.json` has them all), which the next ones change
+- `rgb none`, or `streams cv`, `mr` or `cv,mr`
+- `width`, `height`, `fps`, `bitrate` of the videos
 - `rendered 1` (the rendered pose stream), `imu 0` (no headset IMU), `headrate` (head poses per second, default 60)
 - `duration` in seconds (default 600), `repeat` (that many recordings in a row, default 1; set `LIMIT`
   for the script's time limit, which counts one), `target 0` hides the fixation dot, `text 0` hides the
