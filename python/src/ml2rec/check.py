@@ -1,7 +1,7 @@
 """Health check for a recording, modelled on Aria's VrsHealthCheck.
 
 A recording that was not stopped cleanly fails: its end is missing, whatever the rest looks like.
-So does a stream with fewer records than the core wrote.
+So does a stream with fewer records than the core wrote, and one that is not in the file at all.
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
 A few single samples that the eye tracker skipped, or that the IMU repeated in place of a new one,
@@ -360,6 +360,12 @@ def check(
         results.append(res)
         if LEVELS.index(res.status) > LEVELS.index(status):
             status = res.status
+    for label in counts.keys() - {s.label for s in rec.streams}:
+        missing = StreamResult(label=label, stream_id="")
+        written = counts[label]["frames_written"]
+        missing.flag("FAIL", f"not in the file, which counts {written} samples written")
+        results.append(missing)
+        status = "FAIL"
     return CheckResult(str(path), status, thresholds["version"], results, messages)
 
 

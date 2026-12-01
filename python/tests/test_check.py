@@ -31,6 +31,9 @@ TIME_OF = {
 }
 
 
+GYROSCOPE = "imu_left_gyroscope"
+
+
 def result(path, label):
     return {r.label: r for r in check(path).streams}[label]
 
@@ -53,6 +56,21 @@ def test_a_stream_with_records_missing_from_the_file_fails(synthetic, monkeypatc
     assert any("samples written" in m for m in r.messages)
 
 
+@pytest.mark.parametrize("label", ["eye_gaze", "rgb_mr", GYROSCOPE])
+def test_a_stream_that_the_counters_list_and_the_file_lacks_fails(synthetic, monkeypatch, label):
+    streams = Recording(synthetic).streams
+    monkeypatch.setattr(Recording, "streams", [s for s in streams if s.label != label])
+    found = check(synthetic)
+    r = {s.label: s for s in found.streams}[label]
+    assert found.status == r.status == "FAIL"
+    assert any("not in the file" in m for m in r.messages)
+    assert label in check_module.format_result(found)
+
+
+def test_the_statistics_are_not_a_missing_stream(synthetic):
+    assert "stats" not in {s.label for s in check(synthetic).streams}
+
+
 @pytest.mark.parametrize(("step_ms", "warns"), [(-60000, True), (11, True), (2, False)])
 def test_a_clock_that_steps_warns(synthetic, monkeypatch, step_ms, warns):
     def edit(t):
@@ -72,9 +90,6 @@ def test_a_stream_with_only_its_first_and_last_sample_fails(synthetic, monkeypat
     )
     r = result(synthetic, "head_pose")
     assert any("samples missing" in m for m in r.messages)
-
-
-GYROSCOPE = "imu_left_gyroscope"
 
 
 def with_imu_samples(monkeypatch, edit, label=GYROSCOPE):
