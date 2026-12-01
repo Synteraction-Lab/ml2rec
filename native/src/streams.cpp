@@ -344,7 +344,7 @@ UnityFrameStream::UnityFrameStream()
 }
 
 void UnityFrameStream::write(const ml2rec_frame_input& in, int64_t tNs, int64_t displayXrTime,
-                             int64_t displayTNs, float nativeWriteMs) {
+                             int64_t displayTNs, float lastWriteFrameMs) {
   counters_.framesIn++;
   data_.captureTimestampNs.set(tNs);
   data_.frameCount.set(in.unity_frame_count);
@@ -356,7 +356,7 @@ void UnityFrameStream::write(const ml2rec_frame_input& in, int64_t tNs, int64_t 
   data_.cpuRenderThreadMs.set(in.cpu_render_thread_ms);
   data_.gpuFrameMs.set(in.gpu_frame_ms);
   data_.mainThreadCaptureMs.set(in.main_thread_capture_ms);
-  data_.nativeWriteFrameMs.set(nativeWriteMs);
+  data_.lastWriteFrameMs.set(lastWriteFrameMs);
   data_.gcAllocatedBytes.set(in.gc_allocated_bytes);
   writeData(tNs, data_);
 }

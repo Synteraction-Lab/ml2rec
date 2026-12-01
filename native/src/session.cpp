@@ -248,11 +248,11 @@ void Session::housekeeping() {
 }
 
 int Session::writeFrame(const ml2rec_frame_input& in) {
+  const int64_t start = monotonicNs();
   const CallGate::Pass pass(gate_);
   if (!pass) {
     return ML2REC_ERR_STATE;
   }
-  const int64_t start = monotonicNs();
   int64_t displayXr = 0, displayTNs = 0;
   XrReader::get().predictedDisplayTime(&displayXr, &displayTNs);
 
@@ -260,8 +260,8 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
     nextUnityPairNs_ = start + 1000000000LL;
     unityTime_->write(start, static_cast<int64_t>(std::llround(in.unity_realtime_s * 1e9)));
   }
-  const float nativeMs = static_cast<float>(monotonicNs() - start) * 1e-6f;
-  unity_->write(in, start, displayXr, displayTNs, nativeMs);
+  unity_->write(in, start, displayXr, displayTNs, lastWriteFrameMs_);
+  lastWriteFrameMs_ = static_cast<float>(monotonicNs() - start) * 1e-6f;
   return fileFailed_ ? ML2REC_ERR_IO : ML2REC_OK;
 }
 

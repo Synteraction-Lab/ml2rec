@@ -43,7 +43,7 @@ def main() -> None:
             "CPU main thread (ms)": u["cpu_main_thread_ms"],
             "GPU frame (ms)": u["gpu_frame_ms"],
             "capture code on main thread (ms)": u["main_thread_capture_ms"],
-            "native write_frame (ms)": u["native_write_frame_ms"],
+            "native write_frame (ms)": u["last_native_write_frame_ms"],
         }
         for name, a in rows.items():
             a = np.asarray(a, dtype=float)

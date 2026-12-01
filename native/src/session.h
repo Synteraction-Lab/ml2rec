@@ -77,6 +77,7 @@ class Session {
   TimeSyncStream* unityTime_ = nullptr;
   StatsStream* stats_ = nullptr;
   int64_t nextUnityPairNs_ = 0;
+  float lastWriteFrameMs_ = layout::kNaNf;
 
   vrs::RecordFileWriter writer_;
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file

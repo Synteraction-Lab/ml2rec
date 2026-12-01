@@ -221,7 +221,7 @@ pose. In `world` only if `in_app_space` is true.
 | `monotonic_timestamp_ns` | int64 |  |
 | `domain_timestamp_ns` | int64 |  |
 
-### UnityFrame (version 1)
+### UnityFrame (version 2)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -234,8 +234,8 @@ pose. In `world` only if `in_app_space` is true.
 | `cpu_main_thread_ms` | float32 |  |
 | `cpu_render_thread_ms` | float32 |  |
 | `gpu_frame_ms` | float32 |  |
-| `main_thread_capture_ms` | float32 |  |
-| `native_write_frame_ms` | float32 |  |
+| `main_thread_capture_ms` | float32 | What the app measured around the whole recording call of the frame before. |
+| `last_native_write_frame_ms` | float32 | The native part of it: all of `ml2rec_session_write_frame` of the frame before, its record included. NaN in the first. |
 | `gc_allocated_bytes` | int64 | The managed heap's size, read once a second. |
 
 ### StatsConfig (version 1)

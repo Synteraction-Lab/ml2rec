@@ -111,7 +111,7 @@ class UnityFrameStream : public StreamBase {
  public:
   UnityFrameStream();
   void write(const ml2rec_frame_input& input, int64_t tNs, int64_t displayXrTime,
-             int64_t displayTNs, float nativeWriteMs);
+             int64_t displayTNs, float lastWriteFrameMs);
 
  private:
   layout::UnityFrame data_;

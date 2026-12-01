@@ -205,7 +205,7 @@ struct TimeSyncData : public vrs::AutoDataLayout {
 };
 
 struct UnityFrame : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 1;
+  static constexpr uint32_t kVersion = 2;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
   vrs::DataPieceValue<int64_t> frameCount{"unity_frame_count"};
   vrs::DataPieceValue<double> unityRealtimeS{"unity_realtime_s"};
@@ -216,7 +216,7 @@ struct UnityFrame : public vrs::AutoDataLayout {
   vrs::DataPieceValue<float> cpuRenderThreadMs{"cpu_render_thread_ms"};
   vrs::DataPieceValue<float> gpuFrameMs{"gpu_frame_ms"};
   vrs::DataPieceValue<float> mainThreadCaptureMs{"main_thread_capture_ms"};
-  vrs::DataPieceValue<float> nativeWriteFrameMs{"native_write_frame_ms"};
+  vrs::DataPieceValue<float> lastWriteFrameMs{"last_native_write_frame_ms"};
   vrs::DataPieceValue<int64_t> gcAllocatedBytes{"gc_allocated_bytes"};
   vrs::AutoDataLayoutEnd end;
 };

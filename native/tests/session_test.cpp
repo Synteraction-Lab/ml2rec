@@ -679,3 +679,41 @@ TEST(Session, RejectsConfigurationAfterStart) {
   ml2rec_session_destroy(s);
   std::remove(path.c_str());
 }
+
+// On the real clock: what a frame's record says the call before it took, against the calls' durations.
+TEST(Session, TimesTheWholeWriteFrameCall) {
+  struct Frames : vrs::RecordFormatStreamPlayer {
+    std::vector<float> ms;
+    bool onDataLayoutRead(const vrs::CurrentRecord&, size_t, vrs::DataLayout& dl) override {
+      auto* value = dl.findDataPieceValue<float>("last_native_write_frame_ms");
+      if (value != nullptr) ms.push_back(value->get());
+      return true;
+    }
+  } frames;
+  const std::string path = ::testing::TempDir() + "ml2rec_frames" + std::to_string(getpid()) + ".vrs";
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  double callsMs = 0;
+  for (int i = 0; i < 500; ++i) {
+    const ml2rec_frame_input in{};
+    const int64_t start = ml2rec_clock_monotonic_ns();
+    ml2rec_session_write_frame(s, &in);
+    if (i < 499) callsMs += static_cast<double>(ml2rec_clock_monotonic_ns() - start) * 1e-6;
+  }
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  for (auto id : reader.getStreams()) {
+    if (reader.getTag(id, "label") == "unity_frame") reader.setStreamPlayer(id, &frames);
+  }
+  reader.readAllRecords();
+  std::remove(path.c_str());
+  ASSERT_EQ(frames.ms.size(), 500u);
+  EXPECT_TRUE(std::isnan(frames.ms[0]));
+  double recordedMs = 0;
+  for (size_t i = 1; i < frames.ms.size(); ++i) recordedMs += frames.ms[i];
+  EXPECT_LE(recordedMs, callsMs);
+  EXPECT_GT(recordedMs, 0.42 * callsMs);
+}
