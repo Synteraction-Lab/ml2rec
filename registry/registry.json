@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "session": {"main_camera_owner": {"type": "choice", "default": "library", "choices": ["library", "app"]}},
+  "streams": {
+    "rgb_cv": {
+      "vrs_class": 214,
+      "flavor": "magicleap2/rgb_cv",
+      "source_clock": "MLTIME",
+      "sensitive": true,
+      "permissions": ["android.permission.CAMERA"],
+      "rate_option": "fps",
+      "default_bits_per_pixel": 0.21433,
+      "encoder_sessions": 1,
+      "options": {
+        "width": {"type": "integer", "default": 1440, "min": 16, "max": 4096},
+        "height": {"type": "integer", "default": 1080, "min": 16, "max": 4096},
+        "fps": {"type": "number", "default": 30, "min": 1, "max": 60},
+        "bitrate_bps": {"type": "integer", "default": 0, "min": 0, "max": 80000000},
+        "keyframe_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 1000}
+      },
+      "same_options": {"rgb_mr": ["fps"]}
+    },
+    "rgb_mr": {
+      "vrs_class": 214,
+      "flavor": "magicleap2/rgb_mr",
+      "source_clock": "MLTIME",
+      "sensitive": true,
+      "permissions": ["android.permission.CAMERA"],
+      "rate_option": "fps",
+      "default_bits_per_pixel": 0.21433,
+      "encoder_sessions": 1,
+      "options": {
+        "width": {"type": "integer", "default": 1440, "min": 16, "max": 4096},
+        "height": {"type": "integer", "default": 1080, "min": 16, "max": 4096},
+        "fps": {"type": "number", "default": 30, "min": 1, "max": 60},
+        "bitrate_bps": {"type": "integer", "default": 0, "min": 0, "max": 80000000},
+        "keyframe_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 1000},
+        "capture_mode": {
+          "type": "choice",
+          "default": "mixed_reality",
+          "choices": ["mixed_reality", "virtual_only", "camera_only"]
+        }
+      },
+      "needs_session": {"main_camera_owner": "library"}
+    },
+    "eye_gaze": {
+      "vrs_class": 373,
+      "flavor": "magicleap2/eye_gaze",
+      "source_clock": "XR_TIME",
+      "sensitive": true,
+      "permissions": ["com.magicleap.permission.EYE_TRACKING", "com.magicleap.permission.PUPIL_SIZE"],
+      "openxr_extensions": ["XR_ML_eye_tracker"],
+      "needs_streams": ["time_XR_TIME"],
+      "rate_hz": 60,
+      "bytes_per_sample": 301
+    },
+    "gaze_behavior": {
+      "vrs_class": 373,
+      "flavor": "magicleap2/gaze_behavior",
+      "source_clock": "XR_TIME",
+      "sensitive": true,
+      "permissions": ["com.magicleap.permission.EYE_TRACKING"],
+      "openxr_extensions": ["XR_ML_eye_tracker"],
+      "needs_streams": ["time_XR_TIME"],
+      "rate_hz": 60,
+      "bytes_per_sample": 51
+    },
+    "head_pose": {
+      "vrs_class": 371,
+      "flavor": "magicleap2/head",
+      "source_clock": "XR_TIME",
+      "needs_streams": ["time_XR_TIME"],
+      "rate_option": "rate_hz",
+      "bytes_per_sample": 96,
+      "options": {"rate_hz": {"type": "number", "default": 60, "min": 1, "max": 1000}}
+    },
+    "rendered_pose": {
+      "vrs_class": 371,
+      "flavor": "magicleap2/rendered",
+      "source_clock": "XR_TIME",
+      "needs_streams": ["time_XR_TIME"],
+      "bytes_per_sample": 117
+    },
+    "imu_left_accelerometer": {
+      "vrs_class": 1202,
+      "flavor": "magicleap2/imu_left_accelerometer",
+      "source_clock": "MLTIME",
+      "rate_hz": 1024,
+      "bytes_per_sample": 30
+    },
+    "imu_left_gyroscope": {
+      "vrs_class": 1202,
+      "flavor": "magicleap2/imu_left_gyroscope",
+      "source_clock": "MLTIME",
+      "rate_hz": 1024,
+      "bytes_per_sample": 30
+    },
+    "imu_right_accelerometer": {
+      "vrs_class": 1202,
+      "flavor": "magicleap2/imu_right_accelerometer",
+      "source_clock": "MLTIME",
+      "rate_hz": 1024,
+      "bytes_per_sample": 30
+    },
+    "imu_right_gyroscope": {
+      "vrs_class": 1202,
+      "flavor": "magicleap2/imu_right_gyroscope",
+      "source_clock": "MLTIME",
+      "rate_hz": 1024,
+      "bytes_per_sample": 30
+    },
+    "unity_frame": {
+      "vrs_class": 320,
+      "flavor": "ml2rec/unity_frame",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "bytes_per_sample": 72
+    },
+    "time_BOOTTIME": {
+      "vrs_class": 285,
+      "flavor": "magicleap2/time",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "rate_hz": 1,
+      "bytes_per_sample": 16
+    },
+    "time_REALTIME": {
+      "vrs_class": 285,
+      "flavor": "magicleap2/time",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "rate_hz": 1,
+      "bytes_per_sample": 16
+    },
+    "time_UNITY_REALTIME": {
+      "vrs_class": 285,
+      "flavor": "magicleap2/time",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "rate_hz": 1,
+      "bytes_per_sample": 16
+    },
+    "time_XR_TIME": {
+      "vrs_class": 285,
+      "flavor": "magicleap2/time",
+      "source_clock": "MONOTONIC",
+      "rate_hz": 1,
+      "bytes_per_sample": 16
+    },
+    "stats": {
+      "vrs_class": 320,
+      "flavor": "ml2rec/stats",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "rate_hz": 1,
+      "bytes_per_sample": 600
+    }
+  },
+  "outputs": {
+    "gaze_ray_in_world": {"needs": ["eye_gaze", "head_pose"]},
+    "fixations": {
+      "needs": ["eye_gaze", "head_pose"],
+      "improved_by": ["imu_left_accelerometer", "imu_left_gyroscope", "imu_right_accelerometer", "imu_right_gyroscope"]
+    }
+  }
+}

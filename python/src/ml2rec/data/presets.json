@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "presets": {
+    "cv_mr": {
+      "streams": {
+        "rgb_cv": {},
+        "rgb_mr": {},
+        "eye_gaze": {},
+        "gaze_behavior": {},
+        "head_pose": {},
+        "imu_left_accelerometer": {},
+        "imu_left_gyroscope": {},
+        "imu_right_accelerometer": {},
+        "imu_right_gyroscope": {}
+      },
+      "measured": "not measured as a preset yet"
+    },
+    "cv_only": {
+      "main_camera_owner": "app",
+      "streams": {
+        "rgb_cv": {},
+        "eye_gaze": {},
+        "gaze_behavior": {},
+        "head_pose": {},
+        "imu_left_accelerometer": {},
+        "imu_left_gyroscope": {},
+        "imu_right_accelerometer": {},
+        "imu_right_gyroscope": {}
+      },
+      "measured": "not measured as a preset yet"
+    },
+    "gaze_only": {
+      "streams": {
+        "eye_gaze": {},
+        "gaze_behavior": {},
+        "head_pose": {},
+        "imu_left_accelerometer": {},
+        "imu_left_gyroscope": {},
+        "imu_right_accelerometer": {},
+        "imu_right_gyroscope": {}
+      },
+      "measured": "not measured as a preset yet"
+    }
+  }
+}

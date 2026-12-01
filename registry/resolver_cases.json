@@ -1,0 +1,425 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "streams only",
+      "config": {"version": 1, "streams": {"eye_gaze": {}, "head_pose": {"rate_hz": 500}}},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "streams": {
+          "eye_gaze": {},
+          "head_pose": {"rate_hz": 500},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "warnings": []
+      }
+    },
+    {
+      "name": "nothing but what is in every recording",
+      "config": {"version": 1, "streams": {}},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "streams": {"unity_frame": {}, "time_BOOTTIME": {}, "time_REALTIME": {}, "time_UNITY_REALTIME": {}, "stats": {}},
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {
+          "wanted": [],
+          "supported": [],
+          "unsupported": {"gaze_ray_in_world": ["eye_gaze", "head_pose"], "fixations": ["eye_gaze", "head_pose"]}
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "a preset",
+      "config": {"version": 1, "preset": "cv_mr"},
+      "resolved": {
+        "version": 1,
+        "preset": "cv_mr",
+        "main_camera_owner": "library",
+        "streams": {
+          "rgb_cv": {"width": 1440, "height": 1080, "fps": 30, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_mr": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 30,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "capture_mode": "mixed_reality"
+          },
+          "eye_gaze": {},
+          "gaze_behavior": {},
+          "head_pose": {"rate_hz": 60},
+          "imu_left_accelerometer": {},
+          "imu_left_gyroscope": {},
+          "imu_right_accelerometer": {},
+          "imu_right_gyroscope": {},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "warnings": []
+      }
+    },
+    {
+      "name": "a preset without its mixed reality video",
+      "config": {"version": 1, "preset": "cv_mr", "streams": {"rgb_mr": {"enabled": false}}},
+      "resolved": {
+        "version": 1,
+        "preset": "cv_mr",
+        "main_camera_owner": "library",
+        "streams": {
+          "rgb_cv": {"width": 1440, "height": 1080, "fps": 30, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "eye_gaze": {},
+          "gaze_behavior": {},
+          "head_pose": {"rate_hz": 60},
+          "imu_left_accelerometer": {},
+          "imu_left_gyroscope": {},
+          "imu_right_accelerometer": {},
+          "imu_right_gyroscope": {},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "warnings": []
+      }
+    },
+    {
+      "name": "a preset with another rate for both videos",
+      "config": {
+        "version": 1,
+        "preset": "cv_mr",
+        "streams": {"rgb_cv": {"fps": 15}, "rgb_mr": {"fps": 15, "capture_mode": "camera_only"}}
+      },
+      "resolved": {
+        "version": 1,
+        "preset": "cv_mr",
+        "main_camera_owner": "library",
+        "streams": {
+          "rgb_cv": {"width": 1440, "height": 1080, "fps": 15, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_mr": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 15,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "capture_mode": "camera_only"
+          },
+          "eye_gaze": {},
+          "gaze_behavior": {},
+          "head_pose": {"rate_hz": 60},
+          "imu_left_accelerometer": {},
+          "imu_left_gyroscope": {},
+          "imu_right_accelerometer": {},
+          "imu_right_gyroscope": {},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "warnings": []
+      }
+    },
+    {
+      "name": "a preset whose session option is replaced",
+      "config": {"version": 1, "preset": "cv_only", "main_camera_owner": "library", "streams": {"rgb_mr": {}}},
+      "resolved": {
+        "version": 1,
+        "preset": "cv_only",
+        "main_camera_owner": "library",
+        "streams": {
+          "rgb_cv": {"width": 1440, "height": 1080, "fps": 30, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_mr": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 30,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "capture_mode": "mixed_reality"
+          },
+          "eye_gaze": {},
+          "gaze_behavior": {},
+          "head_pose": {"rate_hz": 60},
+          "imu_left_accelerometer": {},
+          "imu_left_gyroscope": {},
+          "imu_right_accelerometer": {},
+          "imu_right_gyroscope": {},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "warnings": []
+      }
+    },
+    {
+      "name": "a stream that is off needs no options",
+      "config": {"version": 1, "streams": {"rgb_cv": {"enabled": false}}},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "streams": {"unity_frame": {}, "time_BOOTTIME": {}, "time_REALTIME": {}, "time_UNITY_REALTIME": {}, "stats": {}},
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {
+          "wanted": [],
+          "supported": [],
+          "unsupported": {"gaze_ray_in_world": ["eye_gaze", "head_pose"], "fixations": ["eye_gaze", "head_pose"]}
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "an output adds what is not sensitive",
+      "config": {"version": 1, "streams": {"eye_gaze": {}}, "outputs": ["gaze_ray_in_world"]},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "streams": {
+          "eye_gaze": {},
+          "head_pose": {"rate_hz": 60},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "head_pose", "reason": "outputs.gaze_ray_in_world"},
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {"wanted": ["gaze_ray_in_world"], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "warnings": []
+      }
+    },
+    {
+      "name": "an output warns without what improves it",
+      "config": {"version": 1, "streams": {"eye_gaze": {}, "head_pose": {}}, "outputs": ["fixations"]},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "streams": {
+          "eye_gaze": {},
+          "head_pose": {"rate_hz": 60},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {"wanted": ["fixations"], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "warnings": [
+          "outputs.fixations: better with imu_left_accelerometer, imu_left_gyroscope, imu_right_accelerometer, imu_right_gyroscope"
+        ]
+      }
+    },
+    {
+      "name": "an output never adds the eye tracker",
+      "config": {"version": 1, "streams": {}, "outputs": ["gaze_ray_in_world"]},
+      "errors": ["outputs.gaze_ray_in_world: needs eye_gaze, which is never switched on by itself: add it"]
+    },
+    {
+      "name": "an unknown preset",
+      "config": {"version": 1, "preset": "all"},
+      "errors": ["preset: no preset all", "streams: must be an object"]
+    },
+    {
+      "name": "the app owns the main camera",
+      "config": {"version": 1, "main_camera_owner": "app", "streams": {"rgb_mr": {}}},
+      "errors": ["streams.rgb_mr: needs main_camera_owner to be library"]
+    },
+    {
+      "name": "the videos share a camera",
+      "config": {"version": 1, "streams": {"rgb_cv": {"fps": 30}, "rgb_mr": {"fps": 15}}},
+      "errors": ["streams.rgb_cv.fps: must equal streams.rgb_mr.fps"]
+    },
+    {
+      "name": "a stream of every recording is off",
+      "config": {"version": 1, "streams": {"stats": {"enabled": false}}},
+      "errors": ["streams.stats.enabled: stats is in every recording"]
+    },
+    {
+      "name": "every mistake is told",
+      "config": {
+        "version": 2,
+        "colour": 1,
+        "main_camera_owner": "me",
+        "streams": {
+          "lidar": {},
+          "eye_gaze": 3,
+          "head_pose": {"rate_hz": 0, "rate": 1, "enabled": 1},
+          "rgb_cv": {"width": 1440.5, "fps": "30"},
+          "rgb_mr": {"capture_mode": "both"}
+        },
+        "outputs": ["smell"]
+      },
+      "errors": [
+        "colour: unknown",
+        "version: must be 1",
+        "main_camera_owner: must be one of library, app",
+        "streams.lidar: no such stream",
+        "streams.eye_gaze: must be an object",
+        "streams.head_pose.rate_hz: must be a number from 1 to 1000",
+        "streams.head_pose.rate: unknown",
+        "streams.head_pose.enabled: must be true or false",
+        "streams.rgb_cv.width: must be an integer from 16 to 4096",
+        "streams.rgb_cv.fps: must be a number from 1 to 60",
+        "streams.rgb_mr.capture_mode: must be one of mixed_reality, virtual_only, camera_only",
+        "outputs: no output smell"
+      ]
+    },
+    {"name": "no streams", "config": {"version": 1}, "errors": ["streams: must be an object"]},
+    {
+      "name": "outputs that are no list",
+      "config": {"version": 1, "streams": {}, "outputs": "fixations"},
+      "errors": ["outputs: must be a list"]
+    },
+    {
+      "name": "limits",
+      "config": {
+        "version": 1,
+        "streams": {
+          "head_pose": {"rate_hz": 1000},
+          "rgb_cv": {"width": 16, "height": 4096, "fps": 60, "bitrate_bps": 80000000, "keyframe_interval_frames": 1000}
+        }
+      },
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "streams": {
+          "rgb_cv": {"width": 16, "height": 4096, "fps": 60, "bitrate_bps": 80000000, "keyframe_interval_frames": 1000},
+          "head_pose": {"rate_hz": 1000},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "time_XR_TIME": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "time_XR_TIME", "reason": "streams.head_pose"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {
+          "wanted": [],
+          "supported": [],
+          "unsupported": {"gaze_ray_in_world": ["eye_gaze"], "fixations": ["eye_gaze"]}
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "past the limits",
+      "config": {
+        "version": 1,
+        "streams": {
+          "head_pose": {"rate_hz": 1000.5},
+          "rgb_cv": {"width": 15, "height": 4097, "fps": 0.5, "bitrate_bps": -1}
+        }
+      },
+      "errors": [
+        "streams.head_pose.rate_hz: must be a number from 1 to 1000",
+        "streams.rgb_cv.width: must be an integer from 16 to 4096",
+        "streams.rgb_cv.height: must be an integer from 16 to 4096",
+        "streams.rgb_cv.fps: must be a number from 1 to 60",
+        "streams.rgb_cv.bitrate_bps: must be an integer from 0 to 80000000"
+      ]
+    },
+    {
+      "name": "a boolean is no number",
+      "config": {"version": 1, "streams": {"head_pose": {"rate_hz": true}}},
+      "errors": ["streams.head_pose.rate_hz: must be a number from 1 to 1000"]
+    }
+  ]
+}
