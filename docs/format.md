@@ -46,6 +46,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | 1202-n | `magicleap2/<label>` | `ImuConfig` | `ImuAccelerometer` or `ImuGyroscope`, one record for the samples that arrived together |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
+| `calibration` | 320-n | `magicleap2/calibration` | none | `Calibration` (one when the recording starts, then one for each change) |
 | `events` | 320-n | `ml2rec/events` | none | `Event` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
 
@@ -317,3 +318,11 @@ As `ImuAccelerometer`.
 | `span_id` | int64 | Of a span, from 1; 0 for the others. A span without an end was open when the recording stopped. |
 | `name` | string | The end of a span has its span's name. |
 | `payload_json` | string | What the app passed, or empty. |
+
+### Calibration (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 | When the app polled the change, so up to a frame late; OpenXR's own event time is not usable. |
+| `headset_fit` | uint8 | 0 unknown, 1 not worn, 2 good, 3 bad (`XrHeadsetFitStatusML`) |
+| `eye_calibration` | uint8 | 0 unknown, 1 none, 2 coarse, 3 fine (`XrEyeCalibrationStatusML`) |

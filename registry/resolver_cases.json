@@ -10,6 +10,7 @@
         "streams": {
           "eye_gaze": {},
           "head_pose": {"rate_hz": 500},
+          "calibration": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -19,6 +20,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "calibration", "reason": "streams.eye_gaze"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -81,6 +83,7 @@
           "eye_gaze": {},
           "gaze_behavior": {},
           "head_pose": {"rate_hz": 60},
+          "calibration": {},
           "imu_left_accelerometer": {},
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
@@ -94,6 +97,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "calibration", "reason": "streams.eye_gaze"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -118,6 +122,7 @@
           "eye_gaze": {},
           "gaze_behavior": {},
           "head_pose": {"rate_hz": 60},
+          "calibration": {},
           "imu_left_accelerometer": {},
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
@@ -131,6 +136,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "calibration", "reason": "streams.eye_gaze"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -167,6 +173,7 @@
           "eye_gaze": {},
           "gaze_behavior": {},
           "head_pose": {"rate_hz": 60},
+          "calibration": {},
           "imu_left_accelerometer": {},
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
@@ -180,6 +187,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "calibration", "reason": "streams.eye_gaze"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -212,6 +220,7 @@
           "eye_gaze": {},
           "gaze_behavior": {},
           "head_pose": {"rate_hz": 60},
+          "calibration": {},
           "imu_left_accelerometer": {},
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
@@ -225,6 +234,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "calibration", "reason": "streams.eye_gaze"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -276,6 +286,7 @@
         "streams": {
           "eye_gaze": {},
           "head_pose": {"rate_hz": 60},
+          "calibration": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -286,6 +297,7 @@
         },
         "added": [
           {"stream": "head_pose", "reason": "outputs.gaze_ray_in_world"},
+          {"stream": "calibration", "reason": "streams.eye_gaze"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -307,6 +319,7 @@
         "streams": {
           "eye_gaze": {},
           "head_pose": {"rate_hz": 60},
+          "calibration": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -316,6 +329,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "calibration", "reason": "streams.eye_gaze"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},

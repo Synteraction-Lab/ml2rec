@@ -18,6 +18,7 @@ namespace {
 PFN_xrGetInstanceProcAddr gRuntimeGetInstanceProcAddr = nullptr;
 PFN_xrWaitFrame gRuntimeWaitFrame = nullptr;
 PFN_xrEndFrame gRuntimeEndFrame = nullptr;
+PFN_xrPollEvent gRuntimePollEvent = nullptr;
 
 Vec3f toVec(const XrVector3f& v) { return {v.x, v.y, v.z}; }
 Quatf toQuat(const XrQuaternionf& q) { return {q.x, q.y, q.z, q.w}; }
@@ -56,6 +57,21 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedEndFrame(XrSession session, const XrFrameEn
   return gRuntimeEndFrame(session, info);
 }
 
+XRAPI_ATTR XrResult XRAPI_CALL hookedPollEvent(XrInstance instance, XrEventDataBuffer* event) {
+  const XrResult result = gRuntimePollEvent(instance, event);
+  if (result == XR_SUCCESS && event != nullptr) {
+    if (event->type == XR_TYPE_EVENT_DATA_HEADSET_FIT_CHANGED_ML) {
+      // Its time is not an OpenXR time (measured).
+      const auto* fit = reinterpret_cast<const XrEventDataHeadsetFitChangedML*>(event);
+      XrReader::get().onHeadsetFit(static_cast<uint8_t>(fit->status));
+    } else if (event->type == XR_TYPE_EVENT_DATA_EYE_CALIBRATION_CHANGED_ML) {
+      const auto* calibration = reinterpret_cast<const XrEventDataEyeCalibrationChangedML*>(event);
+      XrReader::get().onEyeCalibration(static_cast<uint8_t>(calibration->status));
+    }
+  }
+  return result;
+}
+
 XRAPI_ATTR XrResult XRAPI_CALL hookedGetInstanceProcAddr(XrInstance instance, const char* name,
                                                          PFN_xrVoidFunction* function) {
   const XrResult result = gRuntimeGetInstanceProcAddr(instance, name, function);
@@ -66,6 +82,10 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedGetInstanceProcAddr(XrInstance instance, co
   if (XR_SUCCEEDED(result) && name != nullptr && std::strcmp(name, "xrEndFrame") == 0) {
     gRuntimeEndFrame = reinterpret_cast<PFN_xrEndFrame>(*function);
     *function = reinterpret_cast<PFN_xrVoidFunction>(&hookedEndFrame);
+  }
+  if (XR_SUCCEEDED(result) && name != nullptr && std::strcmp(name, "xrPollEvent") == 0) {
+    gRuntimePollEvent = reinterpret_cast<PFN_xrPollEvent>(*function);
+    *function = reinterpret_cast<PFN_xrVoidFunction>(&hookedPollEvent);
   }
   return result;
 }
@@ -131,6 +151,8 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
   if (x.instance != reinterpret_cast<XrInstance>(instance)) {
     x = Impl{};
     x.instance = reinterpret_cast<XrInstance>(instance);
+    headsetFit_ = 0;  // until the new instance reports it
+    eyeCalibration_ = 0;
     xrMinusMonotonicNs_ = kNoOffset;
   }
   if (x.instance == XR_NULL_HANDLE) {
@@ -149,6 +171,14 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x.resolve("xrGetEyeTrackerPupilDataML", &x.getPupilData);
     x.resolve("xrGetEyeTrackerGazeBehaviorML", &x.getGazeBehavior);
     x.resolve("xrGetEyeTrackerPosesML", &x.getPoses);
+    // The runtime then reports the current state, as the first events.
+    PFN_xrEnableUserCalibrationEventsML enableCalibration = nullptr;
+    x.resolve("xrEnableUserCalibrationEventsML", &enableCalibration);
+    if (enableCalibration != nullptr) {
+      XrUserCalibrationEnableEventsInfoML info{XR_TYPE_USER_CALIBRATION_ENABLE_EVENTS_INFO_ML};
+      info.enabled = XR_TRUE;
+      enableCalibration(x.instance, &info);
+    }
     toXrTime(monotonicNs());  // for a display time asked for before the first recording
   }
   if (x.session != reinterpret_cast<XrSession>(session)) {
@@ -271,6 +301,25 @@ void XrReader::captureRendered(bool on) {
   }
   captureRendered_ = on;
 }
+
+XrUserState XrReader::captureUserState() {
+  XrUserState old;
+  while (userStates_.pop(&old)) {
+  }
+  return {monotonicNs(), headsetFit_, eyeCalibration_};
+}
+
+void XrReader::onHeadsetFit(uint8_t fit) {
+  headsetFit_ = fit;
+  pushUserState();
+}
+
+void XrReader::onEyeCalibration(uint8_t calibration) {
+  eyeCalibration_ = calibration;
+  pushUserState();
+}
+
+void XrReader::pushUserState() { userStates_.push({monotonicNs(), headsetFit_, eyeCalibration_}); }
 
 bool XrReader::nextRendered(XrRenderedSample* out) { return rendered_.pop(out); }
 

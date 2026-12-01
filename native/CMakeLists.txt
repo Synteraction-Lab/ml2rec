@@ -99,6 +99,7 @@ if(ML2REC_BUILD_TESTS)
     tests/hevc_sps_test.cpp
     tests/video_stream_test.cpp
     tests/video_pipeline_test.cpp
+    tests/calibration_test.cpp
     tests/capi_test.cpp
     tests/config_test.cpp
     tests/writer_backlog_test.cpp

@@ -42,6 +42,7 @@ const std::vector<StreamClass>& streamClasses() {
       {"gaze_behavior", plain<GazeBehaviorStream>},
       {"head_pose", headPose},
       {"rendered_pose", plain<RenderedPoseStream>},
+      {"calibration", plain<CalibrationStream>},
       {"imu_left_accelerometer", imu<0>},
       {"imu_left_gyroscope", imu<1>},
       {"imu_right_accelerometer", imu<2>},

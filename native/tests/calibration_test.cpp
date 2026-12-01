@@ -1,0 +1,79 @@
+#include "xr_reader.h"
+#include "xr_recording.h"
+
+namespace {
+
+struct States : vrs::RecordFormatStreamPlayer {
+  struct State {
+    int64_t t;
+    int fit, calibration;
+    bool operator==(const State& o) const {
+      return t == o.t && fit == o.fit && calibration == o.calibration;
+    }
+  };
+  std::vector<State> all;
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType == vrs::Record::Type::DATA) {
+      all.push_back({dl.findDataPieceValue<int64_t>("capture_timestamp_ns")->get(),
+                     dl.findDataPieceValue<uint8_t>("headset_fit")->get(),
+                     dl.findDataPieceValue<uint8_t>("eye_calibration")->get()});
+    }
+    return true;
+  }
+};
+
+class CalibrationTest : public XrRecording {
+ protected:
+  void start() {
+    create(test_config::Config().xr(test_config::kCalibration));
+    ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+    clock_.waitForSleepers(1);
+  }
+};
+
+TEST_F(CalibrationTest, RecordsTheStateAtTheStartAndEveryChange) {
+  fake_xr::install();
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_BAD_FIT_ML);
+  fake_xr::changeCalibration(XR_EYE_CALIBRATION_STATUS_COARSE_ML);
+  clock_.advanceMs(500);
+  start();
+  const int64_t started = ml2rec_clock_monotonic_ns();
+  clock_.advanceMs(1300);
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
+  const int64_t first = ml2rec_clock_monotonic_ns();
+  clock_.advanceMs(100);
+  fake_xr::changeCalibration(XR_EYE_CALIBRATION_STATUS_FINE_ML);
+  const int64_t second = ml2rec_clock_monotonic_ns();
+  clock_.advanceMs(5000);
+  EXPECT_EQ(stats("calibration").state, ML2REC_STREAM_RUNNING);  // not lost: nothing changed
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_NOT_WORN_ML);  // just before the stop
+  const int64_t third = ml2rec_clock_monotonic_ns();
+  stop();
+  const std::vector<States::State> expected{{started, 3, 2}, {first, 2, 2}, {second, 2, 3}, {third, 1, 3}};
+  EXPECT_EQ(read<States>("calibration").all, expected);
+}
+
+TEST_F(CalibrationTest, AnEarlierChangeIsNotRepeated) {
+  start();
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
+  stop();
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_NOT_WORN_ML);  // between two recordings
+  start();
+  clock_.advanceMs(1500);
+  stop();
+  const auto all = read<States>("calibration").all;
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].fit, 1);
+}
+
+TEST_F(CalibrationTest, ANewInstanceIsUnknownUntilItReports) {
+  fake_xr::install();
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
+  const int before = fake_xr::gCalibrationEnabled;
+  const ml2rec_xr_handles handles{0x77, 0x2, 0x3, 0};
+  ml2rec_xr_set_handles(&handles);
+  EXPECT_EQ(fake_xr::gCalibrationEnabled, before + 1);
+  EXPECT_EQ(ml2rec::XrReader::get().captureUserState().headsetFit, 0);
+}
+
+}  // namespace

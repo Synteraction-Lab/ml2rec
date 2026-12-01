@@ -50,7 +50,7 @@
       "sensitive": true,
       "permissions": ["com.magicleap.permission.EYE_TRACKING", "com.magicleap.permission.PUPIL_SIZE"],
       "openxr_extensions": ["XR_ML_eye_tracker"],
-      "needs_streams": ["time_XR_TIME"],
+      "needs_streams": ["time_XR_TIME", "calibration"],
       "rate_hz": 60,
       "bytes_per_sample": 301
     },
@@ -80,6 +80,13 @@
       "source_clock": "XR_TIME",
       "needs_streams": ["time_XR_TIME"],
       "bytes_per_sample": 117
+    },
+    "calibration": {
+      "vrs_class": 320,
+      "flavor": "magicleap2/calibration",
+      "source_clock": "MONOTONIC",
+      "openxr_extensions": ["XR_ML_user_calibration"],
+      "bytes_per_sample": 10
     },
     "imu_left_accelerometer": {
       "vrs_class": 1202,

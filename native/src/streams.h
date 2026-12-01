@@ -151,6 +151,22 @@ class UnityFrameStream : public StreamBase, public FrameDriven {
   layout::UnityFrame data_;
 };
 
+// The headset's fit and the eyes' calibration: when the recording starts, and every change.
+class CalibrationStream : public StreamBase, public Ticked {
+ public:
+  CalibrationStream();
+  void join(StreamHost& host) override { host.ticked.push_back(this); }
+  int start() override;
+  void updateHealth(int64_t) override {}  // it has as many samples as there are changes
+  void tick(When when) override;
+  void tickFailed() override { fail(); }
+
+ private:
+  void write(const XrUserState& state);
+
+  layout::Calibration data_;
+};
+
 // What the app marks, and what happens to it.
 class EventStream : public StreamBase {
  public:

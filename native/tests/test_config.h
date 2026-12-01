@@ -14,6 +14,7 @@ enum XrStreams : uint32_t {
   kHeadPose = 1u << 2,
   kTimePairs = 1u << 3,
   kRenderedPose = 1u << 4,
+  kCalibration = 1u << 5,
 };
 
 constexpr const char* kCv = "rgb_cv";
@@ -30,6 +31,7 @@ class Config {
     if (streams & kEyeGaze) stream("eye_gaze");
     if (streams & kGazeBehavior) stream("gaze_behavior");
     if (streams & kHeadPose) stream("head_pose", "\"rate_hz\": " + std::to_string(headPoseRateHz));
+    if (streams & kCalibration) stream("calibration");
     if (streams & kTimePairs) stream("time_XR_TIME");
     if (streams & kRenderedPose) stream("rendered_pose");
     return *this;

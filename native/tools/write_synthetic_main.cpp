@@ -69,7 +69,8 @@ int main(int argc, char** argv) {
   test_config::Config config;
   config
       .xr(test_config::kEyeGaze | test_config::kGazeBehavior | test_config::kHeadPose |
-          test_config::kTimePairs | test_config::kRenderedPose)
+          test_config::kTimePairs | test_config::kRenderedPose |
+          test_config::kCalibration)
       .imu()
       .stream("events")
       .video(test_config::kCv, "encoded", 640, 480, fps);
@@ -96,6 +97,8 @@ int main(int argc, char** argv) {
     check(ml2rec_session_write_frame(s, &in), "write frame");
     fake_xr::endFrame(now + 30000000);
     if (i % 60 == 0) check(ml2rec_session_mark(s, "second", "{\"n\": 1}", now + 30000000), "mark");
+    if (i == 40) fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
+    if (i == 50) fake_xr::changeCalibration(XR_EYE_CALIBRATION_STATUS_FINE_ML);
     if (i == 30) check(ml2rec_session_begin_span(s, "trial", "{\"side\": \"left\"}", 0, &trial), "span");
     if (i == 90) check(ml2rec_session_end_span(s, trial, nullptr, 0), "end of span");
     if (i == 100) check(ml2rec_session_begin_span(s, "open", nullptr, 0, &open), "open span");

@@ -225,6 +225,30 @@ inline XrResult XRAPI_CALL endFrame(XrSession, const XrFrameEndInfo*) {
   return XR_SUCCESS;
 }
 
+// Events wait until the app polls them. Once enabled, the runtime reports the state there is.
+inline std::atomic<int> gCalibrationEnabled{0};
+inline std::atomic<int> gFit{0}, gCalibration{0};
+inline std::atomic<bool> gFitPending{false}, gCalibrationPending{false};
+inline XrResult XRAPI_CALL enableCalibrationEvents(XrInstance, const XrUserCalibrationEnableEventsInfoML* info) {
+  gCalibrationEnabled += info->enabled == XR_TRUE;
+  return XR_SUCCESS;
+}
+inline XrResult XRAPI_CALL pollEvent(XrInstance, XrEventDataBuffer* event) {
+  if (gFitPending.exchange(false)) {
+    auto* e = reinterpret_cast<XrEventDataHeadsetFitChangedML*>(event);
+    *e = {XR_TYPE_EVENT_DATA_HEADSET_FIT_CHANGED_ML};
+    e->status = static_cast<XrHeadsetFitStatusML>(gFit.load());
+    return XR_SUCCESS;
+  }
+  if (gCalibrationPending.exchange(false)) {
+    auto* e = reinterpret_cast<XrEventDataEyeCalibrationChangedML*>(event);
+    *e = {XR_TYPE_EVENT_DATA_EYE_CALIBRATION_CHANGED_ML};
+    e->status = static_cast<XrEyeCalibrationStatusML>(gCalibration.load());
+    return XR_SUCCESS;
+  }
+  return XR_EVENT_UNAVAILABLE;
+}
+
 inline XrResult XRAPI_CALL getInstanceProcAddr(XrInstance, const char* name,
                                                PFN_xrVoidFunction* f) {
   struct Entry {
@@ -245,6 +269,8 @@ inline XrResult XRAPI_CALL getInstanceProcAddr(XrInstance, const char* name,
       {"xrGetEyeTrackerPosesML", reinterpret_cast<PFN_xrVoidFunction>(&poses)},
       {"xrWaitFrame", reinterpret_cast<PFN_xrVoidFunction>(&waitFrame)},
       {"xrEndFrame", reinterpret_cast<PFN_xrVoidFunction>(&endFrame)},
+      {"xrPollEvent", reinterpret_cast<PFN_xrVoidFunction>(&pollEvent)},
+      {"xrEnableUserCalibrationEventsML", reinterpret_cast<PFN_xrVoidFunction>(&enableCalibrationEvents)},
   };
   for (const Entry& e : kEntries) {
     if (std::strcmp(e.name, name) == 0) {
@@ -269,6 +295,7 @@ inline void waitForFrame(PFN_xrWaitFrame waitFrame, int64_t displayTNs) {
 }
 
 inline PFN_xrEndFrame gHookedEndFrame = nullptr;
+inline PFN_xrPollEvent gHookedPollEvent = nullptr;
 constexpr float kHalfEyeDistanceM = 0.032f;
 
 // The app submits two views for a display time, as it rendered them.
@@ -294,6 +321,23 @@ inline void endFrame(int64_t displayTNs, uint64_t space = 0x3) {
   gHookedEndFrame(nullptr, &info);
 }
 
+// The app polls until there is no event.
+inline void poll() {
+  XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
+  while (gHookedPollEvent(nullptr, &event) == XR_SUCCESS) event = {XR_TYPE_EVENT_DATA_BUFFER};
+}
+// The fit or the calibration changes, and the app polls that.
+inline void changeFit(XrHeadsetFitStatusML fit) {
+  gFit = fit;
+  gFitPending = true;
+  poll();
+}
+inline void changeCalibration(XrEyeCalibrationStatusML calibration) {
+  gCalibration = calibration;
+  gCalibrationPending = true;
+  poll();
+}
+
 // Hooks the fake runtime through ml2rec, as the C# feature does, and hands over the handles.
 // Returns the hooked xrWaitFrame, which a test calls once per frame.
 inline PFN_xrWaitFrame install() {
@@ -304,6 +348,9 @@ inline PFN_xrWaitFrame install() {
   PFN_xrVoidFunction end = nullptr;
   hooked(reinterpret_cast<XrInstance>(0x1), "xrEndFrame", &end);
   gHookedEndFrame = reinterpret_cast<PFN_xrEndFrame>(end);
+  PFN_xrVoidFunction pollFunction = nullptr;
+  hooked(reinterpret_cast<XrInstance>(0x1), "xrPollEvent", &pollFunction);
+  gHookedPollEvent = reinterpret_cast<PFN_xrPollEvent>(pollFunction);
   setHandles(0x2);
   return reinterpret_cast<PFN_xrWaitFrame>(wait);
 }

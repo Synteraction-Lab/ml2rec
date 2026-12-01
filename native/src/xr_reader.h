@@ -91,6 +91,13 @@ struct XrRenderedSample {
   } views[2];
 };
 
+// How the headset sits and how well the eyes are calibrated, as OpenXR numbers them; 0 is unknown.
+struct XrUserState {
+  int64_t tNs = 0;  // when the app polled the event
+  uint8_t headsetFit = 0;
+  uint8_t eyeCalibration = 0;
+};
+
 class XrReader {
  public:
   static XrReader& get();
@@ -127,15 +134,23 @@ class XrReader {
   // Frames that found no room, since the last call.
   uint64_t takeRenderedDrops() { return renderedDrops_.exchange(0); }
 
+  // The state now. Every change from here on waits for nextUserState(). One stream at a time.
+  XrUserState captureUserState();
+  // False when none waits. One thread at a time.
+  bool nextUserState(XrUserState* out) { return userStates_.pop(out); }
+
   bool capturesRendered() const { return captureRendered_; }
 
-  // Called by the hooks. The second never waits: it is on the app's render path.
+  // Called by the hooks. They never wait: the app calls the runtime there.
+  void onHeadsetFit(uint8_t fit);
+  void onEyeCalibration(uint8_t calibration);
   void onEndFrame(int64_t displayXrTime, uint64_t space, XrRenderedSample* sample);
   void onWaitFrame(int64_t predictedDisplayTime) { predictedDisplayTime_.store(predictedDisplayTime); }
 
  private:
   XrReader() = default;
   bool eyeTrackerReady();
+  void pushUserState();
   // With handles_ held.
   int64_t toMonotonicNs(int64_t xrTime);
   int64_t toXrTime(int64_t tNs);
@@ -154,6 +169,9 @@ class XrReader {
   std::atomic<uint64_t> appSpace_{0};
   std::atomic<bool> captureRendered_{false};
   std::atomic<uint64_t> renderedDrops_{0};
+  std::atomic<uint8_t> headsetFit_{0};
+  std::atomic<uint8_t> eyeCalibration_{0};
+  SpscQueue<XrUserState, 32> userStates_;
   SpscQueue<XrRenderedSample, 64> rendered_;
   std::atomic<uint64_t> generation_{0};  // changes while handles_ is held exclusively
 };

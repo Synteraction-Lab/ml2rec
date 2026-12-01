@@ -284,4 +284,12 @@ struct Event : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
+struct Calibration : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceValue<uint8_t> headsetFit{"headset_fit"};
+  vrs::DataPieceValue<uint8_t> eyeCalibration{"eye_calibration"};
+  vrs::AutoDataLayoutEnd end;
+};
+
 }  // namespace ml2rec::layout

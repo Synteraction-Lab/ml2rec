@@ -17,7 +17,7 @@ namespace Ml2Rec
         BuildTargetGroups = new[] { BuildTargetGroup.Android },
         Company = "ml2rec",
         Desc = "Gives the ml2rec native core access to the eye tracker and head pose.",
-        OpenxrExtensionStrings = "XR_ML_eye_tracker XR_KHR_convert_timespec_time",
+        OpenxrExtensionStrings = "XR_ML_eye_tracker XR_ML_user_calibration XR_KHR_convert_timespec_time",
         Version = "0.0.1",
         FeatureId = FeatureId)]
 #endif

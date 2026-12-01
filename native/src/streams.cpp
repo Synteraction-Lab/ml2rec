@@ -382,6 +382,35 @@ void UnityFrameStream::onFrame(const UnityFrame& frame) {
   writeData(frame.tNs, data_);
 }
 
+// ---- Calibration and fit ----------------------------------------------------------------------
+
+CalibrationStream::CalibrationStream()
+    : StreamBase(RecordableTypeId::EventRecordableClass, "magicleap2/calibration", "calibration", kMonotonic) {
+  setTag("timestamp_meaning", "when the app polled the change; the first record: when the recording started");
+  addLayout(Record::Type::DATA, data_);
+}
+
+int CalibrationStream::start() {
+  StreamBase::start();
+  write(XrReader::get().captureUserState());
+  return ML2REC_OK;
+}
+
+void CalibrationStream::tick(When) {
+  XrUserState state;
+  while (XrReader::get().nextUserState(&state)) {
+    write(state);
+  }
+}
+
+void CalibrationStream::write(const XrUserState& state) {
+  counters_.framesIn++;
+  data_.captureTimestampNs.set(state.tNs);
+  data_.headsetFit.set(state.headsetFit);
+  data_.eyeCalibration.set(state.eyeCalibration);
+  writeData(state.tNs, data_);
+}
+
 // ---- Events -----------------------------------------------------------------------------------
 
 EventStream::EventStream()

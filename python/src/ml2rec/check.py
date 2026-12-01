@@ -68,6 +68,8 @@ class CheckResult:
         return json.dumps(asdict(self), indent=2)
 
 
+# Streams with as many samples, and as late, as something happens.
+IRREGULAR = ("calibration", "events")
 IMU_MEASUREMENTS = ("acceleration_m_per_s2", "angular_velocity_rad_per_s")
 
 
@@ -236,8 +238,8 @@ def check_stream(
     r = StreamResult(label=label, stream_id=s.stream_id)
     t = _times(rec, label)
     r.samples = len(t)
-    if label == "events":
-        return r  # as many, and as late, as the app makes them
+    if label in IRREGULAR:
+        return r
     # What gaps and order are judged on.
     steady, repeats = t, 0
     if s.is_imu and len(rec.table(label)["record_timestamp_s"]):
