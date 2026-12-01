@@ -42,7 +42,7 @@ def test_another_field_type_is_found(synthetic, tmp_path):
     changed.write_bytes(data.replace(before, before.replace(b"uint64_t", b"uint32_t"), 1))
     a, b = stored_layouts(synthetic), stored_layouts(changed)
     different = [k for k in a if a[k] != b[k]]
-    assert different == ["rgb_cv: Data:1:0 frame_number"]
+    assert different == ["rgb_cv: Data:2:0 frame_number"]
 
 
 def test_every_stream_has_its_layouts(synthetic):

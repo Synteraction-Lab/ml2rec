@@ -14,6 +14,7 @@ std::unique_ptr<Camera> createCamera(CameraListener&, const VideoConfig&) { retu
 void prepareMlPerception() {}
 int64_t mlTimeToMonotonicNs(int64_t) { return 0; }
 bool rgbCameraPose(int64_t, Vec3f*, Quatf*) { return false; }
+Pose mlHeadPose(int64_t) { return Pose::unknown(); }
 std::vector<SensorInfo> listSensors() { return {}; }
 std::unique_ptr<SensorQueues> createSensorQueues() { return nullptr; }
 

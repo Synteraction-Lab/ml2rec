@@ -1,8 +1,9 @@
 // Magic Leap C API calls the core needs, loaded at run time so the library has no link-time
-// dependency on the ML SDK: MLTime conversion and the RGB camera's pose at a frame's time.
+// dependency on the ML SDK: MLTime conversion, and the poses of the RGB camera and the head at a frame's time.
 #include <dlfcn.h>
 #include <time.h>
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 
@@ -15,6 +16,27 @@
 namespace ml2rec {
 namespace {
 
+// Mirrors of the ML C SDK types we use (ml_types.h, ml_coordinate_frame_uid.h, ml_head_tracking.h).
+using MLResult = int32_t;
+using MLHandle = uint64_t;
+struct MLQuaternionf {
+  float x, y, z, w;
+};
+struct MLVec3f {
+  float x, y, z;
+};
+struct MLTransform {
+  MLQuaternionf rotation;
+  MLVec3f position;
+};
+struct MLCoordinateFrameUID {
+  uint64_t data[2];
+};
+struct MLHeadTrackingStaticData {
+  MLCoordinateFrameUID coord_frame_head;
+};
+struct MLSnapshot;
+
 class MlPerception {
  public:
   static MlPerception& get();
@@ -25,6 +47,8 @@ class MlPerception {
   int64_t mlTimeToMonotonicNs(int64_t mlTime);
   // The RGB camera pose at mlTime in ML's world frame. False if unavailable.
   bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation);
+  // The head's pose at mlTime in ML's world frame.
+  Pose headPose(int64_t mlTime);
 
  private:
   MlPerception() = default;
@@ -38,29 +62,26 @@ class MlPerception {
   void* headCreate_ = nullptr;
   void* cvCreate_ = nullptr;
   void* framePose_ = nullptr;
+  void* headStaticData_ = nullptr;
+  void* getSnapshot_ = nullptr;
+  void* releaseSnapshot_ = nullptr;
+  void* getTransform_ = nullptr;
+  MLCoordinateFrameUID headFrame_{};
+  std::atomic<bool> headFrameKnown_{false};
   uint64_t head_ = 0;
   uint64_t cv_ = 0;
   int64_t nextTrackerAttemptNs_ = 0;
 };
 
-// Mirrors of the ML C SDK types we use (ml_types.h, ml_cv_camera.h).
-using MLResult = int32_t;
-using MLHandle = uint64_t;
-struct MLQuaternionf {
-  float x, y, z, w;
-};
-struct MLVec3f {
-  float x, y, z;
-};
-struct MLTransform {
-  MLQuaternionf rotation;
-  MLVec3f position;
-};
 constexpr int32_t kMLCVCameraID_ColorCamera = 0;
 
 using ConvertFn = MLResult (*)(int64_t, timespec*);
 using CreateFn = MLResult (*)(MLHandle*);
 using FramePoseFn = MLResult (*)(MLHandle, MLHandle, int32_t, int64_t, MLTransform*);
+using StaticDataFn = MLResult (*)(MLHandle, MLHeadTrackingStaticData*);
+using SnapshotFn = MLResult (*)(int64_t, MLSnapshot**);
+using ReleaseFn = MLResult (*)(MLSnapshot*);
+using TransformFn = MLResult (*)(const MLSnapshot*, const MLCoordinateFrameUID*, MLTransform*);
 
 }  // namespace
 
@@ -80,6 +101,10 @@ void MlPerception::load() {
     headCreate_ = dlsym(lib_, "MLHeadTrackingCreate");
     cvCreate_ = dlsym(lib_, "MLCVCameraTrackingCreate");
     framePose_ = dlsym(lib_, "MLCVCameraGetFramePose");
+    headStaticData_ = dlsym(lib_, "MLHeadTrackingGetStaticData");
+    getSnapshot_ = dlsym(lib_, "MLPerceptionGetPredictedSnapshot");
+    releaseSnapshot_ = dlsym(lib_, "MLPerceptionReleaseSnapshot");
+    getTransform_ = dlsym(lib_, "MLSnapshotGetTransform");
   });
 }
 
@@ -111,6 +136,12 @@ bool MlPerception::startTrackers() {
     if (head_ == 0) {
       if (reinterpret_cast<CreateFn>(headCreate_)(&head_) != 0) head_ = 0;
     }
+    MLHeadTrackingStaticData data{};
+    if (head_ != 0 && !headFrameKnown_ && headStaticData_ != nullptr &&
+        reinterpret_cast<StaticDataFn>(headStaticData_)(head_, &data) == 0) {
+      headFrame_ = data.coord_frame_head;
+      headFrameKnown_ = true;
+    }
     if (cv_ == 0) {
       if (reinterpret_cast<CreateFn>(cvCreate_)(&cv_) != 0) cv_ = 0;
     }
@@ -134,6 +165,29 @@ bool MlPerception::rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orienta
   return true;
 }
 
+Pose MlPerception::headPose(int64_t mlTime) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    load();
+    startTrackers();
+  }
+  if (!headFrameKnown_ || getSnapshot_ == nullptr || releaseSnapshot_ == nullptr || getTransform_ == nullptr) {
+    return Pose::unknown();
+  }
+  MLSnapshot* snapshot = nullptr;
+  if (reinterpret_cast<SnapshotFn>(getSnapshot_)(mlTime, &snapshot) != 0 || snapshot == nullptr) {
+    return Pose::unknown();
+  }
+  MLTransform t{};
+  const MLResult result = reinterpret_cast<TransformFn>(getTransform_)(snapshot, &headFrame_, &t);
+  reinterpret_cast<ReleaseFn>(releaseSnapshot_)(snapshot);
+  if (result != 0) {
+    return Pose::unknown();
+  }
+  return {{t.position.x, t.position.y, t.position.z},
+          {t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w}};
+}
+
 void prepareMlPerception() { MlPerception::get().prepare(); }
 int64_t mlTimeToMonotonicNs(int64_t mlTime) {
   return MlPerception::get().mlTimeToMonotonicNs(mlTime);
@@ -141,5 +195,6 @@ int64_t mlTimeToMonotonicNs(int64_t mlTime) {
 bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation) {
   return MlPerception::get().rgbCameraPose(mlTime, position, orientation);
 }
+Pose mlHeadPose(int64_t mlTime) { return MlPerception::get().headPose(mlTime); }
 
 }  // namespace ml2rec

@@ -1,5 +1,7 @@
 #include "fake_video.h"
 
+#include "fake_openxr.h"
+
 #include <atomic>
 #include <cstring>
 #include <deque>
@@ -194,6 +196,7 @@ class FakeCamera : public ml2rec::Camera {
       if (options_.resultsStopAfterNs == 0 || now - startNs < options_.resultsStopAfterNs) {
         ml2rec::FrameMeta meta;
         meta.captureTNs = now - 20000000;
+        meta.captureMlTimeNs = meta.captureTNs + kMlTimeOffsetNs;
         meta.rawTimeNs = now;
         meta.arrivalTNs = now;
         meta.frameNumber = n++;
@@ -258,5 +261,11 @@ std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec::Vid
 }
 void prepareMlPerception() {}
 bool rgbCameraPose(int64_t, Vec3f*, Quatf*) { return false; }
+Pose mlHeadPose(int64_t mlTime) {
+  // As the fake runtime turns the head.
+  const XrTime t = mlTime - fake_video::kMlTimeOffsetNs + fake_xr::gXrOffsetNs;
+  const XrQuaternionf q = fake_xr::yaw(fake_xr::headYaw(t) + fake_video::kMlworldYaw);
+  return {{fake_video::kMlworldShiftM, 1.6f, 0}, {q.x, q.y, q.z, q.w}};
+}
 
 }  // namespace ml2rec

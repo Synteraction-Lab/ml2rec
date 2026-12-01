@@ -93,7 +93,7 @@ their `label`.
 | `bitrate_bps` | uint32 | The encoder's target; 0 for frames the caller encoded without giving one. |
 | `description` | string |  |
 
-### ImageData (version 1)
+### ImageData (version 2)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -118,6 +118,10 @@ their `label`.
 | `pose_valid` | bool |  |
 | `T_mlworld_camera_txyz_m` | float32[3] |  |
 | `T_mlworld_camera_qxyzw` | float32[4] |  |
+| `T_world_head_txyz_m` | float32[3] | The head at the frame's capture time. With the next pose it links `world` to `mlworld`: `T_world_camera = T_world_head * inverse(T_mlworld_head) * T_mlworld_camera`. NaN if the head was not tracked, and for frames without an MLTime. |
+| `T_world_head_qxyzw` | float32[4] |  |
+| `T_mlworld_head_txyz_m` | float32[3] | The same head at the same time, as Magic Leap's perception gives it. |
+| `T_mlworld_head_qxyzw` | float32[4] |  |
 
 ### EyeGazeConfig (version 1)
 

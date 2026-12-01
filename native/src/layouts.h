@@ -44,7 +44,7 @@ struct ImageConfig : public vrs::AutoDataLayout {
 };
 
 struct ImageData : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 1;
+  static constexpr uint32_t kVersion = 2;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
   // What capture_timestamp_ns is: a CaptureTimeSource.
   vrs::DataPieceValue<uint8_t> captureTimeSource{"capture_time_source"};
@@ -69,6 +69,11 @@ struct ImageData : public vrs::AutoDataLayout {
   vrs::DataPieceValue<vrs::Bool> poseValid{"pose_valid"};
   vrs::DataPieceValue<vrs::Point3Df> tMlworldCameraTxyz{"T_mlworld_camera_txyz_m"};
   vrs::DataPieceValue<vrs::Point4Df> tMlworldCameraQxyzw{"T_mlworld_camera_qxyzw"};
+  // The head at the exposure, in both worlds: what links them.
+  vrs::DataPieceValue<vrs::Point3Df> tWorldHeadTxyz{"T_world_head_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tWorldHeadQxyzw{"T_world_head_qxyzw"};
+  vrs::DataPieceValue<vrs::Point3Df> tMlworldHeadTxyz{"T_mlworld_head_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tMlworldHeadQxyzw{"T_mlworld_head_qxyzw"};
   vrs::AutoDataLayoutEnd end;
 };
 

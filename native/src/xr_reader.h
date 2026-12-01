@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 #include <shared_mutex>
 
@@ -16,6 +17,16 @@ struct Vec3f {
 };
 struct Quatf {
   float x = 0, y = 0, z = 0, w = 1;
+};
+
+struct Pose {
+  Vec3f position;
+  Quatf orientation;
+  // All NaN.
+  static constexpr Pose unknown() {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    return {{nan, nan, nan}, {nan, nan, nan, nan}};
+  }
 };
 
 // The pose's -Z axis: OpenXR looks down it.
@@ -123,6 +134,8 @@ class XrReader {
   bool readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out);
   bool readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out);
   bool readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out);
+  // The head's pose in the app space at a time on CLOCK_MONOTONIC; unknown unless it was tracked.
+  Pose headPoseAt(int64_t tNs);
   bool staticData(uint64_t generation, float* eyeWidthMax, float* eyeHeightMax);
   // The next read starts the tracker again.
   void releaseEyeTracker();

@@ -31,7 +31,11 @@
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
-        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "outputs": {
+          "wanted": [],
+          "supported": ["gaze_ray_in_world", "fixations"],
+          "unsupported": {"gaze_point_in_rgb_cv": ["rgb_cv"], "gaze_point_in_rgb_mr": ["rgb_mr"]}
+        },
         "warnings": []
       }
     },
@@ -62,7 +66,12 @@
         "outputs": {
           "wanted": [],
           "supported": [],
-          "unsupported": {"gaze_ray_in_world": ["eye_gaze", "head_pose"], "fixations": ["eye_gaze", "head_pose"]}
+          "unsupported": {
+            "gaze_ray_in_world": ["eye_gaze", "head_pose"],
+            "gaze_point_in_rgb_cv": ["eye_gaze", "head_pose", "rgb_cv"],
+            "gaze_point_in_rgb_mr": ["eye_gaze", "head_pose", "rgb_mr"],
+            "fixations": ["eye_gaze", "head_pose"]
+          }
         },
         "warnings": []
       }
@@ -112,7 +121,11 @@
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
-        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "outputs": {
+          "wanted": [],
+          "supported": ["gaze_ray_in_world", "gaze_point_in_rgb_cv", "gaze_point_in_rgb_mr", "fixations"],
+          "unsupported": {}
+        },
         "warnings": []
       }
     },
@@ -153,7 +166,11 @@
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
-        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "outputs": {
+          "wanted": [],
+          "supported": ["gaze_ray_in_world", "gaze_point_in_rgb_cv", "fixations"],
+          "unsupported": {"gaze_point_in_rgb_mr": ["rgb_mr"]}
+        },
         "warnings": []
       }
     },
@@ -206,7 +223,11 @@
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
-        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "outputs": {
+          "wanted": [],
+          "supported": ["gaze_ray_in_world", "gaze_point_in_rgb_cv", "gaze_point_in_rgb_mr", "fixations"],
+          "unsupported": {}
+        },
         "warnings": []
       }
     },
@@ -255,7 +276,11 @@
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
-        "outputs": {"wanted": [], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "outputs": {
+          "wanted": [],
+          "supported": ["gaze_ray_in_world", "gaze_point_in_rgb_cv", "gaze_point_in_rgb_mr", "fixations"],
+          "unsupported": {}
+        },
         "warnings": []
       }
     },
@@ -286,7 +311,12 @@
         "outputs": {
           "wanted": [],
           "supported": [],
-          "unsupported": {"gaze_ray_in_world": ["eye_gaze", "head_pose"], "fixations": ["eye_gaze", "head_pose"]}
+          "unsupported": {
+            "gaze_ray_in_world": ["eye_gaze", "head_pose"],
+            "gaze_point_in_rgb_cv": ["eye_gaze", "head_pose", "rgb_cv"],
+            "gaze_point_in_rgb_mr": ["eye_gaze", "head_pose", "rgb_mr"],
+            "fixations": ["eye_gaze", "head_pose"]
+          }
         },
         "warnings": []
       }
@@ -322,7 +352,11 @@
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
-        "outputs": {"wanted": ["gaze_ray_in_world"], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "outputs": {
+          "wanted": ["gaze_ray_in_world"],
+          "supported": ["gaze_ray_in_world", "fixations"],
+          "unsupported": {"gaze_point_in_rgb_cv": ["rgb_cv"], "gaze_point_in_rgb_mr": ["rgb_mr"]}
+        },
         "warnings": []
       }
     },
@@ -356,7 +390,11 @@
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
-        "outputs": {"wanted": ["fixations"], "supported": ["gaze_ray_in_world", "fixations"], "unsupported": {}},
+        "outputs": {
+          "wanted": ["fixations"],
+          "supported": ["gaze_ray_in_world", "fixations"],
+          "unsupported": {"gaze_point_in_rgb_cv": ["rgb_cv"], "gaze_point_in_rgb_mr": ["rgb_mr"]}
+        },
         "warnings": [
           "outputs.fixations: better with imu_left_accelerometer, imu_left_gyroscope, imu_right_accelerometer, imu_right_gyroscope"
         ]
@@ -366,6 +404,14 @@
       "name": "an output never adds the eye tracker",
       "config": {"version": 1, "streams": {}, "outputs": ["gaze_ray_in_world"]},
       "errors": ["outputs.gaze_ray_in_world: needs eye_gaze, which is never switched on by itself: add it"]
+    },
+    {
+      "name": "an output never adds a camera",
+      "config": {"version": 1, "streams": {"eye_gaze": {}}, "outputs": ["gaze_point_in_rgb_cv", "gaze_point_in_rgb_mr"]},
+      "errors": [
+        "outputs.gaze_point_in_rgb_cv: needs rgb_cv, which is never switched on by itself: add it",
+        "outputs.gaze_point_in_rgb_mr: needs rgb_mr, which is never switched on by itself: add it"
+      ]
     },
     {
       "name": "an unknown preset",
@@ -460,7 +506,12 @@
         "outputs": {
           "wanted": [],
           "supported": [],
-          "unsupported": {"gaze_ray_in_world": ["eye_gaze"], "fixations": ["eye_gaze"]}
+          "unsupported": {
+            "gaze_ray_in_world": ["eye_gaze"],
+            "gaze_point_in_rgb_cv": ["eye_gaze"],
+            "gaze_point_in_rgb_mr": ["eye_gaze", "rgb_mr"],
+            "fixations": ["eye_gaze"]
+          }
         },
         "warnings": []
       }

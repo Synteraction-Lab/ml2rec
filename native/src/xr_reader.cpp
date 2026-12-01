@@ -485,4 +485,17 @@ bool XrReader::readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out) 
   return true;
 }
 
+Pose XrReader::headPoseAt(int64_t tNs) {
+  constexpr XrSpaceLocationFlags kTracked =
+      XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
+      XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+  const uint64_t generation = this->generation();
+  XrHeadSample sample;
+  if (!readHead(generation, monotonicNsToXrTime(tNs), &sample) ||
+      (sample.locationFlags & kTracked) != kTracked) {
+    return Pose::unknown();
+  }
+  return {sample.position, sample.orientation};
+}
+
 }  // namespace ml2rec

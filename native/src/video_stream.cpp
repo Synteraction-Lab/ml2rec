@@ -55,7 +55,8 @@ VideoStream::VideoStream(const VideoConfig& config)
   setTag("raw_time_clock", cfg_.source == VideoSource::kCamera2
                                ? "Camera2 SENSOR_TIMESTAMP, source UNKNOWN"
                                : "given by the caller");
-  setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world)");
+  setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world); "
+                       "T_world_head in the OpenXR app space, T_mlworld_head from MLSnapshotGetTransform");
   setTag("intrinsics_order", "ML2 order: width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3");
   addLayout(Record::Type::CONFIGURATION, config_);
   addLayout(Record::Type::DATA, data_, vrs::ContentBlock(vrs::ImageFormat::VIDEO));
@@ -186,6 +187,10 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
   data_.poseValid.set(meta.poseValid);
   data_.tMlworldCameraTxyz.set(p3(meta.position));
   data_.tMlworldCameraQxyzw.set(q4(meta.orientation));
+  data_.tWorldHeadTxyz.set(p3(meta.headInWorld.position));
+  data_.tWorldHeadQxyzw.set(q4(meta.headInWorld.orientation));
+  data_.tMlworldHeadTxyz.set(p3(meta.headInMlworld.position));
+  data_.tMlworldHeadQxyzw.set(q4(meta.headInMlworld.orientation));
   const vrs::DataSourceChunk picture(data, size);
   if (keyframe && !codecConfig_.empty() && firstNalType(data, size) != kVps) {
     writeData(meta.captureTNs, data_, vrs::DataSourceChunk(codecConfig_), picture);

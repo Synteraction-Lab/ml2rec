@@ -116,7 +116,8 @@ def gaze_in_video(
     video = rec.table(label)
     links = []
     for name, given in (("T_world_head", T_world_head), ("T_mlworld_head", T_mlworld_head)):
-        if given is None and f"{name}_qxyzw" not in video:
+        # A column full of NaN is as good as none: nothing in the recording links the two.
+        if given is None and not np.isfinite(video.get(f"{name}_qxyzw", np.nan)).any():
             raise UnsupportedError(
                 f"{output} needs the head's pose in `world` and in `mlworld` at each frame's "
                 f"exposure, which links the gaze to the camera. {label} has no {name}, and none "

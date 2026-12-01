@@ -33,6 +33,12 @@ class Install {
   ~Install();
 };
 
+// MLTime, which the cameras give: ahead of the monotonic clock by this much.
+constexpr int64_t kMlTimeOffsetNs = 37000000000LL;
+// The head in Magic Leap's world: turned from its pose in OpenXR's by this much, and moved.
+constexpr float kMlworldYaw = 0.7f;
+constexpr float kMlworldShiftM = 2.5f;
+
 // What the cameras and encoders were told to do, in order, such as "rgb_cv camera closed".
 std::vector<std::string> events();
 int violations();

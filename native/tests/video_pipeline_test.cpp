@@ -10,7 +10,10 @@
 #include <thread>
 #include <vector>
 
+#include <vrs/DataLayout.h>
+#include <vrs/DataPieces.h>
 #include <vrs/RecordFileReader.h>
+#include <vrs/RecordFormatStreamPlayer.h>
 
 #include "fake_openxr.h"
 #include "fake_video.h"
@@ -127,6 +130,47 @@ TEST_F(VideoPipeline, RecordsTwoCameras) {
 }
 
 // Waking for nothing costs the main app.
+// Every frame has the head's pose in both worlds, at its own exposure.
+TEST_F(VideoPipeline, LinksTheTwoWorldsInEveryFrame) {
+  struct Poses : vrs::RecordFormatStreamPlayer {
+    std::vector<int64_t> times;
+    std::vector<vrs::Point4Df> world, mlworld;
+    std::vector<float> mlworldX;
+    bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+      if (r.recordType == vrs::Record::Type::DATA) {
+        times.push_back(dl.findDataPieceValue<int64_t>("capture_timestamp_ns")->get());
+        world.push_back(dl.findDataPieceValue<vrs::Point4Df>("T_world_head_qxyzw")->get());
+        mlworld.push_back(dl.findDataPieceValue<vrs::Point4Df>("T_mlworld_head_qxyzw")->get());
+        mlworldX.push_back(dl.findDataPieceValue<vrs::Point3Df>("T_mlworld_head_txyz_m")->get().x());
+      }
+      return true;
+    }
+  } poses;
+  fake_video::Install fakes;
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(1000);
+  stopWhileTimeGoesOn(clock);
+  destroy();
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path_), 0);
+  for (auto id : reader.getStreams()) {
+    if (reader.getTag(id, "label") == "rgb_cv") reader.setStreamPlayer(id, &poses);
+  }
+  reader.readAllRecords();
+  ASSERT_GE(poses.times.size(), 25u);
+  const auto yawOf = [](const vrs::Point4Df& q) { return 2 * std::atan2(q.y(), q.w()); };
+  for (size_t i = 0; i < poses.times.size(); ++i) {
+    const float expected = fake_xr::headYaw(poses.times[i] + fake_xr::gXrOffsetNs);
+    EXPECT_NEAR(std::remainder(yawOf(poses.world[i]) - expected, 2 * M_PI), 0, 1e-4) << i;
+    EXPECT_NEAR(std::remainder(yawOf(poses.mlworld[i]) - expected - fake_video::kMlworldYaw, 2 * M_PI), 0, 1e-4);
+    EXPECT_EQ(poses.mlworldX[i], fake_video::kMlworldShiftM);
+  }
+}
+
 TEST_F(VideoPipeline, AsksForOutputOncePerFrame) {
   fake_video::Install fakes;
   ml2rec::ManualClock clock;

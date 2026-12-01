@@ -80,5 +80,7 @@ std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig
 void prepareMlPerception();
 // The RGB camera's pose in Magic Leap's world. False if unavailable.
 bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation);
+// The head's pose in Magic Leap's world, up to about 400 ms back. Unknown if unavailable.
+Pose mlHeadPose(int64_t mlTime);
 
 }  // namespace ml2rec

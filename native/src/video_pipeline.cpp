@@ -32,6 +32,14 @@ int64_t toMonotonic(int64_t raw, uint32_t source) {
   }
 }
 
+// Links the world of the gaze to the world of the camera's pose, which no call converts.
+void addHeadPoses(FrameMeta* meta) {
+  if (meta->captureMlTimeNs != 0) {
+    meta->headInWorld = XrReader::get().headPoseAt(meta->captureTNs);
+    meta->headInMlworld = mlHeadPose(meta->captureMlTimeNs);
+  }
+}
+
 }  // namespace
 
 VideoPipeline::VideoPipeline(VideoStream& stream)
@@ -134,6 +142,7 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
     c.framesDropped++;
     return ML2REC_ERR_STATE;
   }
+  addHeadPoses(&meta);
   const ptrdiff_t buffer = encoder_->fillInput(f);
   if (buffer < 0) {
     c.framesDropped++;
@@ -151,7 +160,13 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
     matcher_.lost();
     return;
   }
-  guardThread("capture result", [&] { matcher_.captured(ptsUs, meta); }, [this] { stream_.fail(); });
+  guardThread("capture result",
+              [&] {
+                FrameMeta withPoses = meta;
+                addHeadPoses(&withPoses);
+                matcher_.captured(ptsUs, withPoses);
+              },
+              [this] { stream_.fail(); });
 }
 
 void VideoPipeline::onCaptureLost() { matcher_.lost(); }

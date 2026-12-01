@@ -27,6 +27,9 @@ struct FrameMeta {
   bool poseValid = false;
   Vec3f position;
   Quatf orientation;
+  // The head at the capture time, in OpenXR's app space and in Magic Leap's world. NaN where unknown.
+  Pose headInWorld = Pose::unknown();
+  Pose headInMlworld = Pose::unknown();
 };
 
 // ML2's Camera2 ids: 1 is the CV stream, 3 the mixed reality composite.
