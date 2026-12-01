@@ -164,6 +164,20 @@ def _check_imu_values(rec: Recording, label: str, r: StreamResult, thresholds: d
             r.flag("WARN", f"the acceleration is {norm:.1f} m/s2 in the median, without gravity?")
 
 
+def _report_rates(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
+    """Rates that depend on the wearer or the app are reported, never judged."""
+    if not r.measured_rate_hz:
+        return
+    if label == "eye_gaze":
+        ok, _ = _valid_masks(rec, label)["gaze"]
+        r.flag("PASS", f"{np.mean(ok) * r.measured_rate_hz:.2f} usable gaze samples/s")
+    if label == "unity_frame":
+        limit = thresholds["slow_frame_ms"]
+        slow = int(np.sum(np.diff(_times(rec, label)) > limit * 1e6))
+        rate = f"{r.measured_rate_hz:.2f} app frames/s"
+        r.flag("PASS", f"{rate}, {slow} longer than {limit:g} ms")
+
+
 def _check_lag(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
     t = rec.table(label)
     source = t.get("capture_time_source")
@@ -320,6 +334,7 @@ def check_stream(
         if dropped > (thresholds["video_edge_drops"] if at_an_end else 0):
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
     _check_validity(rec, label, r, thresholds)
+    _report_rates(rec, label, r, thresholds)
     _check_lag(rec, label, r, thresholds)
     if label.startswith("time_"):
         _check_clock(rec, label, r, thresholds)

@@ -513,6 +513,25 @@ def test_every_short_limit_is_looser():
         assert short["valid_fraction"][name]["fail"] == limits["fail"]
 
 
+def test_the_app_frame_rate_is_reported_and_never_judged(synthetic, monkeypatch):
+    def edit(t):
+        late = np.cumsum(np.isin(np.arange(len(t["record_timestamp_s"])), [20, 50, 51]))
+        return {**t, "capture_timestamp_ns": t["capture_timestamp_ns"] + late * 8_400_000}
+
+    with_table(monkeypatch, "unity_frame", edit)  # three frames of 25.07 ms
+    r = result(synthetic, "unity_frame")
+    assert r.status == "PASS"
+    t = Recording(synthetic).table("unity_frame")["capture_timestamp_ns"]
+    rate = (len(t) - 1) / (t[-1] - t[0]) * 1e9
+    assert r.messages == [f"PASS: {rate:.2f} app frames/s, 3 longer than 25 ms"]
+
+
+def test_the_usable_gaze_rate_is_reported(synthetic, monkeypatch):
+    with_table(monkeypatch, "eye_gaze", lambda t: changed(t, gaze_confidence=[2, 1, 1, 1, 0]))
+    r = result(synthetic, "eye_gaze")
+    assert any("PASS: 48." in m and "usable gaze samples/s" in m for m in r.messages)
+
+
 def test_settings_without_short_clips_work(synthetic):
     thresholds = check_module.load_thresholds()
     del thresholds["short_clip"]

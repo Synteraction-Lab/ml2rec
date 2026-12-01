@@ -16,6 +16,7 @@
   "drop_fraction_fail": 0.05,
   "video_min_rate_fraction": 0.9833,
   "video_rate_min_s": 1.0,
+  "slow_frame_ms": 25.0,
   "edge_missing_s": 3.0,
   "video_edge_drops": 1,
   "blank_contrast": 2.0,
