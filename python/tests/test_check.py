@@ -367,21 +367,25 @@ def test_a_stream_that_misses_the_start_or_the_end_fails(synthetic, monkeypatch,
     assert any(("starts" if part == "start" else "ends") in m for m in r.messages)
 
 
-def test_time_pairs_that_go_on_while_the_cameras_close_are_no_missing_end(synthetic, monkeypatch):
+@pytest.mark.parametrize(("seconds", "warns"), [(2, False), (5, True), (-5, True)])
+def test_time_pairs_alone_warn_and_make_no_missing_end(synthetic, monkeypatch, seconds, warns):
+    """While the cameras close slowly, for example. The other streams lost nothing."""
+
     def edit(t):
-        n = len(t["record_timestamp_s"])
-        late = np.arange(1, 6) * 10**9
-        return {
-            **t,
-            **{
-                k: np.append(t[k], t[k][-1] + late)
-                for k in ("monotonic_timestamp_ns", "domain_timestamp_ns")
-            },
-            "record_timestamp_s": np.append(t["record_timestamp_s"], np.zeros(5) + n),
-        }
+        more = np.arange(1, abs(seconds) + 1) * 10**9
+        keys = ("monotonic_timestamp_ns", "domain_timestamp_ns")
+        if seconds > 0:
+            longer = {k: np.append(t[k], t[k][-1] + more) for k in keys}
+        else:
+            longer = {k: np.append(t[k][0] - more[::-1], t[k]) for k in keys}
+        s = np.zeros(len(longer[keys[0]]))
+        return {**t, **longer, "record_timestamp_s": s}
 
     with_table(monkeypatch, "time_XR_TIME", edit)
-    assert not any("ends" in m for r in check(synthetic).streams for m in r.messages)
+    found = check(synthetic)
+    assert not any("ends" in m or "starts" in m for r in found.streams for m in r.messages)
+    assert any("only the time pairs" in m for m in found.messages) == warns
+    assert found.status == "FAIL"  # the counters say that the file had fewer pairs
 
 
 @pytest.mark.parametrize("every_frame", [False, True])

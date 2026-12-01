@@ -417,6 +417,20 @@ def check_stream(
     return r
 
 
+def _time_pairs_alone_s(rec: Recording, span_ns: tuple[int, int] | None) -> float:
+    """How long the time pairs run before the first or after the last sample of the rest.
+
+    A slow camera does that at a stop, and so does losing every other stream.
+    """
+    pairs = [_times(rec, s.label) for s in rec.streams if s.label.startswith("time_")]
+    pairs = [t for t in pairs if len(t)]
+    if not pairs or span_ns is None:
+        return 0.0
+    before = span_ns[0] - min(t.min() for t in pairs)
+    after = max(t.max() for t in pairs) - span_ns[1]
+    return float(max(before, after)) * 1e-9
+
+
 def check(
     path: str | Path, thresholds: dict | None = None, every_frame: bool = False
 ) -> CheckResult:
@@ -444,6 +458,10 @@ def check(
     times = [_times(rec, s.label) for s in rec.streams if s.in_span]
     times = [t for t in times if len(t)]
     span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None
+    alone = _time_pairs_alone_s(rec, span)
+    if alone > thresholds["edge_missing_s"]:
+        messages.append(f"WARN: for {alone:.1f} s only the time pairs were recorded")
+        status = max(status, "WARN", key=LEVELS.index)
     thresholds = _for_length(thresholds, span)
     results = []
     for label in labels:
