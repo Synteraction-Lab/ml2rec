@@ -4,6 +4,7 @@ A recording that was not stopped cleanly fails: its end is missing, whatever the
 So does a stream with fewer records than the core wrote.
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
+A few single samples that the eye tracker skipped are listed as gaps and pass.
 Video is decoded in a sample of its keyframe groups, or all of it on request.
 A clock that steps against the recording's own is a warning.
 A stream that recorded nothing, misses the start or the end of the recording, or holds mostly blank
@@ -224,9 +225,16 @@ def check_stream(
         r.gap_drops = int(np.sum(np.rint(gaps[long] / period) - 1))
         expected = len(unique) + r.gap_drops
         fraction = r.gap_drops / max(expected, 1)
+        # The eye tracker skips a sample now and then, never two in a row.
+        skips_ok = thresholds.get("tracker_skips_ok", {}).get(label, 0)
+        few_skips = (
+            skips_ok > 0
+            and r.gap_drops == np.sum(long)
+            and r.gap_drops <= max(1, skips_ok * expected)
+        )
         if fraction > thresholds["drop_fraction_fail"]:
             r.flag("FAIL", f"{r.gap_drops} samples missing ({fraction:.1%})")
-        elif fraction > thresholds["drop_fraction_warn"]:
+        elif fraction > thresholds["drop_fraction_warn"] and not few_skips:
             r.flag("WARN", f"{r.gap_drops} samples missing ({fraction:.1%})")
         median = float(np.median(gaps))
         error = abs(median - period) / period

@@ -4,6 +4,7 @@
   "gap_factor_by_stream": { "gaze_behavior": 1.5 },
   "rate_tolerance": 0.10,
   "drop_fraction_warn": 0.0,
+  "tracker_skips_ok": { "eye_gaze": 0.0002, "gaze_behavior": 0.0002 },
   "drop_fraction_fail": 0.05,
   "edge_missing_s": 3.0,
   "video_edge_drops": 1,

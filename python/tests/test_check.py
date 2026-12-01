@@ -143,21 +143,46 @@ def test_every_frame_finds_damage_the_sample_misses(synthetic, monkeypatch):
     assert (sample.status, full.status) == ("PASS", "FAIL")
 
 
-@pytest.mark.parametrize("label", ["head_pose", "eye_gaze", "gaze_behavior"])
-def test_one_missing_sample_is_a_warning(synthetic, monkeypatch, label):
-    """Even in a recording so long that it is a tiny part."""
+def without(monkeypatch, label, missing, n=2000):
+    """The recording's stream, made n samples long, without some of them."""
 
     def edit(t):
-        n = 2000
         rows = np.arange(n) % len(t["record_timestamp_s"])
         times = int(t[TIME_OF[label]][0]) + np.rint(np.arange(n) * 1e9 / 60).astype(np.int64)
         t = {k: [v[i] for i in rows] if isinstance(v, list) else v[rows] for k, v in t.items()}
-        return keep({**t, TIME_OF[label]: times}, np.arange(n) != 50)
+        return keep({**t, TIME_OF[label]: times}, ~np.isin(np.arange(n), missing))
 
     with_table(monkeypatch, label, edit)
-    r = result(synthetic, label)
+
+
+def gap_messages(r):
+    return [m for m in r.messages if "samples missing" in m]
+
+
+def test_one_missing_head_pose_is_a_warning(synthetic, monkeypatch):
+    """Even in a recording so long that it is a tiny part."""
+    without(monkeypatch, "head_pose", [50])
+    r = result(synthetic, "head_pose")
     assert r.gap_drops == 1
-    assert "WARN: 1 samples missing (0.1%)" in r.messages
+    assert gap_messages(r) == ["WARN: 1 samples missing (0.1%)"]
+
+
+@pytest.mark.parametrize("label", ["eye_gaze", "gaze_behavior"])
+@pytest.mark.parametrize(
+    ("missing", "n", "warns"),
+    [
+        ([50], 180, False),  # one in three seconds
+        ([50, 90], 2000, True),
+        ([50, 51], 36000, True),  # in a row: not the tracker
+        (list(range(100, 30000, 4500)), 36000, False),  # 7 in ten minutes
+        (list(range(100, 30000, 3500)), 36000, True),  # 9
+    ],
+)
+def test_a_few_skips_of_the_eye_tracker_pass(synthetic, monkeypatch, label, missing, n, warns):
+    without(monkeypatch, label, missing, n)
+    r = result(synthetic, label)
+    assert r.gap_drops == len(missing)
+    assert bool(gap_messages(r)) == warns
 
 
 def test_settings_without_gap_factors_by_stream_work(synthetic):
