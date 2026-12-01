@@ -45,9 +45,9 @@ The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last releas
 | World cameras ×3, grey 1016×1016, fisheye intrinsics, exposure | Pixel Sensor `/pixelsensor/world/*` | 30 fps per exposure stream | XrTime | CAMERA |
 | Depth (ToF): radial depth, confidence, flags | Pixel Sensor `/pixelsensor/depth/center` | short range 60 Hz (0.2–0.9 m); long range 5 Hz (≤4.5–7.5 m) | XrTime | DEPTH_CAMERA |
 | Eye cameras ×4, IR 400×400 | Pixel Sensor `/pixelsensor/eye/*` (experimental) | 30 Hz | XrTime | EYE_CAMERA |
-| Headset IMU ×2 (accelerometer, gyro; left and right) | NDK `ASensorManager` event queue | 1024 Hz each, measured | its own clock, not BOOTTIME | — |
+| Headset IMU ×2 (accelerometer, gyro; left and right) | NDK `ASensorManager` event queue | 1024 Hz each, measured | MLTime, measured | — |
 | Headset magnetometers ×2 | NDK `ASensorManager` event queue | no data while the compass is uncalibrated; untested after Compass Calibration | expected as the IMU | — |
-| Headset pressure and ambient light | NDK `ASensorManager` event queue | 3.6 Hz and 4 Hz, measured | close to the IMU's, with an offset of its own | — |
+| Headset pressure and ambient light | NDK `ASensorManager` event queue | 3.6 Hz and 4 Hz, measured | close to the IMU's (MLTime), with an offset of its own | — |
 | Microphones | `MLAudioInput` / Unity `Microphone` | 16 or 48 kHz | Android audio clock | RECORD_AUDIO |
 | Scene mesh with per-vertex confidence | `MagicLeapMeshingFeature` | incremental | none | SPATIAL_MAPPING |
 | Markers (ArUco, AprilTag, QR) with 6DoF pose | `MagicLeapMarkerUnderstandingFeature` | 30 fps | XrTime | MARKER_TRACKING |
@@ -83,8 +83,8 @@ Everything raw at once is about 175 MB/s, or ~630 GB/h, against a 256 GB disk an
 
 **Clocks.**
 - XrTime maps to CLOCK_MONOTONIC with `MagicLeapFeature.ConvertXrTimeToSystemTime`. On the test headset the two were equal.
-- The MLTime in Camera2's vendor tags is a different clock, although the SDK calls MLTime and XrTime synonymous. On the test headset it ran about 8 s ahead of CLOCK_MONOTONIC and drifted by a rate that varied between recordings (`docs/measurements/device-feasibility.md`). Never mix it with XrTime. The core converts each frame's time when it is captured, with `MLTimeConvertMLTimeToSystemTime`. Other sources of MLTime are unmeasured.
-- Android sensors are documented as CLOCK_BOOTTIME (MONOTONIC plus time spent suspended). On ML2 the IMU's clock ran 30-37 s ahead of BOOTTIME, by a different amount after each boot, and drifted about 10-20 ppm, so it needs its own fit (section 4.5). Around one sleep its offset changed by thousands of seconds. Camera2 reports the timestamp source UNKNOWN.
+- The MLTime in Camera2's vendor tags is a different clock, although the SDK calls MLTime and XrTime synonymous. On the test headset it ran about 8 s ahead of CLOCK_MONOTONIC and drifted by a rate that varied between recordings (`docs/measurements/device-feasibility.md`). Never mix it with XrTime. The core converts each frame's time when it is captured, with `MLTimeConvertMLTimeToSystemTime`.
+- Android sensors are documented as CLOCK_BOOTTIME (MONOTONIC plus time spent suspended). On ML2 the headset IMU's are MLTime instead: over 10 minutes its offset (29.87 s) and drift (5.3 ppm) were those of Camera2's MLTime, and converted with `MLTimeConvertMLTimeToSystemTime` every batch arrives 6.4 ms or more after its newest sample, also after a sleep (25 s, USB in) and a reboot, which changed the offset to 7.98 s. The conversion takes about 1 µs. A real suspend is untested. Camera2 reports the timestamp source UNKNOWN.
 - Unity time has no documented mapping, so it is logged against MONOTONIC every frame.
 - `MLTime.ConvertSystemTimeToMLTime` in SDK 2.6.0 has a nanosecond bug, so avoid it.
 - The SDK wrapper evaluates eye poses at the *next predicted display time* in app space, not at the sample time (`MagicLeapEyeTracker.cs:166-167`).
@@ -192,7 +192,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 | World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/video or image/raw grey8 | image layouts plus exposure stream index (M3) |
 | Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | image layouts (M3) |
 | Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | image layouts plus range mode (M3) |
-| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; raw sensor time kept; an IMU batch's record time is its arrival time (decision 22) (IMU in M1, magnetometer in M2) |
+| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; raw sensor time kept; an IMU batch's record time is its newest sample's (decision 22) (IMU in M1, magnetometer in M2) |
 | Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (M3) |
 | Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
 | Gaze behaviour | `GazeRecordableClass` (373-2), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
@@ -299,7 +299,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - **Sensor thread** for pushed sensors (headset IMU and the other Android sensors): writes batches.
 - **Drain threads** for encoded video, and their own threads for blocking image sensors and audio.
 - **No collector thread:** streams batch at the source and write to VRS directly.
-- **Time:** raw time is always kept; the IMU's own clock gets a live estimate and a final offline fit.
+- **Time:** raw time is always kept; IMU times are MLTime and are converted as the batch arrives (decision 22).
 
 Tested on the headset (throwaway prototype and sensor tests, one headset, runs of 25 s to 3 min):
 
@@ -312,10 +312,11 @@ Tested on the headset (throwaway prototype and sensor tests, one headset, runs o
 | Whole-headset CPU | no measurable change |
 | Headset IMUs, pressure and light together, 3 min | IMUs 1024 Hz with none missing; pressure 3.6 Hz; light 4 Hz |
 | Headset magnetometers | no data; the driver asks for calibration |
-| IMU clock | drifts about 9 ppm; its offset jumps around sleep |
+| Gyroscope against head pose, 90 s of head turns, worn | delay 0.2 ms, 99.95 % of the turning explained; coherence above 0.99 to 15 Hz, 0.8 at 20 Hz, none from 40 Hz: the head hardly moved there, so it does not show whether head poses at 500 Hz hold more than noise |
+| IMU clock | MLTime; drifts 1 to 17 ppm against CLOCK_MONOTONIC |
 | Rendered pose | Unity submits exactly the `xrLocateViews` poses (1,498 frames); a hook on `xrEndFrame` can record them; a head-pose query matches their orientation, with a position difference of 0.24 mm median, 1.9 mm worst |
 
-Open: whether a Unity frame's recorded display time is one frame early; whether past head poses are real samples or interpolated; long runs, rare stalls and heat; how much warning ML2 gives before sleep.
+Open: whether a Unity frame's recorded display time is one frame early; whether past head poses are real samples or interpolated (the head turns too little above 20 Hz to tell); long runs, rare stalls and heat; how much warning ML2 gives before sleep.
 
 **Encoding, and whether to use VRS `image/video`.**
 - **Video codecs save a lot of space.** H.264/H.265 code each frame against its neighbours, which typically makes them several times smaller than JPEG at similar quality [to measure on ML2 frames]. Only video brings all seven image streams within the disk budget. Raw world cameras alone are 93 MB/s.
@@ -505,7 +506,7 @@ Settled 2026-11-29. M0 is a feasibility stage that lands as many small commits b
 | # | Deliverable | Done when |
 |---|---|---|
 | M0 | **Feasibility: measured** (`docs/measurements/device-feasibility.md`). VRS runs on ML2; the AMD encoder and Camera2 record CV and MR; the eye-pose rule and the eye-field table are settled. The production code is on `main`; the probes and test streams stay on the spike branch | Met 2026-11-29, by a 10-min recording of gaze + RGB CV (H.265) + MR (H.265) that opens in pyvrs, a mid-recording kill test, the frame-accuracy test (CV) and the measured table |
-| M1 | **v0.1, the first public release (MVP).**<br>Core: clock and time pairs, session lifecycle, VRS writer, presets, live health, events API, `Discard()`.<br>Streams: eye gaze (every field ML2 gives), calibration and fit, head pose, RGB CV and MR composite (H.265, per-frame intrinsics and pose), the headset IMU (1024 Hz, with its clock fit), device status, app state and Unity frame timing.<br>Python: reader with time queries, sync, projection, `ml2rec check`, a rewritten Rerun viewer, MP4 export with a frame-time table.<br>Code: the features of the earlier internal capture code, rewritten to the AGENTS.md rules. Docs and AGENTS.md complete | The v0.1 preset runs 30 min at 60 fps with no drops. ≥54 unique valid gaze/s; RGB ≥29.5 fps with every drop counted; interpolated sync residual ≤5 ms; the reprojection error of tag corners is measured and reported against its targets (decision 23). Pause and headset removal are recorded as gaps. `ml2rec check` passes a good file and fails a deliberately broken one. A new app can integrate by following the docs alone. Then tag v0.1.0 and, with approval, make the repo public |
+| M1 | **v0.1, the first public release (MVP).**<br>Core: clock and time pairs, session lifecycle, VRS writer, presets, live health, events API, `Discard()`.<br>Streams: eye gaze (every field ML2 gives), calibration and fit, head pose, RGB CV and MR composite (H.265, per-frame intrinsics and pose), the headset IMU (1024 Hz), device status, app state and Unity frame timing.<br>Python: reader with time queries, sync, projection, `ml2rec check`, a rewritten Rerun viewer, MP4 export with a frame-time table.<br>Code: the features of the earlier internal capture code, rewritten to the AGENTS.md rules. Docs and AGENTS.md complete | The v0.1 preset runs 30 min at 60 fps with no drops. ≥54 unique valid gaze/s; RGB ≥29.5 fps with every drop counted; interpolated sync residual ≤5 ms; the reprojection error of tag corners is measured and reported against its targets (decision 23). Pause and headset removal are recorded as gaps. `ml2rec check` passes a good file and fails a deliberately broken one. A new app can integrate by following the docs alone. Then tag v0.1.0 and, with approval, make the repo public |
 | M2 | **Stream survey and tier B.** Open every remaining stream once (to confirm the stream contract) and measure which combinations run together, including whether the world cameras expose simultaneously. Then face, controller, hands, magnetometer, mesh, markers, each as a tested preset. Also `ml2rec blur` (EgoBlur) for sharing | Each passes its start check and a preset run on the headset (30 min only for the default preset, decision 19); EgoBlur checked on a labelled set of ML2 frames |
 | M3 | **Tier C:** depth, world cameras (tiled H.265), eye cameras, audio (Opus), MR extras, localization and anchors | Same as M2, within the encoder session budget |
 | M4 | **External sync** (required): a two-way Wi-Fi ping and/or LSL writing to the time-pair stream, plus a multi-device session file. **Remote console**: a laptop dashboard for live health, start/stop and multi-device control. **Optional modules:** gaze validation tasks | Sync: a residual against a shared reference event (for example a flash seen by both devices) within a budget set when the milestone starts; optional modules per module |
@@ -627,7 +628,7 @@ Open decisions show the current recommendation in brackets.
 20. **Order of work for v0.1.** **Settled 2026-11-30.** The background-recording restructure (decision 16, section 4.5) is built first, in four steps, each measured on the headset before the next:
    - lifecycle and a bounded writer backlog;
    - the sampler thread, with head pose off the main thread;
-   - the sensor thread, with the headset IMU and its clock estimate, which brings the IMU into v0.1;
+   - the sensor thread, with the headset IMU, which brings the IMU into v0.1;
    - the longer encoder wait.
 
    The registry, presets, events and the other v0.1 work follow. Image sensors, audio and the remaining streams keep their later milestones.
@@ -637,12 +638,13 @@ Open decisions show the current recommendation in brackets.
    - Unity coordinates are converted in one place (Unity world, to tracking space through the XR Origin, to OpenXR axes, to `world`). Nothing is stored in Unity axes.
    - Two things cannot be OpenXR: the camera pose, which comes from Magic Leap's perception API in `mlworld` and is linked to `world` per frame (decision 18), and the MLTime of Camera2, which is a clock of its own and is converted at capture.
    - Rejected: using whatever space the app hands over. OpenXR cannot tell which kind of space that is, and a swap would make poses jump in the middle of a file.
-22. **The time of an IMU batch.** **Settled 2026-12-01.**
-   - The sensor's clock cannot be read on demand, so the record of a batch carries its arrival time on CLOCK_MONOTONIC, labelled as that. It never jumps when the clock estimate settles or a new segment starts.
-   - Every sample keeps its raw time, and the live estimate is stored per batch. The Python reader computes sample times from the offline fit; analysis uses those, never the record time.
+22. **The time of an IMU batch.** **Settled 2026-12-01, revised 2026-12-02.**
+   - The IMU's clock was thought unreadable, so a batch was to carry its arrival time, with an estimate of the clock beside it. It is MLTime, which converts to CLOCK_MONOTONIC with one call.
+   - Every sample carries its time on CLOCK_MONOTONIC and its MLTime. The record's time is its newest sample's.
+   - The conversion is made per batch, from both clocks as they are then. No offset is stored anywhere.
    - The counters count samples, not batches.
-   - The timing rule in `AGENTS.md` gets this exception together with the stream.
-   - Rejected: the live estimate as the record time, which can put batches out of order.
+   - Checked with head turns on the headset: the gyroscopes fit the head pose best when shifted by 0.2 ms, and explain 99.95 % of its turning.
+   - Rejected: estimating the clock from when batches arrive, which needs time to settle, is late by the smallest delivery delay (6.4 ms), and has to detect jumps.
 23. **Accuracy numbers are targets, not limits.** **Settled 2026-12-01** for the projection of known points into the video.
    - Targets at 1440×1080, where a degree is about 20 px: 5 px RMS with the head still, 10 px with the head turning at up to 90°/s, for CV and MR separately.
    - The targets are set before the test. The error is measured on a recording that was not used to fit anything, and published. Missing a target does not block a release; its cause is looked for. No number is tuned until it passes.

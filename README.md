@@ -28,9 +28,9 @@ Made for HCI research: eye-tracking studies, mixed reality interaction, usabilit
 
 | | Streams |
 |---|---|
-| ✅ **Supported** | Eye gaze (combined and per eye), fixation point, pupil diameter, eye openness · gaze behavior (fixation, saccade, pursuit, blink) · head pose and velocity · RGB camera · mixed reality view |
+| ✅ **Supported** | Eye gaze (combined and per eye), fixation point, pupil diameter, eye openness · gaze behavior (fixation, saccade, pursuit, blink) · head pose and velocity · RGB camera · mixed reality view · headset IMU (accelerometer and gyroscope) |
 | 🚧 **v0.1** | Eye calibration and headset fit · device status · app state |
-| 📋 **Planned** | IMU · hands · controller · facial expression · scene mesh · markers · depth · world cameras · eye cameras · microphones · spatial anchors |
+| 📋 **Planned** | Hands · controller · facial expression · scene mesh · markers · depth · world cameras · eye cameras · microphones · spatial anchors |
 
 ## Quick start
 
@@ -44,6 +44,7 @@ using UnityEngine;
 
 var recorder = new Recorder();
 recorder.EnableXrStreams(XrStreams.All); // gaze, gaze behavior, head pose
+recorder.EnableImu(); // accelerometers and gyroscopes
 recorder.AddVideo(VideoOptions.Cv());    // real world
 recorder.AddVideo(VideoOptions.Mr());    // mixed reality
 recorder.Start(Path.Combine(Application.persistentDataPath, "recording.vrs"));

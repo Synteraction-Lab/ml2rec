@@ -1,4 +1,4 @@
-// A recording session: one VRS file, its streams, the housekeeping thread and the sampler.
+// A recording session: one VRS file, its streams, the housekeeping thread, the sampler and the sensor thread.
 #pragma once
 
 #include <atomic>
@@ -15,6 +15,7 @@
 #include <vrs/WriteFileHandler.h>
 
 #include "call_gate.h"
+#include "imu.h"
 #include "sampler.h"
 #include "stop_event.h"
 #include "streams.h"
@@ -36,6 +37,7 @@ class Session {
   int setTag(const std::string& key, const std::string& value);
   int enableXrStreams(uint32_t flags);
   int setHeadPoseRate(double rateHz);
+  int enableImu();
   int addVideo(const ml2rec_video_config& config, int32_t* outStream);
   // Throws AlreadyRecording, and may then be called again later.
   int start(const std::string& path);
@@ -79,6 +81,7 @@ class Session {
   std::map<std::string, std::string> tags_;
   uint32_t xrFlags_ = 0;
   double headPoseRateHz_ = 60;
+  bool imu_ = false;
   WriterBacklog backlog_;
   std::vector<std::unique_ptr<StreamBase>> streams_;
 
@@ -95,6 +98,7 @@ class Session {
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
   Sampler sampler_;
+  SensorThread sensors_;
   StopEvent stopHousekeeping_;
 };
 

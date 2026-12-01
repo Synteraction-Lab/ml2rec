@@ -23,7 +23,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 
 ### Timing
 - Every sample carries `t_ns` (CLOCK_MONOTONIC), derived from the source's own timestamp, plus the raw source time and the name of its clock. Never stamp a sample with "now" when the source provides a time.
-- Convert XrTime with `MagicLeapFeature.ConvertXrTimeToSystemTime`, and the MLTime of Camera2's vendor tags with `MLTimeConvertMLTimeToSystemTime` when the frame is captured: they are different clocks. Never use `MLTime.ConvertSystemTimeToMLTime`: SDK 2.6.0 has a nanosecond bug in it.
+- Convert XrTime with `MagicLeapFeature.ConvertXrTimeToSystemTime`, and MLTime (Camera2's vendor tags, the headset IMU) with `MLTimeConvertMLTimeToSystemTime` when the sample arrives: they are different clocks. Never store an offset between clocks in code; it changes with every boot. Never use `MLTime.ConvertSystemTimeToMLTime`: SDK 2.6.0 has a nanosecond bug in it.
 - Never infer a frame's time from its position in a sequence. Encoded frames are matched to their capture metadata by presentation time. No B-frames.
 - Sync between streams happens offline, by interpolation to the target timestamps. Never pair "latest sample" with "current frame" on the device.
 

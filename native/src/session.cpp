@@ -69,6 +69,15 @@ int Session::setHeadPoseRate(double rateHz) {
   return ML2REC_OK;
 }
 
+int Session::enableImu() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfiguring) {
+    return ML2REC_ERR_STATE;
+  }
+  imu_ = true;
+  return ML2REC_OK;
+}
+
 VideoStream* Session::video(int32_t stream) {
   return stream >= 0 && stream < streamCount() ? dynamic_cast<VideoStream*>(streams_[stream].get())
                                                : nullptr;
@@ -115,6 +124,11 @@ int Session::startStreams(const std::string& path) {
   if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) add<GazeBehaviorStream>();
   if (xrFlags_ & ML2REC_XR_HEAD_POSE) add<HeadPoseStream>(headPoseRateHz_);
   if (xrFlags_ & ML2REC_XR_RENDERED_POSE) add<RenderedPoseStream>();
+  if (imu_) {
+    for (const ImuStream::Sensor& sensor : ImuStream::allowed()) {
+      sensors_.add(add<ImuStream>(sensor));
+    }
+  }
   unity_ = add<UnityFrameStream>();
   boottime_ = add<TimeSyncStream>("BOOTTIME");
   realtime_ = add<TimeSyncStream>("REALTIME");
@@ -165,6 +179,7 @@ int Session::startStreams(const std::string& path) {
   state_ = State::kRunning;
   housekeeping_ = std::thread([this] { housekeeping(); });
   sampler_.start();
+  sensors_.start();
   gate_.open();
   return result;
 }
@@ -173,6 +188,7 @@ int Session::startStreams(const std::string& path) {
 void Session::stopStreams() {
   gate_.close();
   sampler_.stop();
+  sensors_.stop();
   // A camera can take seconds to close, so the streams that stop at once go first: all end together.
   for (const bool cameras : {false, true}) {
     for (int32_t i = 0; i < streamCount(); ++i) {

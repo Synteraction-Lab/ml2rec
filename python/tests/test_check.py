@@ -74,6 +74,204 @@ def test_a_stream_with_only_its_first_and_last_sample_fails(synthetic, monkeypat
     assert any("samples missing" in m for m in r.messages)
 
 
+GYROSCOPE = "imu_left_gyroscope"
+
+
+def with_imu_samples(monkeypatch, edit, label=GYROSCOPE):
+    """`edit` changes the stream's columns, one row per sample; the records keep their sizes."""
+
+    def edit_table(t):
+        ends = np.cumsum([len(v) for v in t["capture_timestamp_ns"]])[:-1]
+        keys = [k for k in t if k not in ("record_timestamp_s", "arrival_timestamp_ns")]
+        flat = {k: np.concatenate(t[k]) for k in keys}
+        return {**t, **{k: np.split(v, ends) for k, v in edit(flat).items()}}
+
+    with_table(monkeypatch, label, edit_table)
+
+
+def set_times(edit):
+    """An edit of both times by `edit(array)`."""
+    times = ("capture_timestamp_ns", "capture_mltime_ns")
+    return lambda t: {**t, **{k: edit(t[k].copy()) for k in times}}
+
+
+def repeat(i, of):
+    def edit(t):
+        out = {k: v.copy() for k, v in t.items()}
+        for v in out.values():
+            v[i] = v[of]
+        return out
+
+    return edit
+
+
+@pytest.mark.parametrize("index", [500, 3047])  # the last is the newest of the recording
+def test_an_imu_sample_given_again_is_there_once_and_passes(synthetic, monkeypatch, index):
+    with_imu_samples(monkeypatch, repeat(index, 260))
+    r = result(synthetic, GYROSCOPE)
+    assert (r.status, r.out_of_order) == ("PASS", 0)
+    assert any("gave 1 old sample again" in m for m in r.messages)
+    assert not any("samples written" in m for m in r.messages)
+    samples = Recording(synthetic).samples(GYROSCOPE)
+    assert len(samples["capture_mltime_ns"]) == r.samples - 1
+    assert np.all(np.diff(samples["capture_mltime_ns"]) > 0)
+
+
+def test_several_imu_samples_given_again_warn(synthetic, monkeypatch):
+    def edit(t):
+        return repeat(900, 260)(repeat(700, 200)(t))
+
+    with_imu_samples(monkeypatch, edit)
+    r = result(synthetic, GYROSCOPE)
+    assert r.status == "WARN"
+    assert any("gave 2 old samples again" in m for m in r.messages)
+
+
+def test_the_samples_of_a_record_that_is_only_a_repeat_hide_none(synthetic, monkeypatch):
+    """Its time is old, so it is read ahead of the batch that it repeats."""
+    original = Recording(synthetic).samples(GYROSCOPE)
+    n = len(original["capture_mltime_ns"])
+
+    def edit_table(t):
+        # One more record, with sample 260 alone, after the first 8 records.
+        cut = sum(len(v) for v in t["capture_timestamp_ns"][:8])
+        assert cut < 260
+        out = {k: list(v) if isinstance(v, list) else v for k, v in t.items()}
+        for k in ("capture_timestamp_ns", "capture_mltime_ns", "angular_velocity_rad_per_s"):
+            out[k] = list(t[k])
+            out[k].insert(8, np.concatenate(t[k])[260:261])
+        out["arrival_timestamp_ns"] = np.insert(t["arrival_timestamp_ns"], 8, 0)
+        out["record_timestamp_s"] = np.insert(t["record_timestamp_s"], 8, 0.0)
+        return out
+
+    with_table(monkeypatch, GYROSCOPE, edit_table)
+    assert len(Recording(synthetic).samples(GYROSCOPE)["capture_mltime_ns"]) == n
+    r = result(synthetic, GYROSCOPE)
+    assert (r.out_of_order, r.gap_drops) == (0, 0)
+
+
+def test_one_imu_time_in_the_future_hides_no_sample_and_fails(synthetic, monkeypatch):
+    def jump(v):
+        v[1000] += 10_000_000_000
+        return v
+
+    with_imu_samples(monkeypatch, set_times(jump))
+    samples = Recording(synthetic).samples(GYROSCOPE)
+    assert len(samples["capture_mltime_ns"]) == result(synthetic, GYROSCOPE).samples
+    assert result(synthetic, GYROSCOPE).out_of_order == 1
+    assert result(synthetic, GYROSCOPE).status == "FAIL"
+
+
+def test_imu_batches_out_of_order_fail(synthetic, monkeypatch):
+    def swap(v):
+        v[[24, 25, 26, 27, 28, 29, 30, 31]] = v[[0, 1, 2, 3, 4, 5, 6, 7]]
+        v[:8] = v[24:32].copy() + 24 * 976562
+        return v
+
+    with_imu_samples(monkeypatch, set_times(swap))
+    assert result(synthetic, GYROSCOPE).status == "FAIL"
+
+
+def test_imu_samples_missing_inside_a_batch_count(synthetic, monkeypatch):
+    period = round(1e9 / 1024)
+    with_imu_samples(monkeypatch, set_times(lambda v: v + 3 * period * (np.arange(len(v)) >= 100)))
+    r = result(synthetic, GYROSCOPE)
+    assert (r.status, r.gap_drops, r.nominal_rate_hz) == ("WARN", 3, 1024)
+
+
+def test_one_imu_sample_missing_without_a_repeat_warns(synthetic, monkeypatch):
+    period = round(1e9 / 1024)
+    with_imu_samples(monkeypatch, set_times(lambda v: v + period * (np.arange(len(v)) >= 100)))
+    r = result(synthetic, GYROSCOPE)
+    assert (r.status, r.gap_drops) == ("WARN", 1)
+
+
+def test_an_uneven_conversion_of_imu_times_is_no_gap(synthetic, monkeypatch):
+    """A step between batches shows in the converted times only."""
+
+    def step(t):
+        late = (np.arange(len(t["capture_timestamp_ns"])) // 24) % 7 == 3
+        return {**t, "capture_timestamp_ns": t["capture_timestamp_ns"] + late * 600_000}
+
+    with_imu_samples(monkeypatch, step)
+    assert result(synthetic, GYROSCOPE).status == "PASS"
+
+
+@pytest.mark.parametrize("shift_ms", [5, -600])
+def test_imu_times_that_do_not_fit_their_arrival_fail(synthetic, monkeypatch, shift_ms):
+    with_imu_samples(
+        monkeypatch,
+        lambda t: {**t, "capture_timestamp_ns": t["capture_timestamp_ns"] + shift_ms * 1_000_000},
+    )
+    r = result(synthetic, GYROSCOPE)
+    assert r.status == "FAIL"
+    assert any("arrived" in m for m in r.messages)
+
+
+def set_values(label, edit):
+    key = "acceleration_m_per_s2" if "accel" in label else "angular_velocity_rad_per_s"
+    return lambda t: {**t, key: edit(t[key].copy())}
+
+
+def make_nan(v):
+    v[7, 2] = np.nan
+    return v
+
+
+def freeze(v):
+    v[:, 1] = v[0, 1]
+    return v
+
+
+@pytest.mark.parametrize("label", ["imu_left_gyroscope", "imu_right_accelerometer"])
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [(make_nan, "no finite value"), (freeze, "y axis never changes"), (lambda v: v * 0, "axis")],
+)
+def test_imu_values_that_cannot_be_right_fail(synthetic, monkeypatch, label, edit, message):
+    with_imu_samples(monkeypatch, set_values(label, edit), label)
+    r = result(synthetic, label)
+    assert r.status == "FAIL"
+    assert any(message in m for m in r.messages)
+
+
+def test_an_accelerometer_without_gravity_warns(synthetic, monkeypatch):
+    label = "imu_right_accelerometer"
+    with_imu_samples(monkeypatch, set_values(label, lambda v: v * 0.1), label)
+    r = result(synthetic, label)
+    assert r.status == "WARN"
+    assert any("without gravity" in m for m in r.messages)
+
+
+def test_imu_values_of_real_recordings_pass(synthetic):
+    assert result(synthetic, "imu_right_accelerometer").status == "PASS"
+    assert result(synthetic, GYROSCOPE).status == "PASS"
+
+
+@pytest.mark.parametrize("key", ["angular_velocity_rad_per_s", "capture_mltime_ns"])
+def test_an_imu_stream_without_a_column_fails(synthetic, monkeypatch, key):
+    with_table(monkeypatch, GYROSCOPE, lambda t: {k: v for k, v in t.items() if k != key})
+    r = result(synthetic, GYROSCOPE)
+    assert r.status == "FAIL"
+    assert any("cannot be read" in m for m in r.messages)
+
+
+def test_imu_columns_of_different_lengths_fail(synthetic, monkeypatch):
+    def cut(t):
+        return {
+            **t,
+            "angular_velocity_rad_per_s": [v[:-1] for v in t["angular_velocity_rad_per_s"]],
+        }
+
+    with_table(monkeypatch, GYROSCOPE, cut)
+    assert any("cannot be read" in m for m in result(synthetic, GYROSCOPE).messages)
+
+
+def test_an_imu_stream_without_records_fails(synthetic, monkeypatch):
+    with_table(monkeypatch, GYROSCOPE, lambda t: {"record_timestamp_s": np.zeros(0)})
+    assert "FAIL: no data records" in result(synthetic, GYROSCOPE).messages
+
+
 def test_only_the_last_stats_record_says_clean_stop(synthetic):
     marks = Recording(synthetic).table("stats")["clean_stop"]
     assert list(marks) == [False] * (len(marks) - 1) + [True]

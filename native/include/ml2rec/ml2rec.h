@@ -95,6 +95,11 @@ ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t 
 /* 1 to 1000; 60 by default. Set before start. */
 ML2REC_API int32_t ml2rec_session_set_head_pose_rate(ml2rec_session* s, double rate_hz);
 
+/* The headset's two accelerometers and two gyroscopes, four streams. Set before start, which returns
+ * ERR_UNSUPPORTED (and keeps running) if the device has not all of them. A sensor that cannot be
+ * started, or breaks later, shows as ML2REC_STREAM_FAILED in its stats. */
+ML2REC_API int32_t ml2rec_session_enable_imu(ml2rec_session* s);
+
 typedef enum ml2rec_video_kind {
   ML2REC_VIDEO_RGB_CV = 1,
   ML2REC_VIDEO_RGB_MR = 2,
@@ -218,8 +223,8 @@ typedef enum ml2rec_stream_state {
 } ml2rec_stream_state;
 
 typedef struct ml2rec_stream_stats {
-  uint64_t frames_in;         /* frames offered by the source */
-  uint64_t frames_written;    /* records handed to the file's writer, which writes about 2 s later */
+  uint64_t frames_in;         /* samples offered by the source */
+  uint64_t frames_written;    /* samples handed to the file's writer, which writes about 2 s later */
   uint64_t frames_dropped;    /* dropped anywhere (no input buffer, unmatched output, backlog) */
   uint64_t bytes_written;     /* the records' contents, before compression */
   int64_t last_t_ns;

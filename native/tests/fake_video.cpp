@@ -245,7 +245,6 @@ std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec_vide
   return std::make_unique<fake_video::FakeCamera>(listener, config);
 }
 void prepareMlPerception() {}
-int64_t mlTimeToMonotonicNs(int64_t) { return 0; }
 bool rgbCameraPose(int64_t, Vec3f*, Quatf*) { return false; }
 
 }  // namespace ml2rec

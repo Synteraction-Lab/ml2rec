@@ -2,6 +2,7 @@
 #pragma once
 
 #include <limits>
+#include <string>
 
 #include <vrs/DataLayout.h>
 #include <vrs/DataLayoutConventions.h>
@@ -186,6 +187,31 @@ struct RenderedPose : public vrs::AutoDataLayout {
   vrs::DataPieceValue<vrs::Point3Df> tWorldRightTxyz{"T_world_rightview_txyz_m"};
   vrs::DataPieceValue<vrs::Point4Df> tWorldRightQxyzw{"T_world_rightview_qxyzw"};
   vrs::DataPieceArray<float> rightFovRad{"rightview_fov_left_right_up_down_rad", 4};
+  vrs::AutoDataLayoutEnd end;
+};
+
+// One accelerometer or gyroscope of the headset.
+struct ImuConfig : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceString sensorName{"sensor_name"};
+  vrs::DataPieceString sensorVendor{"sensor_vendor"};
+  vrs::DataPieceValue<int32_t> sensorType{"android_sensor_type"};  // 1 accelerometer, 4 gyroscope
+  vrs::DataPieceValue<double> nominalRateHz{"nominal_rate_hz"};
+  // What Android says of the sensor: the shortest time between samples, and the smallest step.
+  vrs::DataPieceValue<int32_t> minDelayUs{"min_delay_us"};
+  vrs::DataPieceValue<float> resolution{"resolution"};
+  vrs::AutoDataLayoutEnd end;
+};
+
+// The samples of one sensor that arrived together.
+struct ImuBatch : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  explicit ImuBatch(const std::string& valuesLabel) : values{valuesLabel} {}
+  vrs::DataPieceValue<int64_t> arrivalTimestampNs{"arrival_timestamp_ns"};
+  // One element per sample.
+  vrs::DataPieceVector<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceVector<int64_t> captureMlTimeNs{"capture_mltime_ns"};  // what it was converted from
+  vrs::DataPieceVector<vrs::Point3Df> values;
   vrs::AutoDataLayoutEnd end;
 };
 

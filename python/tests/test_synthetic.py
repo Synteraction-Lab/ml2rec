@@ -22,6 +22,10 @@ def test_streams_and_tags(synthetic):
         "time_BOOTTIME",
         "time_REALTIME",
         "time_XR_TIME",
+        "imu_left_accelerometer",
+        "imu_left_gyroscope",
+        "imu_right_accelerometer",
+        "imu_right_gyroscope",
         "stats",
     } <= labels
     assert rec.stream("rgb_cv").stream_id == "214-1"
@@ -98,6 +102,34 @@ def test_rendered_pose_is_what_the_app_submitted(synthetic):
     np.testing.assert_allclose(r["T_world_leftview_txyz_m"][:, 0], -0.032, atol=1e-6)
     ahead = r["capture_timestamp_ns"] - r["submit_timestamp_ns"]
     np.testing.assert_allclose(ahead, 30e6, atol=1)
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize(
+    ("kind", "values"),
+    [
+        ("accelerometer", "acceleration_m_per_s2"),
+        ("gyroscope", "angular_velocity_rad_per_s"),
+    ],
+)
+def test_imu_samples(synthetic, side, kind, values):
+    rec = Recording(synthetic)
+    label = f"imu_{side}_{kind}"
+    s = rec.samples(label)
+    n = len(s["capture_timestamp_ns"])
+    assert n == rec.final_counts()[label]["frames_written"] > 3000
+    # The fake sensors count their samples.
+    np.testing.assert_array_equal(s[values][:, 1], np.arange(n) % 4096 / 4096)
+    assert s["capture_timestamp_ns"].dtype == s["capture_mltime_ns"].dtype == np.int64
+    # MLTime drifts against the recording's clock; the converted times do not.
+    np.testing.assert_allclose(np.diff(s["capture_mltime_ns"]), 1e9 / 1024 * (1 + 15e-6), atol=2)
+    np.testing.assert_allclose(np.diff(s["capture_timestamp_ns"]), 1e9 / 1024, atol=500)
+    # 24 samples arrive together, 2 ms after the newest.
+    age = s["arrival_timestamp_ns"] - s["capture_timestamp_ns"]
+    assert 1.99e6 <= age.min() <= 2.01e6
+    assert age.max() <= 2.01e6 + 24 * 1e9 / 1024
+    # In the order of the file, records of one or two parts of it.
+    assert {len(v) for v in rec.table(label)["capture_timestamp_ns"]} == {4, 8, 12, 16, 20, 24}
 
 
 def test_health_check_passes(synthetic):

@@ -19,7 +19,7 @@ namespace ml2rec {
 inline vrs::Point3Df p3(const Vec3f& v) { return vrs::Point3Df(v.x, v.y, v.z); }
 inline vrs::Point4Df q4(const Quatf& q) { return vrs::Point4Df(q.x, q.y, q.z, q.w); }
 
-// Counters every stream keeps. Written by the stream's producer thread, read by anyone.
+// Counters every stream keeps, in samples. Written by the stream's producer thread, read by anyone.
 struct StreamCounters {
   std::atomic<uint64_t> framesIn{0};
   std::atomic<uint64_t> framesWritten{0};
@@ -119,14 +119,19 @@ class StreamBase : public vrs::Recordable {
   // the backlog has no room.
   template <typename Layout, typename... Chunks>
   void writeData(int64_t tNs, Layout& layout, const Chunks&... chunks) {
+    writeSamples(tNs, 1, layout, chunks...);
+  }
+  // The same, for a record that holds several samples.
+  template <typename Layout, typename... Chunks>
+  void writeSamples(int64_t tNs, uint64_t samples, Layout& layout, const Chunks&... chunks) {
     if (!mayWrite()) {
-      counters_.framesDropped++;
+      counters_.framesDropped += samples;
       return;
     }
     const vrs::DataSource source(layout, chunks...);
     createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
     backlog_->added(source.getDataSize());
-    counters_.framesWritten++;  // before the state: see updateHealth()
+    counters_.framesWritten += samples;  // before the state: see updateHealth()
     changeState(ML2REC_STREAM_WAITING, ML2REC_STREAM_RUNNING);
     changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
     counters_.bytesWritten += source.getDataSize();

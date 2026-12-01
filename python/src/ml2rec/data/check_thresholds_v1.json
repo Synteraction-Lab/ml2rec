@@ -4,7 +4,15 @@
   "gap_factor_by_stream": { "gaze_behavior": 1.5 },
   "rate_tolerance": 0.10,
   "drop_fraction_warn": 0.0,
-  "tracker_skips_ok": { "eye_gaze": 0.0002, "gaze_behavior": 0.0002 },
+  "skips_ok": {
+    "eye_gaze": 0.0002,
+    "gaze_behavior": 0.0002,
+    "imu_left_accelerometer": 0.000002,
+    "imu_left_gyroscope": 0.000002,
+    "imu_right_accelerometer": 0.000002,
+    "imu_right_gyroscope": 0.000002
+  },
+  "accelerometer_norm_m_per_s2": [9.0, 10.6],
   "drop_fraction_fail": 0.05,
   "edge_missing_s": 3.0,
   "video_edge_drops": 1,

@@ -1,5 +1,5 @@
 // Writes a synthetic recording on the host: gaze, gaze behaviour and head pose from a fake
-// OpenXR runtime at 60 Hz, plus one or two pre-encoded video streams. The video input is a
+// OpenXR runtime at 60 Hz, the IMU from fake sensors, plus one or two pre-encoded video streams. The video input is a
 // packet file: repeated [uint32 size][uint8 keyframe][size bytes], one encoded frame each.
 //
 // Time is simulated, so the file does not depend on how busy the machine is.
@@ -12,6 +12,7 @@
 
 #include "ml2rec/ml2rec.h"
 #include "../tests/fake_openxr.h"
+#include "../tests/fake_sensors.h"
 #include "../tests/manual_clock.h"
 
 namespace {
@@ -57,6 +58,9 @@ int main(int argc, char** argv) {
   const float fps = std::strtof(argv[3], nullptr);
   ml2rec::ManualClock clock;
   PFN_xrWaitFrame waitFrame = fake_xr::install();
+  fake_sensors::Options sensorOptions;
+  sensorOptions.clockDriftPpm = 15;
+  const fake_sensors::Install sensors(sensorOptions);
 
   ml2rec_session* s = nullptr;
   check(ml2rec_session_create(&s), "create");
@@ -65,6 +69,7 @@ int main(int argc, char** argv) {
                                                 ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS |
                                                 ML2REC_XR_RENDERED_POSE),
         "xr");
+  check(ml2rec_session_enable_imu(s), "imu");
   ml2rec_video_config vc{};
   vc.kind = ML2REC_VIDEO_RGB_CV;
   vc.source = ML2REC_SOURCE_ENCODED;
@@ -79,7 +84,7 @@ int main(int argc, char** argv) {
     check(ml2rec_session_add_video(s, &vc, &mrStream), "add mr");
   }
   check(ml2rec_session_start(s, argv[1]), "start");
-  clock.waitForSleepers(2);  // the housekeeping thread and the sampler
+  clock.waitForSleepers(3);  // the housekeeping thread, the sampler and the sensor thread
 
   // 60 Hz frames; video frames at fps, stamped on the same clock.
   const int64_t t0 = ml2rec_clock_monotonic_ns();

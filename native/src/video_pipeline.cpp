@@ -6,6 +6,7 @@
 #include "clock.h"
 #include "hevc_sps.h"
 #include "logging.h"
+#include "ml_time.h"
 #include "thread_name.h"
 
 namespace ml2rec {

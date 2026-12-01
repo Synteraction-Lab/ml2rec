@@ -78,8 +78,6 @@ std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec_vide
 
 // Starts the trackers, so that the first frame does not have to.
 void prepareMlPerception();
-// 0 if unavailable.
-int64_t mlTimeToMonotonicNs(int64_t mlTime);
 // The RGB camera's pose in Magic Leap's world. False if unavailable.
 bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation);
 

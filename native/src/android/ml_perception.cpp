@@ -8,6 +8,7 @@
 
 #include "clock.h"
 #include "logging.h"
+#include "ml_time.h"
 #include "video_platform.h"
 #include "xr_reader.h"
 
@@ -20,18 +21,18 @@ class MlPerception {
 
   // Loads the library and starts the trackers, so the first frame's callback does not have to.
   void prepare();
-  // MLTime -> CLOCK_MONOTONIC ns, or 0 when the conversion is unavailable.
+  // MLTime -> CLOCK_MONOTONIC ns, or 0 when the conversion is unavailable. Does not wait.
   int64_t mlTimeToMonotonicNs(int64_t mlTime);
   // The RGB camera pose at mlTime in ML's world frame. False if unavailable.
   bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation);
 
  private:
   MlPerception() = default;
-  void load();
+  void load();  // once
   bool startTrackers();
 
   std::mutex mutex_;
-  bool loaded_ = false;
+  std::once_flag loaded_;
   void* lib_ = nullptr;
   void* convertTime_ = nullptr;
   void* headCreate_ = nullptr;
@@ -69,23 +70,20 @@ MlPerception& MlPerception::get() {
 }
 
 void MlPerception::load() {
-  if (loaded_) {
-    return;
-  }
-  loaded_ = true;
-  lib_ = dlopen("libperception.magicleap.so", RTLD_NOW | RTLD_LOCAL);
-  if (lib_ == nullptr) {
-    LOGW("libperception.magicleap.so: %s", dlerror());
-    return;
-  }
-  convertTime_ = dlsym(lib_, "MLTimeConvertMLTimeToSystemTime");
-  headCreate_ = dlsym(lib_, "MLHeadTrackingCreate");
-  cvCreate_ = dlsym(lib_, "MLCVCameraTrackingCreate");
-  framePose_ = dlsym(lib_, "MLCVCameraGetFramePose");
+  std::call_once(loaded_, [this] {
+    lib_ = dlopen("libperception.magicleap.so", RTLD_NOW | RTLD_LOCAL);
+    if (lib_ == nullptr) {
+      LOGW("libperception.magicleap.so: %s", dlerror());
+      return;
+    }
+    convertTime_ = dlsym(lib_, "MLTimeConvertMLTimeToSystemTime");
+    headCreate_ = dlsym(lib_, "MLHeadTrackingCreate");
+    cvCreate_ = dlsym(lib_, "MLCVCameraTrackingCreate");
+    framePose_ = dlsym(lib_, "MLCVCameraGetFramePose");
+  });
 }
 
 int64_t MlPerception::mlTimeToMonotonicNs(int64_t mlTime) {
-  std::lock_guard<std::mutex> lock(mutex_);
   load();
   if (convertTime_ == nullptr || mlTime <= 0) {
     return 0;

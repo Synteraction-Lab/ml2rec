@@ -9,7 +9,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 - **Time.** Every `*_timestamp_ns` is CLOCK_MONOTONIC on the headset, in nanoseconds, unless the name
   says otherwise (`*_xr_time_ns` is OpenXR's XrTime; `raw_capture_timestamp_ns` is in the clock the
   stream tag `raw_time_clock` describes). A record's VRS timestamp is its sample time in seconds on the
-  same clock. Time-pair streams map the other clocks.
+  same clock; an IMU record's is its newest sample's. Time-pair streams map the other clocks.
 - **Frames.** `head` is OpenXR's VIEW space and `world` the OpenXR app space, both right-handed, in
   metres. `mlworld` is Magic Leap's perception world. `T_a_b` maps b into a and is stored as
   `T_a_b_txyz_m` plus `T_a_b_qxyzw`. Directions are unit vectors along the pose's -Z axis.
@@ -28,6 +28,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 - **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, and what the app
   sets. Every stream has a `label` tag, which readers use to find it, and tags for its frames and
   timestamp meaning.
+- IMU streams have the tags `raw_time_clock`, `timestamp_meaning` (what a record's time is) and `axes`.
 - `units_unverified` stream tags list fields whose units the SDK does not document yet.
 
 ## Streams
@@ -39,6 +40,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `head_pose` | 371-1 | `magicleap2/head` | `HeadPoseConfig` | `HeadPose` |
 | `rendered_pose` | 371-n | `magicleap2/rendered` | none | `RenderedPose` (only if asked for) |
 | `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265, Annex-B; keyframes start with their parameter sets; camera frames are full range BT.601, 0-255, cropped to the picture size, and H.265 streams are labelled so) |
+| `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | 1202-n | `magicleap2/<label>` | `ImuConfig` | `ImuAccelerometer` or `ImuGyroscope`, one record for the samples that arrived together |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
@@ -208,6 +210,47 @@ the display time, not the measured head pose, and the runtime may not have shown
 | `T_world_rightview_qxyzw` | float32[4] |  |
 | `rightview_fov_left_right_up_down_rad` | float32[4] |  |
 
+### ImuConfig (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `sensor_name` | string |  |
+| `sensor_vendor` | string |  |
+| `android_sensor_type` | int32 | 1 accelerometer, 4 gyroscope |
+| `nominal_rate_hz` | float64 | Measured on the headset; Android says 1000. |
+| `min_delay_us` | int32 | The shortest time between samples, as Android says. |
+| `resolution` | float32 | The smallest step of the values, as Android says. |
+
+### ImuAccelerometer (version 1)
+
+The vectors hold one element per sample. Now and then the sensor gives an old sample again, with its old
+time, in place of a new one; it is kept here, and the Python reader's `samples` has it once. A record may
+start with samples from shortly before the session.
+
+Only the newest sample's time is converted: the others are stepped back from it by MLTime, so the spacing
+inside a record is the sensor's, and between records it varies by the conversion's error (up to 0.2 ms).
+Integrate over `capture_mltime_ns`, which is even. The axes are the sensor's: x right, y forwards, z up, so in
+`head` a vector is (x, z, -y). On the test headset the true rotations are 1.0 and 1.4 degrees from that,
+and 0.9 degrees from each other; `tools/device/gyro_match.py` finds them.
+
+| Field | Type | Notes |
+|---|---|---|
+| `arrival_timestamp_ns` | int64 | When the samples were read from the sensor's queue, all together. |
+| `capture_timestamp_ns` | vector<int64> | On CLOCK_MONOTONIC, converted from MLTime when the samples arrived. |
+| `capture_mltime_ns` | vector<int64> | The sensor's own time, what `capture_timestamp_ns` was converted from. |
+| `acceleration_m_per_s2` | vector<float32[3]> | With gravity: a still headset measures it upwards. |
+
+### ImuGyroscope (version 1)
+
+As `ImuAccelerometer`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `arrival_timestamp_ns` | int64 |  |
+| `capture_timestamp_ns` | vector<int64> |  |
+| `capture_mltime_ns` | vector<int64> |  |
+| `angular_velocity_rad_per_s` | vector<float32[3]> | Without bias correction by ml2rec. |
+
 ### TimeSyncConfig (version 1)
 
 | Field | Type | Notes |
@@ -250,8 +293,8 @@ the display time, not the measured head pose, and the runtime may not have shown
 | Field | Type | Notes |
 |---|---|---|
 | `capture_timestamp_ns` | int64 |  |
-| `frames_in` | vector<uint64> |  |
-| `frames_written` | vector<uint64> | Records handed to the file's writer, which writes them about 2 s later. After a kill or a write error the file holds fewer. |
+| `frames_in` | vector<uint64> | Samples, as the other counters: an IMU record holds several. |
+| `frames_written` | vector<uint64> | Samples handed to the file's writer, which writes them about 2 s later. After a kill or a write error the file holds fewer. |
 | `frames_dropped` | vector<uint64> |  |
 | `bytes_written` | vector<uint64> | The records' contents, before compression. |
 | `writer_queue_bytes` | uint64 | Bytes handed to the writer thread and not yet written. Records younger than 2 s wait elsewhere and are not counted. |

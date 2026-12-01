@@ -41,6 +41,8 @@ def expand(layout: str, layouts: dict) -> set[str]:
         ("head_pose", "HeadPose"),
         ("rendered_pose", "RenderedPose"),
         ("rgb_cv", "ImageData"),
+        ("imu_left_accelerometer", "ImuAccelerometer"),
+        ("imu_right_gyroscope", "ImuGyroscope"),
         ("time_BOOTTIME", "TimeSyncData"),
         ("unity_frame", "UnityFrame"),
         ("stats", "Stats"),
@@ -57,6 +59,7 @@ def test_data_fields_match_the_spec(synthetic, label, layout):
         ("eye_gaze", "EyeGazeConfig"),
         ("head_pose", "HeadPoseConfig"),
         ("rgb_cv", "ImageConfig"),
+        ("imu_left_accelerometer", "ImuConfig"),
         ("time_BOOTTIME", "TimeSyncConfig"),
     ],
 )

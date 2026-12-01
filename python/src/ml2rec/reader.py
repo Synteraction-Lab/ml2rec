@@ -29,11 +29,18 @@ class StreamInfo:
     def is_video(self) -> bool:
         return self.stream_id.startswith("214-")
 
+    @property
+    def is_imu(self) -> bool:
+        return self.stream_id.startswith("1202-")
+
 
 def _column(values: list):
     first = values[0]
-    if isinstance(first, (tuple, list)):
+    if isinstance(first, tuple):
         return np.asarray(values, dtype=np.float64)
+    if isinstance(first, list):
+        rows = [np.asarray(v) for v in values]
+        return np.stack(rows) if len({r.shape for r in rows}) == 1 else rows
     if isinstance(first, bool):
         return np.asarray(values, dtype=bool)
     if isinstance(first, (int, np.integer)):
@@ -48,6 +55,7 @@ class Recording:
         self.path = Path(path)
         self._reader = pyvrs.SyncVRSReader(str(self.path))
         self._tables: dict[str, dict] = {}
+        self._samples: dict[str, dict] = {}
 
     @cached_property
     def file_tags(self) -> dict:
@@ -102,6 +110,31 @@ class Recording:
                 table[key] = _column([row.get(key) for row in rows])
         self._tables[label] = table
         return table
+
+    def samples(self, label: str) -> dict:
+        """The samples of an IMU stream as columns, one row per sample, in time order.
+
+        A sample that the sensor gave a second time is there once; `table` has everything.
+        """
+        if label not in self._samples:
+            out = self._unsorted_samples(label)
+            if out:
+                _, keep = np.unique(out["capture_mltime_ns"], return_index=True)
+                out = {key: values[keep] for key, values in out.items()}
+            self._samples[label] = out
+        return self._samples[label]
+
+    def _unsorted_samples(self, label: str) -> dict:
+        """As `samples`, in the order of the file, with repeated ones."""
+        t = self.table(label)
+        if len(t["record_timestamp_s"]) == 0:
+            return {}
+        counts = [len(v) for v in t["capture_timestamp_ns"]]
+        out = {"arrival_timestamp_ns": np.repeat(t["arrival_timestamp_ns"], counts)}
+        for key, values in t.items():
+            if key not in ("record_timestamp_s", "arrival_timestamp_ns"):
+                out[key] = np.concatenate(values)
+        return out
 
     def final_counts(self) -> dict[str, dict[str, int]]:
         """The core's counters at the last stats record: stream label -> counter -> value."""

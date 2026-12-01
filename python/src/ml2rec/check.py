@@ -4,7 +4,8 @@ A recording that was not stopped cleanly fails: its end is missing, whatever the
 So does a stream with fewer records than the core wrote.
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
-A few single samples that the eye tracker skipped are listed as gaps and pass.
+A few single samples that the eye tracker skipped, or that the IMU repeated in place of a new one,
+are listed and pass.
 Video is decoded in a sample of its keyframe groups, or all of it on request.
 A clock that steps against the recording's own is a warning.
 A stream that recorded nothing, misses the start or the end of the recording, or holds mostly blank
@@ -67,8 +68,29 @@ class CheckResult:
         return json.dumps(asdict(self), indent=2)
 
 
+IMU_MEASUREMENTS = ("acceleration_m_per_s2", "angular_velocity_rad_per_s")
+
+
+def _imu_problem(t: dict) -> str | None:
+    """Why the records of an IMU stream cannot be read, if they cannot."""
+    values = [k for k in IMU_MEASUREMENTS if k in t]
+    if not values:
+        return "no measurements"
+    for key in ("capture_timestamp_ns", "capture_mltime_ns", values[0]):
+        if key not in t:
+            return f"no {key}"
+    sizes = [len(v) for v in t["capture_mltime_ns"]]
+    for key in ("capture_timestamp_ns", values[0]):
+        if [len(v) for v in t[key]] != sizes:
+            return f"{key} has not one element per sample"
+    return None
+
+
 def _times(rec: Recording, label: str) -> np.ndarray:
     t = rec.table(label)
+    if rec.stream(label).is_imu:
+        readable = len(t["record_timestamp_s"]) and _imu_problem(t) is None
+        return rec.samples(label)["capture_timestamp_ns"] if readable else np.zeros(0, np.int64)
     for key in ("capture_timestamp_ns", "tracker_timestamp_ns", "monotonic_timestamp_ns"):
         if key in t:
             return np.asarray(t[key], dtype=np.int64)
@@ -93,7 +115,7 @@ TIME_FROM_CALLER, TIME_FROM_SENSOR = 0, 2
 
 def _valid_masks(rec: Recording, label: str) -> dict[str, tuple[np.ndarray, str]]:
     """What makes each sample usable: threshold name -> (mask, what the samples lack)."""
-    t = {k: np.asarray(v) for k, v in rec.table(label).items()}
+    t = rec.table(label)
     if label == "eye_gaze":
         # An unworn headset reports valid gaze of low confidence.
         ok = t["gaze_valid"] & (t["poses_xr_result"] >= 0) & (t["gaze_confidence"] > 0)
@@ -121,10 +143,30 @@ def _check_validity(rec: Recording, label: str, r: StreamResult, thresholds: dic
             r.flag("WARN", f"only {fraction:.1%} of the samples have {what}")
 
 
+def _check_imu_values(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
+    samples = rec.samples(label)
+    key = next(k for k in IMU_MEASUREMENTS if k in samples)
+    values = np.asarray(samples[key], dtype=np.float64)
+    if not np.all(np.isfinite(values)):
+        r.flag("FAIL", f"{np.sum(~np.isfinite(values).all(axis=1))} samples have no finite value")
+        return
+    for axis, name in enumerate("xyz"):
+        if len(values) > 1 and np.all(values[:, axis] == values[0, axis]):
+            r.flag("FAIL", f"the {name} axis never changes")
+    if key == "acceleration_m_per_s2":
+        low, high = thresholds["accelerometer_norm_m_per_s2"]
+        norm = float(np.median(np.linalg.norm(values, axis=1)))
+        if not low <= norm <= high:
+            r.flag("WARN", f"the acceleration is {norm:.1f} m/s2 in the median, without gravity?")
+
+
 def _check_lag(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
     t = rec.table(label)
     source = t.get("capture_time_source")
-    if "query_timestamp_ns" in t:
+    if rec.stream(label).is_imu:
+        s = rec.samples(label)
+        lag = s["arrival_timestamp_ns"] - s["capture_timestamp_ns"]
+    elif "query_timestamp_ns" in t:
         lag = np.asarray(t["query_timestamp_ns"]) - _times(rec, label)
     elif source is not None and np.any(np.asarray(source) != TIME_FROM_CALLER):
         lag = np.asarray(t["arrival_timestamp_ns"]) - np.asarray(t["capture_timestamp_ns"])
@@ -194,6 +236,18 @@ def check_stream(
     r = StreamResult(label=label, stream_id=s.stream_id)
     t = _times(rec, label)
     r.samples = len(t)
+    # What gaps and order are judged on.
+    steady, repeats = t, 0
+    if s.is_imu and len(rec.table(label)["record_timestamp_s"]):
+        problem = _imu_problem(rec.table(label))
+        if problem:
+            r.flag("FAIL", f"the records cannot be read: {problem}")
+            return r
+        # The conversion of every batch is a little off. MLTime is even.
+        steady = rec.samples(label)["capture_mltime_ns"]
+        raw = np.concatenate(rec.table(label)["capture_mltime_ns"])
+        r.samples, repeats = len(raw), len(raw) - len(steady)
+        _check_imu_values(rec, label, r, thresholds)
     if r.samples == 0:
         r.flag("FAIL", "no data records")
         return r
@@ -205,14 +259,18 @@ def check_stream(
             r.flag("FAIL", f"starts {late:.1f} s after the recording")
         if early > thresholds["edge_missing_s"]:
             r.flag("FAIL", f"ends {early:.1f} s before the recording")
-    dt = np.diff(t)
-    r.out_of_order = int(np.sum(dt < 0))
+    if s.is_imu:
+        # Where a sample the sensor gave twice stands says nothing.
+        _, index, count = np.unique(raw, return_inverse=True, return_counts=True)
+        r.out_of_order = int(np.sum(np.diff(raw[count[index] == 1]) < 0))
+    else:
+        r.out_of_order = int(np.sum(np.diff(t) < 0))
     if r.out_of_order:
         r.flag("FAIL", f"{r.out_of_order} samples out of time order")
-    unique = np.unique(t)
+    unique = np.unique(steady)
     r.unique_samples = len(unique)
-    if len(unique) < len(t):
-        r.flag("WARN", f"{len(t) - len(unique)} repeated timestamps (same sample read twice)")
+    if len(unique) < len(steady):
+        r.flag("WARN", f"{len(steady) - len(unique)} repeated timestamps (same sample read twice)")
     rate = _nominal_rate(rec, label, thresholds)
     r.nominal_rate_hz = rate
     if r.duration_s > 0:
@@ -225,13 +283,14 @@ def check_stream(
         r.gap_drops = int(np.sum(np.rint(gaps[long] / period) - 1))
         expected = len(unique) + r.gap_drops
         fraction = r.gap_drops / max(expected, 1)
-        # The eye tracker skips a sample now and then, never two in a row.
-        skips_ok = thresholds.get("tracker_skips_ok", {}).get(label, 0)
-        few_skips = (
-            skips_ok > 0
-            and r.gap_drops == np.sum(long)
-            and r.gap_drops <= max(1, skips_ok * expected)
-        )
+        # The eye tracker skips a sample now and then, never two in a row. The IMU gives an old
+        # sample again, in place of one that is then missing.
+        skips_ok = thresholds.get("skips_ok", {}).get(label, 0)
+        few = skips_ok > 0 and max(1, skips_ok * expected) >= max(r.gap_drops, repeats)
+        few_skips = few and r.gap_drops == np.sum(long) and (not s.is_imu or r.gap_drops <= repeats)
+        if repeats:
+            what = f"the sensor gave {repeats} old sample{'s' if repeats > 1 else ''} again"
+            r.flag("PASS" if few_skips else "WARN", what)
         if fraction > thresholds["drop_fraction_fail"]:
             r.flag("FAIL", f"{r.gap_drops} samples missing ({fraction:.1%})")
         elif fraction > thresholds["drop_fraction_warn"] and not few_skips:

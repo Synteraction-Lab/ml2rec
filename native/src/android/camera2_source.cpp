@@ -14,6 +14,7 @@
 
 #include "clock.h"
 #include "logging.h"
+#include "ml_time.h"
 #include "ml2rec/ml2rec.h"
 #include "video_platform.h"
 
