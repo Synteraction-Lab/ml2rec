@@ -34,6 +34,23 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 - IMU streams have the tags `raw_time_clock`, `timestamp_meaning` (what a record's time is) and `axes`.
 - `units_unverified` stream tags list fields whose units the SDK does not document yet.
 
+## The RGB camera's model
+
+`T_mlworld_camera` is in OpenXR's axes like the other poses: x right, y up, the camera looks along -Z
+(measured, `docs/measurements/device-feasibility.md`). For OpenCV's camera axes, turn it by 180 degrees
+about x: (x, y, z) to (x, -y, -z).
+
+A point (X, Y, Z) in camera axes is projected with x = X / -Z, y = -Y / -Z, r² = x² + y² and Magic Leap's
+distortion coefficients, which are in OpenCV's order:
+
+    radial = 1 + k1 r² + k2 r⁴ + k3 r⁶
+    u = fx (x radial + 2 p1 x y + p2 (r² + 2 x²)) + cx
+    v = fy (y radial + p1 (r² + 2 y²) + 2 p2 x y) + cy
+
+Pixel (0, 0) is the centre of the top left pixel. Not verified: that the intrinsics use the same pixel
+centres (half a pixel), and the order of p1 and p2, which are so small on the test headset that swapping
+them changes nothing measurable.
+
 ## Streams
 
 | Label | Stream ID | Flavor | Configuration | Data |
@@ -97,7 +114,7 @@ their `label`.
 | `focal_length_px` | float32[2] |  |
 | `principal_point_px` | float32[2] |  |
 | `field_of_view_deg` | float32 |  |
-| `distortion_k1_k2_p1_p2_k3` | float32[5] |  |
+| `distortion_k1_k2_p1_p2_k3` | float32[5] | See the RGB camera's model. |
 | `pose_valid` | bool |  |
 | `T_mlworld_camera_txyz_m` | float32[3] |  |
 | `T_mlworld_camera_qxyzw` | float32[4] |  |

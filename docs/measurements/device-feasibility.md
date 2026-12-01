@@ -77,6 +77,17 @@ of a Unity frame's main-thread time is waiting for the display, so that number i
   (median, from about 28 to 35 ms with the exposure) and its source is UNKNOWN. Frame-accuracy test, a
   30-second run: 906 of 906 presentation times match, 89 of 89 raw copies match their decoded frame, 906 of 906
   timecodes are read, worst residual 8.3 ms against one display refresh (16.7 ms).
+- **Axes and distortion order** (2026-12-02, from recordings of 2026-12-01). Feature matches between CV
+  frames, undistorted with the recorded intrinsics, against the recorded poses: with x right, y up, z
+  backwards the epipolar error is 0.51 px median, 1.29 px at the 90th percentile (102 pairs, 5.5 cm apart;
+  0.34 px in a second recording, 34 pairs). Every other choice of axes gives 66 px or more. With k1, k2, k3,
+  p1, p2 instead of k1, k2, p1, p2, k3 it is 24 px; swapping p1 and p2 changes nothing (they are about 1e-4);
+  without distortion it is 0.72 px. MR frames with the same model: 0.70 px median. The test cannot see scale
+  or an error along the epipolar line, and the baselines are short.
+- **Against the head pose.** In one worn 2-minute recording with fast turns, `T_mlworld_camera` is
+  `T_world_head` times one fixed pose, up to one fixed turn about the vertical and one fixed shift between
+  `mlworld` and `world`: 0.004 deg and 0.02 mm are left. Both come from the headset's tracking, so this says
+  nothing about an error that they share.
 - **Ids 0, 1 and 3 share one camera.** Opening 3 shuts 0 down. An `AImageReader` next to the encoder on
   id 1 leaves one of the two outputs black. A reader on id 0 beside id 1 works, with CV only.
 - **`MLCamera`** was tried and dropped: no MR as YUV, no exposure time or gain, one copy per frame.
