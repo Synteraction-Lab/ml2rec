@@ -1,0 +1,150 @@
+# Recording from your own app
+
+This guide takes a Unity app from nothing to a recording that you read in Python. What a field means is in
+[the recording format](format.md); why things are as they are is in [the design](design.md).
+
+## 1. Set up the project
+
+- Unity 6000.0 with the Android build target, the Magic Leap Unity SDK 2.6.0 and OpenXR 1.14.3, set up for
+  Magic Leap 2 as Magic Leap's own guide describes.
+- Build the native library once: `unity/build_native.sh`. It needs the Android NDK that Unity ships and the
+  Magic Leap C SDK (`native/AGENTS.md` says where).
+- Add the package from `unity/Packages/io.github.frostyalien.ml2rec`, by path or by git URL with
+  `?path=unity/Packages/io.github.frostyalien.ml2rec`. It brings Unity's Newtonsoft JSON package with it.
+- In *Project Settings > XR Plug-in Management > OpenXR*, enable the features *Magic Leap 2* and
+  *ml2rec recorder*. The second hands the runtime to the recorder and asks for the extensions it needs.
+
+## 2. Choose what to record
+
+Start from a preset and change it:
+
+| Preset | Records |
+|---|---|
+| `cv_mr` | the camera image, the mixed reality view, gaze, head pose and the IMU |
+| `cv_only` | the camera image, gaze, head pose and the IMU; your app may open the main camera |
+| `gaze_only` | gaze, head pose and the IMU |
+
+Every recording also has the clocks' time pairs, the app's frames, device status, events and the
+recorder's own statistics.
+
+```csharp
+var config = RecordingConfig.FromPreset("cv_mr")
+    .Disable(Streams.RgbMr)                     // no mixed reality view
+    .Set(Streams.HeadPose, "rate_hz", 120)
+    .Set(Streams.RgbCv, "bitrate_bps", 20000000)
+    .Want("gaze_point_in_rgb_cv");              // fails now if the recording could not support it
+ResolvedConfig resolved = config.Resolve();     // throws a ConfigException that lists every mistake
+```
+
+The same configuration can be JSON (`RecordingConfig.FromJson`), for example from a file:
+
+```json
+{"version": 1, "preset": "cv_mr", "streams": {"rgb_mr": {"enabled": false}, "head_pose": {"rate_hz": 120}}}
+```
+
+`registry/registry.json` lists every stream with its options and limits. The resolver adds what a stream or
+a wanted output needs (it says why in `resolved.Added`), but it never switches on a camera or the eye
+tracker by itself: it tells you to.
+
+## 3. Ask for the permissions
+
+```csharp
+Permissions.Request(resolved.Permissions, granted => { /* start when they are granted */ });
+```
+
+Denying the camera on the headset also blocks it in Android's app-ops; `tools/device/README.md` says how to
+undo that.
+
+## 4. Record
+
+```csharp
+var recorder = new Recorder();
+recorder.SetConsent(Consent.Obtained, "my-protocol-2026");   // Start throws without it
+recorder.SetTag("participant", "p01");                       // any tags you need
+recorder.Configure(resolved);
+recorder.StartSession(Application.persistentDataPath, "p01");
+var driver = gameObject.AddComponent<RecorderDriver>();
+driver.Recorder = recorder;                                  // one call per frame, no allocation
+```
+
+`StartSession` makes a folder named after the time, the app and the label, with `recording.vrs` and
+`session.json`. Large recordings are split into `recording.vrs_1` and so on; readers open them by the
+first. The file is synced to the disk every second.
+
+Stop on a background thread so the app keeps drawing, then free the recorder:
+
+```csharp
+await recorder.StopAsync();    // or recorder.DiscardAsync() to delete everything
+recorder.Dispose();
+```
+
+One recording at a time. Keep the headset awake while recording (`Screen.sleepTimeout =
+SleepTimeout.NeverSleep`): a sleep stops the cameras.
+
+## 5. Mark what happens
+
+```csharp
+// Something drawn: its time is when the frame is shown.
+recorder.Mark("stimulus_on", "{\"id\": 3}", Clock.PredictedDisplayTimeNs);
+long trial = recorder.BeginSpan("trial", "{\"condition\": \"A\"}");
+// ...
+recorder.EndSpan(trial, "{\"answer\": 2}");
+```
+
+Marks and spans take any thread and allocate nothing. An event's time must be within a second of
+`Clock.NowNs`. The driver records the app's pauses and focus changes by itself.
+
+## 6. Use the gaze live
+
+```csharp
+driver.GazeArrived += gaze => {
+    if (gaze.Valid && gaze.TrackingSpaceValid) Debug.DrawRay(gaze.OriginInTrackingSpace, gaze.DirectionInTrackingSpace);
+};
+recorder.TryGetGazeAt(frameTimeNs, out GazeSample atFrame);   // between the samples around a time
+```
+
+Samples are in Unity's axes. Positions in the tracking space are in the XR Origin's space: if your XR
+Origin moves, transform them by it. Do not open the eye tracker yourself.
+
+## 7. Watch the recording's health
+
+```csharp
+driver.StreamChanged += (label, before, now) => Debug.Log($"{label}: {before} -> {now}");
+for (int i = 0; i < recorder.StreamCount; ++i) {
+    StreamStats s = recorder.GetStats(i);   // rate, gaps, drops, state
+}
+recorder.TryGetHealth(out Health health);  // how far the file's writer is behind
+```
+
+A stream is `Waiting` until its first sample, `Lost` if samples stop for about 2 s, and `Failed` if it
+cannot come back in this recording.
+
+## 8. Read the recording
+
+```bash
+pip install -e "python[view]"
+ml2rec check <session>/recording.vrs           # PASS, WARN or FAIL; details in <session>/derived/check
+ml2rec view <session>/recording.vrs --save view.rrd
+ml2rec export <session>/recording.vrs           # each stream as a table
+```
+
+```python
+from ml2rec.reader import Recording
+from ml2rec.gaze import gaze_in_world, gaze_in_video
+from ml2rec.events import marks, spans
+
+rec = Recording("recording.vrs")
+rays = gaze_in_world(rec)                # gaze rays in the world, at the eye tracker's times
+points = gaze_in_video(rec, "rgb_cv")    # the gaze point in each frame, in pixels
+for trial in spans(rec, "trial"):
+    image, i = rec.video("rgb_cv").frame_at(trial.begin_ns)
+```
+
+Times are nanoseconds on the headset's CLOCK_MONOTONIC. `rec.get(label, t_ns, domain, query)` also takes
+UTC, the boot clock, OpenXR's and Unity's times.
+
+## Calibrate first
+
+Run the eye calibration in the headset's settings before a session: gaze is about 3 degrees off without it
+and about 1 degree with it. `ml2rec check` warns when the calibration was missing or coarse, or the headset
+sat badly.
