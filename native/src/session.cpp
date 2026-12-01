@@ -160,8 +160,11 @@ int Session::startStreams(const std::string& path) {
 void Session::stopStreams() {
   gate_.close();
   sampler_.stop();
-  for (auto& s : streams_) {
-    s->stopSource();
+  // A camera can take seconds to close, so the streams that stop at once go first: all end together.
+  for (const bool cameras : {false, true}) {
+    for (int32_t i = 0; i < streamCount(); ++i) {
+      if ((video(i) != nullptr) == cameras) streams_[i]->stopSource();
+    }
   }
   for (auto& s : streams_) {
     s->drain();

@@ -62,6 +62,15 @@ class VideoPipeline : public ::testing::Test {
     return ms;
   }
 
+  ml2rec_stream_stats stats(const std::string& label) {
+    for (int32_t i = 0; i < ml2rec_session_stream_count(s_); ++i) {
+      char name[64];
+      ml2rec_session_stream_label(s_, i, name, sizeof(name));
+      if (name == label) return stats(i);
+    }
+    ADD_FAILURE() << "no stream " << label;
+    return {};
+  }
   ml2rec_stream_stats stats(int32_t stream) {
     ml2rec_stream_stats st{};
     EXPECT_EQ(ml2rec_session_get_stats(s_, stream, &st), ML2REC_OK);
@@ -285,6 +294,38 @@ TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
   EXPECT_GE(times("time_BOOTTIME").size(), 7u);
   EXPECT_LE(largestGap("time_BOOTTIME"), 1.1);
   EXPECT_LE(largestGap("stats"), 1.1);
+}
+
+TEST_F(VideoPipeline, TheRenderedPoseEndsBeforeTheCameraCloses) {
+  ml2rec::ManualClock clock;
+  fake_video::Options options;
+  options.cameraCloseNs = 2500000000;
+  fake_video::Install fakes(options);
+  fake_xr::install();
+  create(1);
+  ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_RENDERED_POSE), ML2REC_OK);
+  start();
+  clock.advanceMs(300);
+  const auto frame = [&] { fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000); };
+  for (int i = 0; i < 30; ++i) {
+    frame();
+    clock.advanceMs(16);
+  }
+  // The app goes on rendering while the recording stops.
+  std::atomic<bool> done{false};
+  std::thread stopper([&] {
+    ml2rec_session_stop(s_);
+    done = true;
+  });
+  for (int ms = 0; !done; ++ms) {
+    if (ms % 16 == 0 && ms > 100) frame();
+    clock.advanceMs(1);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  stopper.join();
+  const ml2rec_stream_stats st = stats("rendered_pose");
+  EXPECT_EQ(st.frames_dropped, 0u);
+  EXPECT_EQ(st.frames_written, 30u);
 }
 
 #ifndef NDEBUG
