@@ -143,8 +143,8 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 |---|---|
 | `Clock` | Conversions to `t_ns`; the time-pair stream (1 Hz anchors in v1); per-frame Unity ↔ MONOTONIC tuple |
 | `Session` | Start, stop and discard; folder, manifest, journal; lifecycle (pause, focus, headset removal); crash recovery |
-| `Streams` | Registry, start checks, conflict table, budget check, health counters |
-| `Presets` | Named JSON presets; resolving and validating custom configs |
+| `RecordingConfig`, resolver | Presets, the builder and JSON; what a config records, checked against the registry (section 4.6) |
+| `Streams` | Start checks, budget check, health counters |
 | `Calibration` | A manifest block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size). RGB intrinsics and pose also go per frame, because they change frame to frame |
 | Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call records that frame and makes no runtime call; image and audio buffers go native to native, never through C# |
 | `Events` API | `Mark(name, payload)`, `BeginSpan(name, payload)` / `EndSpan`, `RegisterStream(schema)` for app-defined tables. Trials are spans the app defines; the library doesn't know what a trial is |
@@ -422,10 +422,19 @@ Every stream is optional, and a recording contains only what its config enables.
 
 **Configuring a recording should be easy.** There are three equivalent ways:
 - **A `RecordingConfig` asset** (ScriptableObject) in the Unity Inspector, with one section per stream: enabled, rate, resolution, encoder and so on.
-- **A code builder:** `RecordingConfig.FromPreset("cv_mr").Disable(Stream.Mr).Enable(Stream.Imu)`.
+- **A code builder:** `RecordingConfig.FromPreset("cv_mr").Disable(Streams.RgbMr).Set(Streams.HeadPose, "rate_hz", 120)`.
 - **A JSON file** with the same schema, for adb-driven runs and presets.
 
-**One config document reaches the core.** All three ways produce the same JSON document. After the resolver has run, C# hands the resolved config to the native core in a single call, and each stream class reads its own part. Adding a stream therefore adds no function to the C interface. The same document is stored in the file tags. The core names the key when a value is wrong (decision 17).
+The document (version 1):
+
+```json
+{"version": 1, "preset": "cv_mr", "main_camera_owner": "library", "outputs": ["gaze_ray_in_world"],
+ "streams": {"rgb_mr": {"enabled": false}, "head_pose": {"rate_hz": 120}}}
+```
+
+A stream is recorded if it has an entry that does not say `"enabled": false`; options it leaves out have the registry's defaults. With a preset, the entries change the preset's. The resolver turns this into the **resolved** document: every stream with every option, what was added and why (`added`), the outputs (`outputs`: wanted, supported, unsupported with what they lack) and `warnings`. The core reads `version` and `streams` of it, strictly, and stores it whole.
+
+**One config document reaches the core.** All three ways produce the same JSON document. After the resolver has run, C# hands the resolved config to the native core in a single call, and each stream class reads its own part. Adding a stream therefore adds no function to the C interface. The resolved document is stored in the file tag `config_json`, the requested one in `requested_config_json`. The core names the key when a value is wrong (decision 17).
 
 The Inspector shows, live:
 - the resolved stream list;
@@ -433,7 +442,23 @@ The Inspector shows, live:
 - missing requirements and conflicts;
 - the budget: encoder sessions, MB/s, GB/h, and the measured CPU cost if the combination has been tested.
 
-**The registry** is one hand-written JSON file at the repository root (decision 17). It describes every stream (name, VRS class and flavor, whether it is sensitive, permissions, OpenXR extensions, nominal rate, estimated bytes per second, encoder sessions, source clock, options) and every output. Each package ships a copy; tests fail if a copy differs from the source, or if a native stream class disagrees with its entry.
+**The registry** is one hand-written JSON file, `registry/registry.json` (decision 17). It describes every stream and every output. Each package ships a copy of it and of `registry/presets.json`; tests fail if a copy differs from the source, or if a native stream class disagrees with its entry.
+
+| Key of a stream | Means |
+|---|---|
+| `vrs_class`, `flavor`, `source_clock` | what the native class says too (tested) |
+| `options` | each with its type, default and limits or choices (tested against the class) |
+| `always` | in every recording, and cannot be switched off |
+| `sensitive` | never switched on unasked |
+| `needs_streams` | added with it |
+| `needs_session` | a session option that must have this value, such as `main_camera_owner` |
+| `same_options` | options that must equal another stream's, if that is recorded |
+| `permissions`, `openxr_extensions` | what it needs of the system |
+| `rate_hz`, or `rate_option`: the option that is its rate | its nominal rate; a stream without one has none |
+| `bytes_per_sample`, or `default_bits_per_pixel` for a video without a bitrate | for the budget |
+| `encoder_sessions` | for the budget |
+
+An output has `needs` and `improved_by`. The registry lists what can be recorded today: the gaze point in video joins it with the format change of decision 18, live frames with theirs.
 
 **Three kinds of dependency**, declared in that registry, which both the Unity package and the Python package read, so the two sides can't disagree:
 1. **Stream requirements** (capture time): a stream can't be recorded correctly without something else. RGB frame pose needs Perception Snapshots and the Unbounded tracking origin. Gaze in world coordinates needs head pose. MR composite needs Main owned by the library (decision 7).
@@ -455,7 +480,7 @@ The Inspector shows, live:
 
 **The resolver** runs in the Inspector, at session start and in Python. It is one small function over the registry, written once in C# and once in Python. One shared file of cases (a config in; the resolved config or an error out) runs in both test suites, so the two cannot drift apart (decision 17).
 - **Adds non-sensitive requirements automatically** and says why, for example "head pose added: needed by gaze ray in world". This covers settings and metadata such as frame pose, intrinsics and clock anchors.
-- **Never auto-enables a sensitive stream** (RGB or MR video, eye images, audio). The config fails with a fix hint instead, so turning on a camera or microphone is always explicit (decision 15).
+- **Never auto-enables a sensitive stream** (RGB or MR video, the eye tracker, eye images, audio). The config fails with a fix hint instead, so turning on a camera or microphone is always explicit (decision 15).
 - **Fails on conflicts,** such as MR requested while the app owns Main, or RGB marker tracking requested while CV is held.
 - **Warns** when an enhancer is missing.
 - **Writes into the file** (file tags): the requested config, the resolved config with the reason for each addition, the outputs the recording supports, and the outputs it can't support, each with the piece that's missing.
@@ -521,6 +546,7 @@ ml2rec/
   AGENTS.md, CLAUDE.md      agent and contributor rules (Firefox-style), including the hard requirements
   README.md
   docs/design.md            this design, as the source of truth from 2026-11-29
+  registry/                 every stream and output, the presets, and the cases the resolvers share
   unity/                    Unity package (Packages/) and the sample recorder app; apps add the package by git URL with ?path=
   native/                   libml2rec.so: VRS writer, encoders, queues, native capture, the C shim
   python/                   the ml2rec package: reader, sync, geometry, check, viewer
@@ -617,7 +643,7 @@ Open decisions show the current recommendation in brackets.
    - Current choices: head pose off the main thread at 60 Hz by default, IMU at 1024 Hz, rendered pose optional and off by default, headset sleep ends the recording, no collector thread.
 17. **Registry, config and resolver.** **Settled 2026-11-30** (section 4.6).
    - **Registry:** one hand-written JSON file at the repository root is the source of every stream's description and every output's needs. Each package ships a copy, and tests check the copies and the native stream classes against it. Rejected: generating it from the native classes, which adds a build step and still leaves outputs and conflicts in a hand-written file.
-   - **Config:** the resolved config reaches the native core as one JSON document in a single call, and each stream class reads its own part. Rejected: one C struct and function per stream kind, which grows the C interface, the C# mirrors and the size tests with every sensor.
+   - **Config:** the resolved config reaches the native core as one JSON document in a single call (`ml2rec_session_configure`), and each stream class reads its own part. Rejected: one C struct and function per stream kind, which grows the C interface, the C# mirrors and the size tests with every sensor.
    - **Resolver:** written twice, in C# and in Python, and held together by one shared file of cases. The dependency data stays single; only the small function over it exists twice. Rejected: one C++ resolver, which would need a macOS build for the Editor and a native Python wheel.
 18. **The camera pose in the frame gaze uses.** **Settled 2026-11-30;** to be confirmed on the headset before it is built.
    - Gaze and head pose are in `world`; frame poses are in `mlworld`. The two differ by a turn and a shift that change per session.
