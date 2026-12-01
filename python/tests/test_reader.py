@@ -5,7 +5,7 @@ import pytest
 from synthetic_clips import read_code
 
 from ml2rec import Recording, TimeDomain, TimeQuery
-from ml2rec.reader import VideoStream
+from ml2rec.reader import VideoStream, _joined
 
 GYROSCOPE = "imu_left_gyroscope"
 
@@ -129,3 +129,65 @@ def test_iter_all_decodes_nothing_by_itself_and_each_frame_once(rec, monkeypatch
     for s in samples:
         assert read_code(s.frame()) == s.index
     assert read == list(range(90))
+
+
+def assert_same(a, b):
+    assert list(a) == list(b)
+    for key in a:
+        assert type(a[key]) is type(b[key]) and len(a[key]) == len(b[key]), key
+        for x, y in zip(a[key], b[key], strict=True):
+            np.testing.assert_array_equal(x, y)
+
+
+@pytest.mark.parametrize("records", [1, 7, 4096])
+def test_parts_of_a_table_make_the_whole(rec, records):
+    for s in rec.streams:
+        table, parts = rec.table(s.label), list(rec.table_chunks(s.label, records))
+        n = rec.count(s.label)
+        sizes = [len(p["record_timestamp_s"]) for p in parts]
+        assert sizes == [min(records, n - i) for i in range(0, n, records)], s.label
+        assert_same(_joined(parts), table)
+
+
+def test_an_imu_table_keeps_one_vector_per_record_when_their_lengths_differ():
+    part = {"record_timestamp_s": np.zeros(2), "t": np.zeros((2, 3))}
+    uneven = {"record_timestamp_s": np.zeros(2), "t": [np.ones(3), np.ones(4)]}
+    assert [len(t) for t in _joined([part, uneven])["t"]] == [3, 3, 3, 4]
+    assert _joined([part, part])["t"].shape == (4, 3)
+
+
+@pytest.mark.parametrize("records", [1, 7, 4096])
+def test_parts_of_the_samples_make_all_of_them(rec, records):
+    for s in rec.streams:
+        assert_same(_joined(list(rec.sample_chunks(s.label, records))), rec.samples(s.label))
+
+
+def test_a_sample_the_imu_repeats_is_there_once(rec, monkeypatch):
+    table = rec.table(GYROSCOPE)
+    again = {k: list(v) for k, v in table.items()}
+    for key in ("capture_timestamp_ns", "capture_mltime_ns", "angular_velocity_rad_per_s"):
+        again[key][9] = np.concatenate([again[key][8][-2:], again[key][9]])
+        again[key][10] = np.concatenate([again[key][10][:3], again[key][10][1:]])
+    parts = [{k: v[i : i + 9] for k, v in again.items()} for i in range(0, rec.count(GYROSCOPE), 9)]
+    monkeypatch.setattr(Recording, "table_chunks", lambda *_: iter(parts))
+    other = Recording(rec.path)
+    assert sum(map(len, other.table(GYROSCOPE)["capture_mltime_ns"])) == 4 + sum(
+        map(len, table["capture_mltime_ns"])
+    )
+    for samples in (other.samples(GYROSCOPE), _joined(list(other.sample_chunks(GYROSCOPE)))):
+        for key in ("capture_timestamp_ns", "angular_velocity_rad_per_s"):
+            np.testing.assert_array_equal(samples[key], rec.samples(GYROSCOPE)[key])
+
+
+def test_the_span_is_found_without_reading_the_imu(rec):
+    begin, end = rec.span_ns
+    assert not any(label.startswith("imu") for label in rec._tables)
+    times = [rec.times_ns(s.label) for s in rec.streams if s.in_span]
+    assert (begin, end) == (min(t.min() for t in times), max(t.max() for t in times))
+    rec.streams = [s for s in rec.streams if s.is_imu]
+    del rec.span_ns
+    rec._tables.clear()
+    t = rec.times_ns(GYROSCOPE)
+    rec._tables.clear()
+    assert rec.span_ns == (t.min(), t.max())
+    assert not rec._tables

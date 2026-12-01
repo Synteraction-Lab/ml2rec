@@ -71,6 +71,39 @@ def _column(values: list):
     return values
 
 
+def _columns(times: list[float], rows: list[dict]) -> dict:
+    table: dict = {"record_timestamp_s": np.asarray(times)}
+    for key in rows[0] if rows else ():
+        table[key] = _column([row.get(key) for row in rows])
+    return table
+
+
+def _joined(chunks: list[dict]) -> dict:
+    """Tables one after the other, as one."""
+    if not chunks:
+        return {"record_timestamp_s": np.zeros(0)}
+    out = {}
+    for key in chunks[0]:
+        parts = [chunk[key] for chunk in chunks]
+        if all(isinstance(p, np.ndarray) for p in parts) and len({p.shape[1:] for p in parts}) == 1:
+            out[key] = np.concatenate(parts)
+        else:
+            out[key] = [value for part in parts for value in part]
+    return out
+
+
+def _per_sample(table: dict) -> dict:
+    """An IMU table with a row per sample, in the order of the file, with repeated ones."""
+    if len(table["record_timestamp_s"]) == 0:
+        return {}
+    counts = [len(v) for v in table["capture_timestamp_ns"]]
+    out = {"arrival_timestamp_ns": np.repeat(table["arrival_timestamp_ns"], counts)}
+    for key, values in table.items():
+        if key not in ("record_timestamp_s", "arrival_timestamp_ns"):
+            out[key] = np.concatenate(values)
+    return out
+
+
 @dataclass(frozen=True)
 class Sample:
     """One sample of a stream; `sample["column"]` is its value in that column."""
@@ -151,19 +184,22 @@ class Recording:
 
     def table(self, label: str) -> dict:
         """Every data record's metadata as columns, plus `record_timestamp_s`."""
-        if label in self._tables:
-            return self._tables[label]
+        if label not in self._tables:
+            self._tables[label] = _joined(list(self.table_chunks(label)))
+        return self._tables[label]
+
+    def table_chunks(self, label: str, records: int = 4096) -> Iterator[dict]:
+        """`table` in parts of that many records, each read when asked for and not kept."""
         times, rows = [], []
         for r in self._records(label):  # every step reads the record from the file
             times.append(r.timestamp)
             if len(r.metadata_blocks) > 0:
                 rows.append(dict(r.metadata_blocks[0]))
-        table: dict = {"record_timestamp_s": np.asarray(times)}
-        if rows:
-            for key in rows[0]:
-                table[key] = _column([row.get(key) for row in rows])
-        self._tables[label] = table
-        return table
+            if len(times) == records:
+                yield _columns(times, rows)
+                times, rows = [], []
+        if times:
+            yield _columns(times, rows)
 
     def samples(self, label: str) -> dict:
         """A stream's samples as columns, one row per sample, in time order.
@@ -174,24 +210,25 @@ class Recording:
         if not self.stream(label).is_imu:
             return self.table(label)
         if label not in self._samples:
-            out = self._unsorted_samples(label)
+            out = _per_sample(self.table(label))
             if out:
                 _, keep = np.unique(out["capture_mltime_ns"], return_index=True)
                 out = {key: values[keep] for key, values in out.items()}
             self._samples[label] = out
         return self._samples[label]
 
-    def _unsorted_samples(self, label: str) -> dict:
-        """As `samples`, in the order of the file, with repeated ones."""
-        t = self.table(label)
-        if len(t["record_timestamp_s"]) == 0:
-            return {}
-        counts = [len(v) for v in t["capture_timestamp_ns"]]
-        out = {"arrival_timestamp_ns": np.repeat(t["arrival_timestamp_ns"], counts)}
-        for key, values in t.items():
-            if key not in ("record_timestamp_s", "arrival_timestamp_ns"):
-                out[key] = np.concatenate(values)
-        return out
+    def sample_chunks(self, label: str, records: int = 4096) -> Iterator[dict]:
+        """`samples` in parts, each read when asked for and not kept."""
+        newest = -1
+        for table in self.table_chunks(label, records):
+            if self.stream(label).is_imu:
+                table = _per_sample(table)
+                t = table["capture_mltime_ns"]
+                newest_before = np.maximum.accumulate(np.concatenate([[newest], t]))
+                keep = t > newest_before[:-1]
+                newest = newest_before[-1]
+                table = {key: values[keep] for key, values in table.items()}
+            yield table
 
     def times_ns(self, label: str) -> np.ndarray:
         """The time of every sample of a stream."""
@@ -204,9 +241,19 @@ class Recording:
     @cached_property
     def span_ns(self) -> tuple[int, int] | None:
         """The times of the first and the last sample of the streams that are `in_span`."""
-        times = [self.times_ns(s.label) for s in self.streams if s.in_span]
+        times = [self._end_times_ns(s.label) for s in self.streams if s.in_span]
         times = [t for t in times if len(t)]
         return (int(min(map(np.min, times))), int(max(map(np.max, times)))) if times else None
+
+    def _end_times_ns(self, label: str) -> np.ndarray:
+        """Times that hold a stream's first and last, without reading all of a large stream."""
+        if not self.stream(label).is_imu:
+            return self.times_ns(label)
+        records = self._records(label)
+        ends = [records[i] for i in {0, len(records) - 1} if len(records)]
+        return np.concatenate(
+            [r.metadata_blocks[0]["capture_timestamp_ns"] for r in ends] or [np.zeros(0)]
+        )
 
     def get(
         self,
