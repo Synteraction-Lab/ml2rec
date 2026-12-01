@@ -41,6 +41,14 @@ class StreamInfo:
     def is_imu(self) -> bool:
         return self.stream_id.startswith("1202-")
 
+    @property
+    def in_span(self) -> bool:
+        """Whether the stream's first and last sample count for when the recording ran.
+
+        Time pairs and statistics do not: while the cameras close they go on alone.
+        """
+        return self.label != "stats" and not self.label.startswith("time_")
+
 
 # What a sample's time is, the first that a stream has.
 TIME_COLUMNS = ("capture_timestamp_ns", "tracker_timestamp_ns", "monotonic_timestamp_ns")
@@ -189,15 +197,8 @@ class Recording:
 
     @cached_property
     def span_ns(self) -> tuple[int, int] | None:
-        """The times of the first and the last sample. None if there are none.
-
-        Time pairs and statistics do not count: while the cameras close they go on alone.
-        """
-        times = [
-            self.times_ns(s.label)
-            for s in self.streams
-            if s.label != "stats" and not s.label.startswith("time_")
-        ]
+        """The times of the first and the last sample of the streams that are `in_span`."""
+        times = [self.times_ns(s.label) for s in self.streams if s.in_span]
         times = [t for t in times if len(t)]
         return (int(min(map(np.min, times))), int(max(map(np.max, times)))) if times else None
 

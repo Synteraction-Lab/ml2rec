@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from .reader import Recording
+from .sync import head_tracked
 
 LEVELS = ("PASS", "WARN", "FAIL")
 
@@ -89,14 +90,11 @@ def _imu_problem(t: dict) -> str | None:
 
 
 def _times(rec: Recording, label: str) -> np.ndarray:
-    t = rec.table(label)
     if rec.stream(label).is_imu:
-        readable = len(t["record_timestamp_s"]) and _imu_problem(t) is None
-        return rec.samples(label)["capture_timestamp_ns"] if readable else np.zeros(0, np.int64)
-    for key in ("capture_timestamp_ns", "tracker_timestamp_ns", "monotonic_timestamp_ns"):
-        if key in t:
-            return np.asarray(t[key], dtype=np.int64)
-    return np.rint(np.asarray(t["record_timestamp_s"]) * 1e9).astype(np.int64)
+        t = rec.table(label)
+        if len(t["record_timestamp_s"]) == 0 or _imu_problem(t):
+            return np.zeros(0, np.int64)
+    return rec.times_ns(label)
 
 
 def _nominal_rate(rec: Recording, label: str, thresholds: dict) -> float | None:
@@ -109,8 +107,6 @@ def _nominal_rate(rec: Recording, label: str, thresholds: dict) -> float | None:
     return float(rate) if rate else None
 
 
-# XrSpaceLocationFlags: orientation and position valid, then tracked.
-HEAD_VALID_AND_TRACKED = 0xF
 # capture_time_source values (docs/format.md).
 TIME_FROM_CALLER, TIME_FROM_SENSOR = 0, 2
 
@@ -123,10 +119,7 @@ def _valid_masks(rec: Recording, label: str) -> dict[str, tuple[np.ndarray, str]
         ok = t["gaze_valid"] & (t["poses_xr_result"] >= 0) & (t["gaze_confidence"] > 0)
         return {"gaze": (ok, "usable gaze (valid, above low confidence): was the headset worn?")}
     if label == "head_pose":
-        ok = (t["xr_result"] >= 0) & (
-            (t["xr_location_flags"] & HEAD_VALID_AND_TRACKED) == HEAD_VALID_AND_TRACKED
-        )
-        return {"head_pose": (ok, "a tracked head pose")}
+        return {"head_pose": (head_tracked(t), "a tracked head pose")}
     if "intrinsics_valid" in t and np.any(t["capture_time_source"] != TIME_FROM_CALLER):
         return {
             "intrinsics": (t["intrinsics_valid"], "intrinsics"),
@@ -354,7 +347,8 @@ def check(
     if not counts:
         messages.append("WARN: no drop counters")
         status = max(status, "WARN", key=LEVELS.index)
-    times = [t for t in (_times(rec, lab) for lab in labels) if len(t)]
+    times = [_times(rec, s.label) for s in rec.streams if s.in_span]
+    times = [t for t in times if len(t)]
     span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None
     results = []
     for label in labels:

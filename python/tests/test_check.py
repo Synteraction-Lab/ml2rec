@@ -314,6 +314,23 @@ def test_a_stream_that_misses_the_start_or_the_end_fails(synthetic, monkeypatch,
     assert any(("starts" if part == "start" else "ends") in m for m in r.messages)
 
 
+def test_time_pairs_that_go_on_while_the_cameras_close_are_no_missing_end(synthetic, monkeypatch):
+    def edit(t):
+        n = len(t["record_timestamp_s"])
+        late = np.arange(1, 6) * 10**9
+        return {
+            **t,
+            **{
+                k: np.append(t[k], t[k][-1] + late)
+                for k in ("monotonic_timestamp_ns", "domain_timestamp_ns")
+            },
+            "record_timestamp_s": np.append(t["record_timestamp_s"], np.zeros(5) + n),
+        }
+
+    with_table(monkeypatch, "time_XR_TIME", edit)
+    assert not any("ends" in m for r in check(synthetic).streams for m in r.messages)
+
+
 @pytest.mark.parametrize("every_frame", [False, True])
 def test_video_that_breaks_between_keyframes_fails(synthetic, monkeypatch, every_frame):
     original = VideoStream.packet
