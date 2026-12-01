@@ -3,11 +3,19 @@
 A recording is one VRS file. Streams are found by their `label` stream tag; every data record's
 metadata becomes a column, so `rec.table("eye_gaze")["tracker_timestamp_ns"]` is a numpy array.
 All times are int64 nanoseconds on the headset's CLOCK_MONOTONIC unless a column says otherwise.
+
+    rec = Recording("recording.vrs")
+    gaze = rec.get("eye_gaze", t_ns, TimeDomain.UNITY, TimeQuery.BEFORE)
+    for sample in rec.iter_all(streams=["rgb_cv", "eye_gaze"], skip_begin_s=5):
+        ...
+
+Metadata is read at once and kept. Video is decoded only when a frame is asked for.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
@@ -34,6 +42,10 @@ class StreamInfo:
         return self.stream_id.startswith("1202-")
 
 
+# What a sample's time is, the first that a stream has.
+TIME_COLUMNS = ("capture_timestamp_ns", "tracker_timestamp_ns", "monotonic_timestamp_ns")
+
+
 def _column(values: list):
     first = values[0]
     if isinstance(first, tuple):
@@ -50,12 +62,39 @@ def _column(values: list):
     return values
 
 
+@dataclass(frozen=True)
+class Sample:
+    """One sample of a stream; `sample["column"]` is its value in that column."""
+
+    recording: Recording = field(repr=False)
+    label: str
+    index: int
+    t_ns: int
+
+    def t(self, domain: TimeDomain) -> int:
+        """The sample's time on another clock."""
+        return int(self.recording.from_monotonic(domain, self.t_ns)[0])
+
+    def __getitem__(self, column: str):
+        return self.recording.samples(self.label)[column][self.index]
+
+    def keys(self) -> list[str]:
+        return list(self.recording.samples(self.label))
+
+    def frame(self) -> np.ndarray:
+        """The picture of a video stream's sample, decoded now."""
+        return self.recording.video(self.label).frame(self.index)
+
+
 class Recording:
+    """A recording, opened for reading."""
+
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self._reader = pyvrs.SyncVRSReader(str(self.path))
         self._tables: dict[str, dict] = {}
         self._samples: dict[str, dict] = {}
+        self._videos: dict[str, VideoStream] = {}
         self._pairs: dict[TimeDomain, tuple[np.ndarray, np.ndarray]] = {}
 
     @cached_property
@@ -113,10 +152,13 @@ class Recording:
         return table
 
     def samples(self, label: str) -> dict:
-        """The samples of an IMU stream as columns, one row per sample, in time order.
+        """A stream's samples as columns, one row per sample, in time order.
 
-        A sample that the sensor gave a second time is there once; `table` has everything.
+        This is `table`, except for the IMU, whose records hold several samples each. There, a
+        sample that the sensor gave a second time is there once; `table` has everything.
         """
+        if not self.stream(label).is_imu:
+            return self.table(label)
         if label not in self._samples:
             out = self._unsorted_samples(label)
             if out:
@@ -136,6 +178,77 @@ class Recording:
             if key not in ("record_timestamp_s", "arrival_timestamp_ns"):
                 out[key] = np.concatenate(values)
         return out
+
+    def times_ns(self, label: str) -> np.ndarray:
+        """The time of every sample of a stream."""
+        s = self.samples(label)
+        for key in TIME_COLUMNS:
+            if key in s:
+                return s[key]
+        return np.rint(np.asarray(s.get("record_timestamp_s", [])) * 1e9).astype(np.int64)
+
+    @cached_property
+    def span_ns(self) -> tuple[int, int] | None:
+        """The times of the first and the last sample. None if there are none.
+
+        Time pairs and statistics do not count: while the cameras close they go on alone.
+        """
+        times = [
+            self.times_ns(s.label)
+            for s in self.streams
+            if s.label != "stats" and not s.label.startswith("time_")
+        ]
+        times = [t for t in times if len(t)]
+        return (int(min(map(np.min, times))), int(max(map(np.max, times)))) if times else None
+
+    def get(
+        self,
+        label: str,
+        t_ns: int,
+        domain: TimeDomain = TimeDomain.MONOTONIC,
+        query: TimeQuery = TimeQuery.CLOSEST,
+    ) -> Sample | None:
+        """A stream's sample at a time, or None: before the first sample and after the last.
+
+        CLOSEST gives the first or the last sample there, as projectaria_tools does.
+        """
+        times = self.times_ns(label)
+        i = index_at(times, int(self.to_monotonic(domain, t_ns)[0]), query)
+        return None if i < 0 else Sample(self, label, i, int(times[i]))
+
+    def iter_all(
+        self,
+        streams: Sequence[str] | None = None,
+        skip_begin_s: float = 0.0,
+        skip_end_s: float = 0.0,
+        subsample: int | Mapping[str, int] = 1,
+    ) -> Iterator[Sample]:
+        """The samples of all streams, or of some, in time order.
+
+        The skipped times are cut off the recording, not off each stream. `subsample` keeps every
+        nth sample of a stream; given per stream, the others are kept whole.
+        """
+        labels = [s.label for s in self.streams] if streams is None else list(streams)
+        begin, end = self.span_ns or (0, 0)
+        begin, end = begin + round(skip_begin_s * 1e9), end - round(skip_end_s * 1e9)
+        times, which, index = [], [], []
+        for k, label in enumerate(labels):
+            t = self.times_ns(label)
+            keep = np.ones(len(t), bool)
+            if skip_begin_s:
+                keep &= t >= begin
+            if skip_end_s:
+                keep &= t <= end
+            step = subsample if isinstance(subsample, int) else subsample.get(label, 1)
+            i = np.flatnonzero(keep)[::step]
+            times.append(t[i])
+            which.append(np.full(len(i), k))
+            index.append(i)
+        if not labels:
+            return
+        all_times, all_which, all_index = map(np.concatenate, (times, which, index))
+        for i in np.argsort(all_times, kind="stable"):
+            yield Sample(self, labels[all_which[i]], int(all_index[i]), int(all_times[i]))
 
     def final_counts(self) -> dict[str, dict[str, int]]:
         """The core's counters at the last stats record: stream label -> counter -> value."""
@@ -185,10 +298,15 @@ class Recording:
     # ---- Video ------------------------------------------------------------------------------
 
     def video(self, label: str) -> VideoStream:
-        return VideoStream(self, label)
+        """The stream's video. It is the same object on every call, so its decoder goes on."""
+        if label not in self._videos:
+            self._videos[label] = VideoStream(self, label)
+        return self._videos[label]
 
 
 class VideoStream:
+    """The frames of a video stream, decoded one at a time when asked for."""
+
     def __init__(self, rec: Recording, label: str):
         self._rec = rec
         self.label = label
