@@ -106,6 +106,11 @@ Offline, from the recordings. One headset, one day.
   returns the sample before it. The runtime's gaze in the world equals the head pose at the sample time
   times the gaze in the head frame (median difference 0.11 deg above 20 deg/s, 0.48 deg with the head
   pose at the poll).
+- **Gaze in the world, rebuilt offline** (2026-12-01, head poses located at past times, interpolated to the
+  sample time). Against the runtime's own, in a 10-minute worn recording (28,714 samples): 0.001 deg median,
+  0.019 deg at the 99th percentile, 0.073 deg worst; origins 0.005 mm median, 0.11 mm at the 99th percentile.
+  Above 20 deg/s (3,953 samples): 0.004 deg median, 0.073 deg worst. Six shorter worn recordings, some with
+  head turns above 160 deg/s: 0.049 deg worst.
 - **Accuracy, fixating one dot.** Median error 1.0 deg while holding still, turning and nodding, right
   after the headset's own Custom Fit calibration; about 3 deg before it. Central dot only; not a full
   accuracy test.
