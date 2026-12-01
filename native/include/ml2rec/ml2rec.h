@@ -90,7 +90,6 @@ enum ml2rec_xr_stream_flags {
   ML2REC_XR_HEAD_POSE = 1u << 2,
   ML2REC_XR_TIME_PAIRS = 1u << 3,
   ML2REC_XR_RENDERED_POSE = 1u << 4,  /* the views the app submits to xrEndFrame */
-  ML2REC_XR_PREDICT_GAZE = 1u << 5,   /* sleep until the next gaze sample is due: fewer wakeups */
 };
 ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags);
 /* 1 to 1000; 60 by default. Set before start. */

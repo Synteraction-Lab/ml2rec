@@ -15,6 +15,10 @@ using vrs::RecordableTypeId;
 
 namespace {
 
+// The eye tracker keeps only its latest sample, and when that sample becomes available jitters by several
+// milliseconds. Polling at the tracker's own 60 Hz reads some samples twice and misses the next.
+constexpr int64_t kEyePollNs = 2000000;
+
 // A head pose is asked for this long after its time, when it is no longer a prediction...
 constexpr int64_t kHeadPoseDelayNs = 100000000;
 // ...and this long at most: the runtime keeps 500 ms.
@@ -26,9 +30,8 @@ constexpr int kHeadPoseReads = 16;
 
 // ---- Eye gaze ---------------------------------------------------------------------------------
 
-EyeGazeStream::EyeGazeStream(bool predict)
-    : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze"),
-      predict_(predict) {
+EyeGazeStream::EyeGazeStream()
+    : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze") {
   setTag("head_frame", "OpenXR VIEW space, right-handed, metres");
   setTag("world_frame", "OpenXR app space, right-handed, metres");
   setTag("timestamp_meaning", "eye tracker sample time (gaze pose time), CLOCK_MONOTONIC");
@@ -51,12 +54,11 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
         lastXrTime_ = sample.gaze.xrTime;
         if (!beforeStart(sample.gaze.tNs)) {
           write(sample, now);
-          predictor_.seen(sample.gaze.tNs, now.tNs);
         }
       }
     }
   }
-  return predict_ ? predictor_.nextPoll(now.tNs) : now.tNs + GazePredictor::kPollNs;
+  return now.tNs + kEyePollNs;
 }
 
 void EyeGazeStream::writeStaticData(const SampleTime& now) {
@@ -128,14 +130,13 @@ GazeBehaviorStream::GazeBehaviorStream()
   addLayout(Record::Type::DATA, data_);
 }
 
-// Some samples appear later than the gaze they belong to, so it is read on every wake.
 int64_t GazeBehaviorStream::sample(const SampleTime& now) {
   XrReader& xr = XrReader::get();
   XrGazeBehaviorSample sample;
   if (xr.readGazeBehavior(now.generation, &sample) && now.generation == xr.generation()) {
     write(sample);
   }
-  return kWithAnyWake;
+  return now.tNs + kEyePollNs;
 }
 
 void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {

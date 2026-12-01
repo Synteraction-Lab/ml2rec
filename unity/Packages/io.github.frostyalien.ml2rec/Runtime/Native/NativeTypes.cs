@@ -26,8 +26,6 @@ namespace Ml2Rec.Native
         TimePairs = 1u << 3,
         /// <summary>The poses the app rendered with. Not part of All.</summary>
         RenderedPose = 1u << 4,
-        /// <summary>Sleep until the next gaze sample is due, for fewer wakeups. Not a stream, not part of All.</summary>
-        PredictGaze = 1u << 5,
         All = EyeGaze | GazeBehavior | HeadPose | TimePairs,
     }
 

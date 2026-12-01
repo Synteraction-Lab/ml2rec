@@ -44,7 +44,6 @@ set(ML2REC_SOURCES
   src/session.cpp
   src/streams.cpp
   src/frame_matcher.cpp
-  src/gaze_predictor.cpp
   src/hevc_sps.cpp
   src/video_pipeline.cpp
   src/video_stream.cpp
@@ -97,7 +96,7 @@ if(ML2REC_BUILD_TESTS)
     tests/writer_backlog_test.cpp
     tests/fake_file.cpp
     tests/monotonic_condition_test.cpp
-    tests/gaze_predictor_test.cpp
+    tests/eye_sampling_test.cpp
     tests/head_pose_test.cpp
     tests/rendered_pose_test.cpp
     tests/sampler_test.cpp

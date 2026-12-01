@@ -1,0 +1,90 @@
+// Every sample the eye tracker gives is recorded, whatever is recorded with it.
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
+#include <vrs/RecordFileReader.h>
+
+#include "fake_openxr.h"
+#include "manual_clock.h"
+#include "ml2rec/ml2rec.h"
+
+namespace ml2rec {
+namespace {
+
+constexpr int64_t kMs = 1000000;
+
+struct Result {
+  int eye = 0, behavior = 0;
+  double largestGapMs = 0;
+};
+
+// Twenty seconds.
+Result record(uint32_t flags, int64_t jitterNs, int64_t behaviorExtraNs, int64_t behaviorLateNs = 0) {
+  ManualClock clock;
+  fake_xr::install();
+  fake_xr::gTrackerJitterNs = jitterNs;
+  fake_xr::gBehaviorExtraNs = behaviorExtraNs;
+  fake_xr::gBehaviorLateNs = behaviorLateNs;
+  const std::string path = ::testing::TempDir() + "ml2rec_eye" + std::to_string(getpid()) + ".vrs";
+  ml2rec_session* s = nullptr;
+  EXPECT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ml2rec_session_enable_xr_streams(s, flags);
+  EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(2);
+  clock.advanceMs(20000);
+  Result r;
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  fake_xr::gTrackerJitterNs = 0;
+  fake_xr::gBehaviorExtraNs = 0;
+  fake_xr::gBehaviorLateNs = 0;
+  vrs::RecordFileReader reader;
+  EXPECT_EQ(reader.openFile(path), 0);
+  for (const char* flavor : {"magicleap2/eye_gaze", "magicleap2/gaze_behavior"}) {
+    double last = 0;
+    for (const auto& record : reader.getIndex()) {
+      if (record.recordType != vrs::Record::Type::DATA ||
+          reader.getFlavor(record.streamId) != flavor) {
+        continue;
+      }
+      if (last > 0) r.largestGapMs = std::max(r.largestGapMs, (record.timestamp - last) * 1e3);
+      last = record.timestamp;
+      ++(std::string(flavor) == "magicleap2/eye_gaze" ? r.eye : r.behavior);
+    }
+  }
+  std::remove(path.c_str());
+  return r;
+}
+
+constexpr uint32_t kGaze = ML2REC_XR_EYE_GAZE;
+constexpr uint32_t kBehavior = ML2REC_XR_GAZE_BEHAVIOR;
+
+TEST(EyeSampling, LosesNoSample) {
+  for (const uint32_t flags : {kGaze, kBehavior, kGaze | kBehavior}) {
+    for (const int64_t jitterMs : {0, 6, 10}) {
+      for (const int64_t extraMs : {0, 8}) {
+        const Result r = record(flags, jitterMs * kMs, extraMs * kMs);
+        EXPECT_NEAR(r.eye, (flags & kGaze) ? 1197 : 0, 2) << flags << " " << jitterMs << " " << extraMs;
+        EXPECT_NEAR(r.behavior, (flags & kBehavior) ? 1197 : 0, 3) << flags << " " << jitterMs << " " << extraMs;
+        EXPECT_LT(r.largestGapMs, 17) << flags << " " << jitterMs << " " << extraMs;
+      }
+    }
+  }
+}
+
+// It is replaced by the next one a few milliseconds after it appeared, while the gaze is on time.
+TEST(EyeSampling, ReadsABehaviorThatComesLate) {
+  for (const uint32_t flags : {kBehavior, kGaze | kBehavior}) {
+    for (const int64_t lateMs : {5, 12}) {
+      EXPECT_NEAR(record(flags, 0, 0, lateMs * kMs).behavior, 1197, 2) << flags << " " << lateMs;
+    }
+  }
+}
+
+}  // namespace
+}  // namespace ml2rec

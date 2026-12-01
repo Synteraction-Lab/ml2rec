@@ -295,7 +295,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 
 **Background recording: agreed direction** (2026-11-30; not implemented; built first in v0.1, decision 20). Each step's details are settled when it is built. The recorder runs behind the main app, so it aims for few wakeups, few copies and no runtime calls on the main thread, without lowering its own quality.
 
-- **Sampler thread** for polled and queryable streams (gaze, head pose): wakes when a new sample is due instead of every 2 ms.
+- **Sampler thread** for polled and queryable streams (gaze, head pose): wakes every 2 ms while the eye tracker is recorded, whatever else is, so that the recorded rate is the tracker's (revised 2026-12-01). Sleeping until the next sample is due was built, measured (table below) and removed: it saved 2 % of one core.
 - **Sensor thread** for pushed sensors (headset IMU and the other Android sensors): writes batches.
 - **Drain threads** for encoded video, and their own threads for blocking image sensors and audio.
 - **No collector thread:** streams batch at the source and write to VRS directly.
