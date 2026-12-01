@@ -1,4 +1,4 @@
-"""ml2rec command line: info, check, view."""
+"""ml2rec command line: info, check, export, view."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import sys
 
 from . import check as check_mod
+from .export import WRITERS, export_tables
 from .reader import Recording
 
 
@@ -33,6 +34,12 @@ def cmd_check(args) -> int:
     return check_mod.LEVELS.index(result.status)
 
 
+def cmd_export(args) -> int:
+    for path in export_tables(Recording(args.path), args.out_dir, args.format, args.streams):
+        print(path)
+    return 0
+
+
 def cmd_view(args) -> int:
     from .view import view
 
@@ -52,6 +59,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", help="also write the result as JSON")
     p.add_argument("--every-frame", action="store_true", help="decode all video, not a sample")
     p.set_defaults(func=cmd_check)
+    p = sub.add_parser("export", help="write each stream as a table")
+    p.add_argument("path")
+    p.add_argument("out_dir")
+    p.add_argument("--format", choices=sorted(WRITERS), default="csv")
+    p.add_argument("--streams", nargs="+", help="default: all")
+    p.set_defaults(func=cmd_export)
     p = sub.add_parser("view", help="open the recording in Rerun")
     p.add_argument("path")
     p.add_argument("--max-frames", type=int, default=0, help="0 = all")

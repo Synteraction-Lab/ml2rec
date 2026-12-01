@@ -12,6 +12,7 @@ dependencies = ["vrs>=1.2.2", "numpy>=1.24", "av>=12"]
 
 [project.optional-dependencies]
 view = ["rerun-sdk>=0.20"]
+parquet = ["pyarrow>=14"]
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.scripts]
