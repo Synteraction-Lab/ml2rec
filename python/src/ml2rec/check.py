@@ -164,6 +164,20 @@ def _check_imu_values(rec: Recording, label: str, r: StreamResult, thresholds: d
             r.flag("WARN", f"the acceleration is {norm:.1f} m/s2 in the median, without gravity?")
 
 
+def _check_pupils(rec: Recording, r: StreamResult, thresholds: dict) -> None:
+    t = rec.table("eye_gaze")
+    low, high = thresholds["pupil_diameter"]
+    for side in ("left", "right"):
+        size = t[f"{side}/pupil_diameter"][t[f"{side}/pupil_valid"]]
+        impossible = int(np.sum(~((size >= low) & (size <= high))))
+        if impossible:
+            r.flag(
+                "WARN",
+                f"{impossible} of {len(size)} valid {side} pupil diameters are impossible "
+                f"(outside {low} to {high}): leave them out",
+            )
+
+
 def _report_rates(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
     """Rates that depend on the wearer or the app are reported, never judged."""
     if not r.measured_rate_hz:
@@ -335,6 +349,8 @@ def check_stream(
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
     _check_validity(rec, label, r, thresholds)
     _report_rates(rec, label, r, thresholds)
+    if label == "eye_gaze":
+        _check_pupils(rec, r, thresholds)
     _check_lag(rec, label, r, thresholds)
     if label.startswith("time_"):
         _check_clock(rec, label, r, thresholds)

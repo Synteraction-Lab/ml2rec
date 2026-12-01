@@ -532,6 +532,30 @@ def test_the_usable_gaze_rate_is_reported(synthetic, monkeypatch):
     assert any("PASS: 48." in m and "usable gaze samples/s" in m for m in r.messages)
 
 
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize(
+    ("size", "valid", "warns"),
+    [
+        (0.25, True, True),
+        (0.0005, True, True),
+        (np.nan, True, True),
+        (0.25, False, False),
+        (0.0015, True, False),
+        (0.009, True, False),
+    ],
+)
+def test_impossible_pupils_marked_valid_warn(synthetic, monkeypatch, side, size, valid, warns):
+    def edit(t):
+        d, v = t[f"{side}/pupil_diameter"].copy(), t[f"{side}/pupil_valid"].copy()
+        d[30], v[30] = size, valid
+        return {**t, f"{side}/pupil_diameter": d, f"{side}/pupil_valid": v}
+
+    with_table(monkeypatch, "eye_gaze", edit)
+    r = result(synthetic, "eye_gaze")
+    assert r.status == ("WARN" if warns else "PASS")
+    assert any(f"1 of {r.samples} valid {side} pupil" in m for m in r.messages) == warns
+
+
 def test_settings_without_short_clips_work(synthetic):
     thresholds = check_module.load_thresholds()
     del thresholds["short_clip"]

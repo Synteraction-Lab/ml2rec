@@ -13,6 +13,7 @@
     "imu_right_gyroscope": 0.000002
   },
   "accelerometer_norm_m_per_s2": [9.0, 10.6],
+  "pupil_diameter": [0.001, 0.010],
   "drop_fraction_fail": 0.05,
   "video_min_rate_fraction": 0.9833,
   "video_rate_min_s": 1.0,
