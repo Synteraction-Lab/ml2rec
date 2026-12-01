@@ -26,6 +26,7 @@
   "blank_fraction_fail": 0.5,
   "max_lag_s": 0.5,
   "clock_step_ms": 10.0,
+  "clock_residual_ms": 2.0,
   "valid_fraction": {
     "gaze": { "warn": 0.8, "fail": 0.2 },
     "head_pose": { "warn": 0.95, "fail": 0.5 },

@@ -219,10 +219,28 @@ def _check_lag(rec: Recording, label: str, r: StreamResult, thresholds: dict) ->
 def _check_clock(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
     """A clock that steps (UTC set by the network) makes conversions wrong around the step."""
     t = rec.table(label)
-    steps = np.abs(np.diff(t["domain_timestamp_ns"] - t["monotonic_timestamp_ns"])) * 1e-6
+    mono = t["monotonic_timestamp_ns"]
+    offset = t["domain_timestamp_ns"] - mono
+    steps = np.abs(np.diff(offset)) * 1e-6
     count = int(np.sum(steps > thresholds["clock_step_ms"]))
     if count:
         r.flag("WARN", f"the clock stepped {count} times, by up to {steps.max():.0f} ms")
+        return
+    if len(mono) < 3 or np.any(np.diff(mono) <= 0):
+        return
+    # How far each pair is from what its neighbours say, which is what a conversion goes by.
+    offset = offset - offset[0]
+    expected = [
+        np.interp(mono[i], mono[[i - 1, i + 1]], offset[[i - 1, i + 1]])
+        for i in range(1, len(mono) - 1)
+    ]
+    residual = np.abs(offset[1:-1] - expected) * 1e-6
+    level = "WARN" if residual.max() > thresholds["clock_residual_ms"] else "PASS"
+    r.flag(
+        level,
+        f"a pair differs from its neighbours by {np.median(residual):.4f} ms in the median, "
+        f"{residual.max():.4f} ms at most",
+    )
 
 
 def _check_pictures(

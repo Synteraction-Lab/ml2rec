@@ -81,6 +81,40 @@ def test_a_clock_that_steps_warns(synthetic, monkeypatch, step_ms, warns):
     with_table(monkeypatch, "time_REALTIME", edit)
     r = result(synthetic, "time_REALTIME")
     assert any("clock stepped" in m for m in r.messages) == warns
+    assert any("neighbours" in m for m in r.messages) != warns
+
+
+def drifting_clock(monkeypatch, error_ns):
+    """Twenty pairs of a clock that gains 50 us a second; one pair is wrong."""
+
+    def edit(t):
+        n = 20
+        t = keep_rows(t, np.zeros(n, int))
+        mono = t["monotonic_timestamp_ns"] + np.arange(n) * 1_000_000_000
+        wrong = (np.arange(n) == 7) * error_ns
+        other = mono + 10**18 + np.arange(n) * 50_000 + wrong
+        return {**t, "monotonic_timestamp_ns": mono, "domain_timestamp_ns": other}
+
+    with_table(monkeypatch, "time_REALTIME", edit)
+
+
+@pytest.mark.parametrize(
+    ("error_ms", "level", "worst"), [(0, "PASS", 0), (1.9, "PASS", 1.9), (-2.1, "WARN", 2.1)]
+)
+def test_a_pair_that_does_not_fit_its_neighbours_warns(
+    synthetic, monkeypatch, error_ms, level, worst
+):
+    drifting_clock(monkeypatch, round(error_ms * 1e6))
+    messages = [m for m in result(synthetic, "time_REALTIME").messages if "neighbours" in m]
+    median = "0.0000 ms in the median"
+    assert messages == [
+        f"{level}: a pair differs from its neighbours by {median}, {worst:.4f} ms at most"
+    ]
+
+
+def test_two_pairs_have_no_residual(synthetic, monkeypatch):
+    with_table(monkeypatch, "time_REALTIME", lambda t: keep_rows(t, np.arange(2)))
+    assert not any("neighbours" in m for m in result(synthetic, "time_REALTIME").messages)
 
 
 def test_a_stream_with_only_its_first_and_last_sample_fails(synthetic, monkeypatch):
