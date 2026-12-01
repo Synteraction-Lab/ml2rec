@@ -72,6 +72,9 @@ class StreamBase : public vrs::Recordable {
       healthNs_ = nowNs;
     } else if (nowNs - healthNs_ > kLostNs) {
       changeState(ML2REC_STREAM_RUNNING, ML2REC_STREAM_LOST);
+      if (counters_.framesWritten.load() != written) {  // a sample came in between
+        changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
+      }
     }
   }
 
@@ -123,9 +126,9 @@ class StreamBase : public vrs::Recordable {
     const vrs::DataSource source(layout, chunks...);
     createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
     backlog_->added(source.getDataSize());
+    counters_.framesWritten++;  // before the state: see updateHealth()
     changeState(ML2REC_STREAM_WAITING, ML2REC_STREAM_RUNNING);
     changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
-    counters_.framesWritten++;
     counters_.bytesWritten += source.getDataSize();
     counters_.lastTNs = tNs;
   }
