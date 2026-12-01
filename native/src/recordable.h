@@ -45,9 +45,12 @@ constexpr int64_t kLostNs = 2000000000LL;
 
 class StreamBase : public vrs::Recordable {
  public:
-  StreamBase(vrs::RecordableTypeId typeId, const std::string& flavor, std::string label)
+  // `sourceClock`: the clock that gives the samples their time, before it is converted.
+  StreamBase(vrs::RecordableTypeId typeId, const std::string& flavor, std::string label,
+             const char* sourceClock)
       : vrs::Recordable(typeId, flavor), label_(std::move(label)) {
     setTag("label", label_);
+    setTag("source_clock", sourceClock);
   }
 
   const std::string& label() const { return label_; }

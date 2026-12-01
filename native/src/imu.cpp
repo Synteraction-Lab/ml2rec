@@ -33,7 +33,7 @@ const std::array<ImuStream::Sensor, 4>& ImuStream::allowed() {
 
 ImuStream::ImuStream(const Sensor& sensor)
     : StreamBase(vrs::RecordableTypeId::SlamImuData, std::string("magicleap2/") + sensor.label,
-                 sensor.label),
+                 sensor.label, "MLTIME"),
       sensor_(sensor),
       data_(sensor.type == kGyroscope ? "angular_velocity_rad_per_s" : "acceleration_m_per_s2") {
   setTag("raw_time_clock", "MLTime (Android's SensorEvent.timestamp; not BOOTTIME)");

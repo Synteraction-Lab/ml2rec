@@ -45,7 +45,8 @@ const char* sourceName(VideoSource source) {
 VideoStream::VideoStream(const VideoConfig& config)
     : StreamBase(vrs::RecordableTypeId::RgbCameraRecordableClass,
                  config.kind == VideoKind::kRgbMr ? "magicleap2/rgb_mr" : "magicleap2/rgb_cv",
-                 config.kind == VideoKind::kRgbMr ? "rgb_mr" : "rgb_cv"),
+                 config.kind == VideoKind::kRgbMr ? "rgb_mr" : "rgb_cv",
+                 config.source == VideoSource::kCamera2 ? "MLTIME" : "CALLER"),
       cfg_(config) {
   setCompression(vrs::CompressionPreset::None);  // already compressed
   setTag("capture_source", sourceName(cfg_.source));

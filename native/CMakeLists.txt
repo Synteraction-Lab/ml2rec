@@ -103,6 +103,7 @@ if(ML2REC_BUILD_TESTS)
     tests/fake_file.cpp
     tests/monotonic_condition_test.cpp
     tests/eye_sampling_test.cpp
+    tests/registry_test.cpp
     tests/head_pose_test.cpp
     tests/imu_test.cpp
     tests/rendered_pose_test.cpp
@@ -112,6 +113,8 @@ if(ML2REC_BUILD_TESTS)
     tests/session_test.cpp
     tests/abi_test.cpp)
   target_link_libraries(ml2rec_tests PRIVATE ml2rec_test_core GTest::gtest_main)
+  target_compile_definitions(ml2rec_tests PRIVATE
+    ML2REC_REGISTRY="${CMAKE_CURRENT_SOURCE_DIR}/../registry/registry.json")
   gtest_discover_tests(ml2rec_tests DISCOVERY_TIMEOUT 30)
 
   # What the test core replaces.

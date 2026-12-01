@@ -15,6 +15,9 @@ using vrs::RecordableTypeId;
 
 namespace {
 
+constexpr char kXrTime[] = "XR_TIME";
+constexpr char kMonotonic[] = "MONOTONIC";
+
 // The eye tracker keeps only its latest sample, and when that sample becomes available jitters by several
 // milliseconds. Polling at the tracker's own 60 Hz reads some samples twice and misses the next.
 constexpr int64_t kEyePollNs = 2000000;
@@ -31,7 +34,7 @@ constexpr int kHeadPoseReads = 16;
 // ---- Eye gaze ---------------------------------------------------------------------------------
 
 EyeGazeStream::EyeGazeStream()
-    : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze") {
+    : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze", kXrTime) {
   setTag("head_frame", "OpenXR VIEW space, right-handed, metres");
   setTag("world_frame", "OpenXR app space, right-handed, metres");
   setTag("timestamp_meaning", "eye tracker sample time (gaze pose time), CLOCK_MONOTONIC");
@@ -125,7 +128,7 @@ void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
 
 GazeBehaviorStream::GazeBehaviorStream()
     : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/gaze_behavior",
-                 "gaze_behavior") {
+                 "gaze_behavior", kXrTime) {
   setTag("units_unverified", "amplitude, direction, velocity");
   addLayout(Record::Type::DATA, data_);
 }
@@ -163,7 +166,7 @@ void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
 // ---- Head pose --------------------------------------------------------------------------------
 
 HeadPoseStream::HeadPoseStream(double rateHz)
-    : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/head", "head_pose"),
+    : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/head", "head_pose", kXrTime),
       rateHz_(rateHz) {
   setTag("pose", "T_world_head: OpenXR VIEW space located in the app space, right-handed, metres");
   setTag("timestamp_meaning", "the time the pose was located at, which had passed by then");
@@ -253,7 +256,7 @@ void HeadPoseStream::write(const XrHeadSample& s, int64_t tNs, int64_t queryTNs)
 // ---- Rendered pose ----------------------------------------------------------------------------
 
 RenderedPoseStream::RenderedPoseStream()
-    : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/rendered", "rendered_pose") {
+    : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/rendered", "rendered_pose", kXrTime) {
   setTag("pose", "the views submitted to xrEndFrame, in the app space, right-handed, metres");
   setTag("timestamp_meaning", "the display time they were rendered for");
   addLayout(Record::Type::DATA, data_);
@@ -302,7 +305,7 @@ void RenderedPoseStream::drain() {
 // ---- Time pairs -------------------------------------------------------------------------------
 
 TimeSyncStream::TimeSyncStream(std::string domain)
-    : StreamBase(RecordableTypeId::TimeRecordableClass, "magicleap2/time", "time_" + domain),
+    : StreamBase(RecordableTypeId::TimeRecordableClass, "magicleap2/time", "time_" + domain, kMonotonic),
       domain_(std::move(domain)) {
   setTag("time_domain", domain_);
   addLayout(Record::Type::CONFIGURATION, config_);
@@ -356,7 +359,7 @@ void UnityTimeStream::onFrame(const UnityFrame& frame) {
 // ---- Unity frames -----------------------------------------------------------------------------
 
 UnityFrameStream::UnityFrameStream()
-    : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame", "unity_frame") {
+    : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame", "unity_frame", kMonotonic) {
   addLayout(Record::Type::DATA, data_);
 }
 
@@ -381,7 +384,7 @@ void UnityFrameStream::onFrame(const UnityFrame& frame) {
 // ---- Stats ------------------------------------------------------------------------------------
 
 StatsStream::StatsStream()
-    : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/stats", "stats") {
+    : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/stats", "stats", kMonotonic) {
   addLayout(Record::Type::CONFIGURATION, config_);
   addLayout(Record::Type::DATA, data_);
 }
