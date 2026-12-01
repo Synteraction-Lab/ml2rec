@@ -19,6 +19,7 @@ constexpr int64_t kStartNs = 1000000000000LL;
 constexpr int64_t kRealtimeOffsetNs = 1700000000000000000LL;
 
 struct Sleeper {
+  const StopEvent* event = nullptr;
   int64_t deadlineNs = 0;
   bool awake = false;
 };
@@ -88,6 +89,12 @@ int64_t realtimeNs() {
 void StopEvent::set() {
   std::lock_guard<std::mutex> lock(state().mutex);
   set_ = true;
+  for (Sleeper* sleeper : state().sleepers) {
+    if (sleeper->event == this && !sleeper->awake) {  // runs from now on, as far as time goes
+      sleeper->awake = true;
+      ++state().running;
+    }
+  }
   state().changed.notify_all();
 }
 
@@ -107,6 +114,7 @@ bool StopEvent::waitForNs(int64_t ns) {
     return true;
   }
   Sleeper me;
+  me.event = this;
   me.deadlineNs = s.nowNs + ns;
   s.sleepers.insert(&me);
   gThisThread.setRunning(false);

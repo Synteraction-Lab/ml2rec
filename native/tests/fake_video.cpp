@@ -47,6 +47,7 @@ struct Surface {
   std::deque<int64_t> ptsUs;
   bool ended = false;
   bool syncRequested = false;
+  ml2rec::StopEvent outputChanged;  // set when there is something to take out
 };
 
 class FakeEncoder : public ml2rec::Encoder {
@@ -76,20 +77,24 @@ class FakeEncoder : public ml2rec::Encoder {
     std::lock_guard<std::mutex> lock(surface_->mutex);
     if (surface_->ended) ++gViolations;
     surface_->ptsUs.push_back(ptsUs);
+    surface_->outputChanged.set();
   }
   void endInput() override {
     event(kind_, "encoder input ended");
     --gEncodersWithInput;
     std::lock_guard<std::mutex> lock(surface_->mutex);
     surface_->ended = true;
+    if (!options().encoderNeverEnds) surface_->outputChanged.set();
   }
 
   ml2rec::EncoderOutput dequeue(int64_t timeoutUs) override {
+    if (timeoutUs < 0) ++gViolations;  // Android waits for ever
     const Options opt = options();
     for (int attempt = 0; attempt < 2; ++attempt) {
       ml2rec::EncoderOutput out;
       {
         std::lock_guard<std::mutex> lock(surface_->mutex);
+        surface_->outputChanged.reset();
         if (!surface_->ptsUs.empty()) {
           if (opt.encoderFails) {
             out.kind = ml2rec::EncoderOutput::Kind::kFailed;
@@ -120,7 +125,7 @@ class FakeEncoder : public ml2rec::Encoder {
         return out;
       }
       if (attempt == 0) {
-        ml2rec::StopEvent().waitForNs(timeoutUs * 1000);
+        surface_->outputChanged.waitForNs(timeoutUs * 1000);
       }
     }
     return {};
@@ -179,23 +184,22 @@ class FakeCamera : public ml2rec::Camera {
         listener_.onCameraFailed();
         return;
       }
-      {
-        std::lock_guard<std::mutex> lock(surface_->mutex);
-        if (!surface_->open || surface_->ended) {
-          ++gViolations;  // a frame into an encoder whose input has ended
-        } else {
-          surface_->ptsUs.push_back(now / 1000);
-        }
+      // The result first: a frame that comes before it makes the encoder's thread wait in real time.
+      if (options_.resultsStopAfterNs == 0 || now - startNs < options_.resultsStopAfterNs) {
+        ml2rec::FrameMeta meta;
+        meta.captureTNs = now - 20000000;
+        meta.rawTimeNs = now;
+        meta.arrivalTNs = now;
+        meta.frameNumber = n++;
+        listener_.onCaptureResult(now / 1000, meta);
       }
-      if (options_.resultsStopAfterNs > 0 && now - startNs >= options_.resultsStopAfterNs) {
-        continue;
+      std::lock_guard<std::mutex> lock(surface_->mutex);
+      if (!surface_->open || surface_->ended) {
+        ++gViolations;  // a frame into an encoder whose input has ended
+      } else {
+        surface_->ptsUs.push_back(now / 1000);
+        surface_->outputChanged.set();
       }
-      ml2rec::FrameMeta meta;
-      meta.captureTNs = now - 20000000;
-      meta.rawTimeNs = now;
-      meta.arrivalTNs = now;
-      meta.frameNumber = n++;
-      listener_.onCaptureResult(now / 1000, meta);
     }
   }
 
