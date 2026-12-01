@@ -5,6 +5,7 @@
 #include "clock.h"
 #include "logging.h"
 #include "ml_time.h"
+#include "thread_guard.h"
 #include "thread_name.h"
 
 namespace ml2rec {
@@ -103,7 +104,12 @@ void SensorThread::start() {
   if (!streams_.empty()) {
     stopping_ = false;
     samples_.resize(kReadSamples);
-    thread_ = std::thread([this] { run(); });
+    thread_ = std::thread([this] {
+      guardThread("sensor thread", [this] { run(); },
+                  [this] {
+                    for (ImuStream* s : streams_) s->fail();
+                  });
+    });
   }
 }
 
@@ -129,10 +135,15 @@ void SensorThread::run() {
   if (queues == nullptr) {
     return;
   }
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    queues_ = queues.get();
-  }
+  struct Wakeable {  // by stop(), as long as the queues exist
+    SensorThread& thread;
+    Wakeable(SensorThread& t, SensorQueues* queues) : thread(t) { set(queues); }
+    ~Wakeable() { set(nullptr); }
+    void set(SensorQueues* queues) {
+      std::lock_guard<std::mutex> lock(thread.mutex_);
+      thread.queues_ = queues;
+    }
+  } wakeable(*this, queues.get());
   while (!stopping_) {
     const int queue = queues->wait(kMaxWaitNs);
     if (queue == SensorQueues::kBroken) {
@@ -141,10 +152,7 @@ void SensorThread::run() {
     }
     if (queue >= 0) read(*queues, static_cast<size_t>(queue));
   }
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    queues_ = nullptr;
-  }
+  wakeable.set(nullptr);
   for (size_t i = 0; i < streams_.size(); ++i) {
     read(*queues, i);
     queues->stop(i);

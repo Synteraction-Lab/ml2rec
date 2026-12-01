@@ -8,6 +8,7 @@
 #include "hevc_sps.h"
 #include "logging.h"
 #include "ml_time.h"
+#include "thread_guard.h"
 #include "thread_name.h"
 
 namespace ml2rec {
@@ -57,11 +58,20 @@ int VideoPipeline::start() {
     return status;
   }
   state_ = State::kRunning;
-  drainThread_ = std::thread([this] { drainLoop(); });
+  drainThread_ = std::thread([this] {
+    guardThread("encoder thread", [this] { drainLoop(); },
+                [this] {
+                  encoderFailed_ = true;
+                  stream_.fail();
+                  matcher_.finish();
+                });
+  });
   requestSync();
   if (fromCamera) {
     // Opening a camera takes most of a second, and the caller is Unity's main thread.
-    cameraStart_ = std::thread([this] { startCamera(); });
+    cameraStart_ = std::thread([this] {
+      guardThread("camera", [this] { startCamera(); }, [this] { stream_.fail(); });
+    });
   }
   return ML2REC_OK;
 }
@@ -141,7 +151,7 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
     matcher_.lost();
     return;
   }
-  matcher_.captured(ptsUs, meta);
+  guardThread("capture result", [&] { matcher_.captured(ptsUs, meta); }, [this] { stream_.fail(); });
 }
 
 void VideoPipeline::onCaptureLost() { matcher_.lost(); }

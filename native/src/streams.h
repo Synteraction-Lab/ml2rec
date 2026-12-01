@@ -20,6 +20,7 @@ class EyeGazeStream : public StreamBase, public Sampled {
   EyeGazeStream();
   void join(StreamHost& host) override { host.sampler.add(this); }
   int64_t sample(const SampleTime& now) override;
+  void sampleFailed() override { fail(); }
 
  protected:
   const vrs::Record* createConfigurationRecord() override;
@@ -40,6 +41,7 @@ class GazeBehaviorStream : public StreamBase, public Sampled {
   GazeBehaviorStream();
   void join(StreamHost& host) override { host.sampler.add(this); }
   int64_t sample(const SampleTime& now) override;
+  void sampleFailed() override { fail(); }
 
  private:
   void write(const XrGazeBehaviorSample& sample);
@@ -56,6 +58,7 @@ class HeadPoseStream : public StreamBase, public Sampled {
   int start() override;
   void stopSource() override;
   int64_t sample(const SampleTime& now) override;
+  void sampleFailed() override { fail(); }
 
  protected:
   const vrs::Record* createConfigurationRecord() override;
@@ -85,6 +88,7 @@ class RenderedPoseStream : public StreamBase, public Sampled {
   void stopSource() override;
   void drain() override;
   int64_t sample(const SampleTime& now) override;
+  void sampleFailed() override { fail(); }
 
  private:
   int64_t lastXrTime_ = 0;
@@ -113,6 +117,7 @@ class SystemTimeStream : public TimeSyncStream, public Ticked {
   SystemTimeStream(std::string domain, int64_t (*read)());
   void join(StreamHost& host) override { host.ticked.push_back(this); }
   void tick(When when) override;
+  void tickFailed() override { fail(); }
 
  private:
   int64_t (*const read_)();
@@ -123,6 +128,7 @@ class XrTimeStream : public TimeSyncStream, public Ticked {
   XrTimeStream() : TimeSyncStream("XR_TIME") {}
   void join(StreamHost& host) override { host.ticked.push_back(this); }
   void tick(When when) override;
+  void tickFailed() override { fail(); }
 };
 
 class UnityTimeStream : public TimeSyncStream, public FrameDriven {
@@ -183,6 +189,7 @@ class StatsStream : public StreamBase, public Ticked {
   StatsStream();
   void join(StreamHost& host) override;
   void tick(When when) override;
+  void tickFailed() override { fail(); }
 
  protected:
   // One small record a second, and it says what the others dropped.

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "clock.h"
+#include "thread_guard.h"
 #include "thread_name.h"
 #include "xr_reader.h"
 
@@ -10,6 +11,7 @@ namespace ml2rec {
 namespace {
 
 constexpr int64_t kMinSleepNs = 500000;
+constexpr int64_t kNever = Sampled::kWithAnyWake - 1;
 
 }  // namespace
 
@@ -25,7 +27,12 @@ SampleTime SampleTime::now() {
 void Sampler::start() {
   if (!streams_.empty()) {
     stop_.reset();
-    thread_ = std::thread([this] { run(); });
+    thread_ = std::thread([this] {
+      guardThread("sampler", [this] { run(); },
+                  [this] {
+                    for (Entry& entry : streams_) entry.stream->sampleFailed();
+                  });
+    });
   }
 }
 
@@ -46,7 +53,11 @@ void Sampler::run() {
     if (now.xrTime > 0) {  // OpenXR is ready
       for (Entry& entry : streams_) {
         if (entry.dueNs <= now.tNs || entry.dueNs == Sampled::kWithAnyWake) {
-          entry.dueNs = entry.stream->sample(now);
+          guardThread("sample", [&] { entry.dueNs = entry.stream->sample(now); },
+                      [&] {
+                        entry.stream->sampleFailed();
+                        entry.dueNs = kNever;
+                      });
         }
         nextNs = std::min(nextNs, entry.dueNs);
       }

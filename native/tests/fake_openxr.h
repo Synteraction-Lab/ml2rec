@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 #include <thread>
 
 #include <openxr/openxr.h>
@@ -90,9 +91,12 @@ inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpac
 }
 
 inline std::atomic<int> gLocateCalls{0};
+inline std::atomic<bool> gLocateThrows{false};
+inline std::atomic<bool> gConvertThrows{false};
 inline XrResult XRAPI_CALL locateSpace(XrSpace, XrSpace, XrTime t, XrSpaceLocation* loc) {
   countCall();
   ++gLocateCalls;
+  if (gLocateThrows) throw std::runtime_error("locate");
   loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
                        XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
   loc->pose.orientation = yaw(headYaw(t));
@@ -117,6 +121,7 @@ inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
 // The sampler makes this call once per wake.
 inline std::atomic<int> gTimespecToTimeCalls{0};
 inline XrResult XRAPI_CALL timespecToTime(XrInstance, const timespec* ts, XrTime* t) {
+  if (gConvertThrows) throw std::runtime_error("convert");
   countCall();
   ++gTimespecToTimeCalls;
   *t = static_cast<int64_t>(ts->tv_sec) * 1000000000LL + ts->tv_nsec + gXrOffsetNs;

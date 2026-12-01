@@ -1,0 +1,100 @@
+// An exception on a core thread fails the streams it concerns, and nothing else.
+#include <functional>
+#include <stdexcept>
+
+#include "fake_sensors.h"
+#include "fake_video.h"
+#include "sampler.h"
+#include "xr_recording.h"
+
+namespace {
+
+class ThreadFailure : public XrRecording {
+ protected:
+  void TearDown() override {
+    fake_xr::gLocateThrows = false;
+    fake_xr::gConvertThrows = false;
+    XrRecording::TearDown();
+  }
+  void start(const test_config::Config& config, int sleepers) {
+    create(config);
+    ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+    clock_.waitForSleepers(sleepers);
+  }
+  uint32_t state(const char* label) { return stats(label).state; }
+};
+
+TEST_F(ThreadFailure, OfOneSampledStreamLeavesTheOthers) {
+  start(test_config::Config().xr(test_config::kHeadPose | test_config::kEyeGaze), 2);
+  clock_.advanceMs(500);
+  EXPECT_EQ(state("head_pose"), ML2REC_STREAM_RUNNING);
+  fake_xr::gLocateThrows = true;
+  clock_.advanceMs(500);
+  fake_xr::gLocateThrows = false;
+  const uint64_t gaze = stats("eye_gaze").frames_written, head = stats("head_pose").frames_written;
+  clock_.advanceMs(1000);
+  EXPECT_EQ(state("head_pose"), ML2REC_STREAM_FAILED);
+  EXPECT_EQ(stats("head_pose").frames_written, head);
+  EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_RUNNING);
+  EXPECT_NEAR(static_cast<double>(stats("eye_gaze").frames_written - gaze), 60, 2);
+}
+
+TEST_F(ThreadFailure, OfTheSamplerFailsWhatItSamples) {
+  start(test_config::Config().xr(test_config::kHeadPose | test_config::kEyeGaze), 2);
+  clock_.advanceMs(500);
+  fake_xr::gConvertThrows = true;
+  clock_.advanceMs(100);
+  fake_xr::gConvertThrows = false;
+  clock_.advanceMs(2000);
+  EXPECT_EQ(state("head_pose"), ML2REC_STREAM_FAILED);
+  EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_FAILED);
+  EXPECT_EQ(state("time_BOOTTIME"), ML2REC_STREAM_RUNNING);
+}
+
+TEST_F(ThreadFailure, OfATickLeavesTheOthers) {
+  start(test_config::Config().xr(test_config::kTimePairs), 1);
+  clock_.advanceMs(3000);
+  fake_xr::gConvertThrows = true;
+  clock_.advanceMs(1000);
+  fake_xr::gConvertThrows = false;
+  const uint64_t xr = stats("time_XR_TIME").frames_written, boot = stats("time_BOOTTIME").frames_written;
+  clock_.advanceMs(3000);
+  EXPECT_EQ(state("time_XR_TIME"), ML2REC_STREAM_FAILED);
+  EXPECT_EQ(stats("time_XR_TIME").frames_written, xr);
+  EXPECT_EQ(state("time_BOOTTIME"), ML2REC_STREAM_RUNNING);
+  EXPECT_EQ(stats("time_BOOTTIME").frames_written, boot + 3);
+}
+
+TEST_F(ThreadFailure, OfTheSensorThreadFailsItsStreams) {
+  fake_sensors::Options options;
+  options.waitThrows = true;
+  const fake_sensors::Install sensors(options);
+  start(test_config::Config().imu().xr(test_config::kHeadPose), 2);
+  clock_.advanceMs(1000);
+  for (int i = 0; i < 1000 && state("imu_left_gyroscope") != ML2REC_STREAM_FAILED; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(state("imu_left_gyroscope"), ML2REC_STREAM_FAILED);
+  EXPECT_EQ(state("imu_right_accelerometer"), ML2REC_STREAM_FAILED);
+  EXPECT_EQ(state("head_pose"), ML2REC_STREAM_RUNNING);
+}
+
+TEST_F(ThreadFailure, OfAVideosThreadsFailsTheVideo) {
+  for (const auto what : {&fake_video::Options::dequeueThrows, &fake_video::Options::cameraThrows}) {
+    fake_video::Options options;
+    options.*what = true;
+    const fake_video::Install fakes(options);
+    create(test_config::Config().video(test_config::kCv, "camera2").xr(test_config::kHeadPose));
+    ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+    clock_.waitForSleepers(2);
+    for (int i = 0; i < 1000 && state("rgb_cv") != ML2REC_STREAM_FAILED; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(state("rgb_cv"), ML2REC_STREAM_FAILED);
+    clock_.advanceMs(1000);
+    EXPECT_EQ(state("head_pose"), ML2REC_STREAM_RUNNING);
+    stop();
+  }
+}
+
+}  // namespace

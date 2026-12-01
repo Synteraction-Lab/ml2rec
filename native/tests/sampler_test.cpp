@@ -16,6 +16,7 @@ namespace {
 class Recorded : public Sampled {
  public:
   explicit Recorded(int64_t periodNs) : periodNs_(periodNs) {}
+  void sampleFailed() override {}
   int64_t sample(const SampleTime& now) override {
     std::lock_guard<std::mutex> lock(mutex_);
     calls_.push_back(now);

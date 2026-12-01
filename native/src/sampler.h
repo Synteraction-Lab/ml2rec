@@ -29,6 +29,8 @@ class Sampled {
   virtual ~Sampled() = default;
   // Sampler thread. Reads and writes what is new. Returns the time (t_ns) to be called next.
   virtual int64_t sample(const SampleTime& now) = 0;
+  // sample() threw, and is not called again.
+  virtual void sampleFailed() = 0;
 };
 
 class Sampler {

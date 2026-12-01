@@ -25,6 +25,8 @@ class Ticked {
   };
   virtual ~Ticked() = default;
   virtual void tick(When when) = 0;
+  // tick() threw, and is not called again.
+  virtual void tickFailed() = 0;
 };
 
 struct UnityFrame {

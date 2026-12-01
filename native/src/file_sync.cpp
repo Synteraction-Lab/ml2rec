@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include "sync_file.h"
+#include "thread_guard.h"
 #include "thread_name.h"
 
 namespace ml2rec {
@@ -16,7 +17,7 @@ void FileSync::start(const std::string& path) {
   path_ = path;
   part_ = 0;
   stopping_ = false;
-  thread_ = std::thread([this] { run(); });
+  thread_ = std::thread([this] { guardThread("sync", [this] { run(); }, [] {}); });
 }
 
 void FileSync::stop() {

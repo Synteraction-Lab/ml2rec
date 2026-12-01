@@ -17,6 +17,8 @@ struct Options {
   bool cameraOpenFails = false;
   int64_t cameraFailsAfterNs = 0;  // the camera is taken away then; 0: never
   bool encoderThrows = false;      // making one does
+  bool dequeueThrows = false;
+  bool cameraThrows = false;       // opening one does
   bool encoderNeverEnds = false;   // no end-of-stream
   bool encodersEndTogether = false;  // no end-of-stream until every encoder's input has ended
   bool encoderFails = false;       // the encoder breaks on its first frame

@@ -112,6 +112,7 @@ if(ML2REC_BUILD_TESTS)
     tests/rendered_pose_test.cpp
     tests/sampler_test.cpp
     tests/streams_test.cpp
+    tests/thread_failure_test.cpp
     tests/xr_reader_test.cpp
     tests/session_test.cpp
     tests/split_test.cpp

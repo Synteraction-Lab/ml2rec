@@ -5,6 +5,7 @@
 #include <cmath>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 
 #include "clock.h"
 #include "ml_time.h"
@@ -62,6 +63,7 @@ class Queues : public ml2rec::SensorQueues {
   int wait(int64_t ns) override {
     ++gWaits;
     if (options_.waitBreaks) return kBroken;
+    if (options_.waitThrows) throw std::runtime_error("wait");
     const int64_t until = ml2rec::monotonicNs() + ns;
     while (true) {
       const int64_t now = ml2rec::monotonicNs();

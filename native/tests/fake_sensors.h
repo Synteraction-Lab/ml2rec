@@ -29,6 +29,7 @@ struct Options {
   std::string cannotStart;     // one whose start fails
   std::string breaks;          // one whose queue breaks with its first samples
   bool waitBreaks = false;     // waiting fails
+  bool waitThrows = false;
   std::string sameNameType;    // a sensor of that name has another type
   std::string repeats;         // one that gives its sample 300 again in place of its sample 551, the last of a batch
 };

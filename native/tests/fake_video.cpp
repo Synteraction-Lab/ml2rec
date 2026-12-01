@@ -5,6 +5,7 @@
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 
 #include "clock.h"
@@ -93,6 +94,7 @@ class FakeEncoder : public ml2rec::Encoder {
     ++gDequeues;
     if (timeoutUs < 0) ++gViolations;  // Android waits for ever
     const Options opt = options();
+    if (opt.dequeueThrows) throw std::runtime_error("dequeue");
     for (int attempt = 0; attempt < 2; ++attempt) {
       ml2rec::EncoderOutput out;
       {
@@ -158,6 +160,7 @@ class FakeCamera : public ml2rec::Camera {
     event(config_.kind, "camera opening");
     surface_ = *static_cast<std::shared_ptr<Surface>*>(surface);
     waitOnOwnThread(options_.cameraOpenNs);
+    if (options_.cameraThrows) throw std::runtime_error("camera");
     if (options_.cameraOpenFails) {
       return ML2REC_ERR_DEVICE;
     }

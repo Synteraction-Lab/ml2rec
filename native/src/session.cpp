@@ -7,6 +7,7 @@
 #include "clock.h"
 #include "config.h"
 #include "stream_classes.h"
+#include "thread_guard.h"
 #include "thread_name.h"
 
 namespace ml2rec {
@@ -136,7 +137,14 @@ int Session::startStreams(const std::string& path) {
   fileSync_.start(path);
   writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
   state_ = State::kRunning;
-  housekeeping_ = std::thread([this] { housekeeping(); });
+  housekeeping_ = std::thread([this] {
+    guardThread("housekeeping", [this] { housekeeping(); },
+                [this] {
+                  for (Ticked* t : ticked_) {
+                    if (t != nullptr) t->tickFailed();
+                  }
+                });
+  });
   sampler_.start();
   sensors_.start();
   gate_.open();
@@ -188,8 +196,13 @@ int Session::stop() {
 }
 
 void Session::tick(Ticked::When when) {
-  for (Ticked* t : ticked_) {
-    t->tick(when);
+  for (Ticked*& t : ticked_) {
+    if (t == nullptr) continue;
+    guardThread("tick", [&] { t->tick(when); },
+                [&] {
+                  t->tickFailed();
+                  t = nullptr;
+                });
   }
 }
 
