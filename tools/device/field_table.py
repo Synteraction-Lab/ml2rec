@@ -11,7 +11,10 @@ import sys
 
 import numpy as np
 
-from ml2rec.reader import Recording
+from ml2rec import Recording
+from ml2rec.gaze import gaze_in_world
+from ml2rec.geometry import rotate
+from ml2rec.sync import resample
 
 
 def describe(name: str, values) -> str:
@@ -34,8 +37,10 @@ def describe(name: str, values) -> str:
 
 
 def angle_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    dot = np.sum(a * b, axis=1) / (np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1))
-    return np.degrees(np.arccos(np.clip(dot, -1, 1)))
+    a = a / np.linalg.norm(a, axis=1, keepdims=True)
+    b = b / np.linalg.norm(b, axis=1, keepdims=True)
+    # From the chord: the arc cosine of a 32-bit direction is exact only to 0.03 deg.
+    return np.degrees(2 * np.arcsin(np.clip(np.linalg.norm(a - b, axis=1) / 2, 0, 1)))
 
 
 def target_in_app_space(rec: Recording) -> np.ndarray | None:
@@ -46,42 +51,31 @@ def target_in_app_space(rec: Recording) -> np.ndarray | None:
     return np.array([x, y, -z])  # Unity is left-handed, OpenXR right-handed
 
 
-def rotate(q: np.ndarray, v: np.ndarray) -> np.ndarray:
-    u, w = q[:, :3], q[:, 3:]
-    return v + 2 * np.cross(u, np.cross(u, v) + w * v)
-
-
-def head_rotation_at(rec: Recording, t: np.ndarray) -> np.ndarray:
-    """Head orientations (xyzw) interpolated to the times t, which must lie inside the stream."""
-    h = rec.table("head_pose")
-    ht, q = h["capture_timestamp_ns"], np.asarray(h["T_world_head_qxyzw"], float)
-    i = np.clip(np.searchsorted(ht, t), 1, len(ht) - 1)
-    a, b = q[i - 1], q[i]
-    b = np.where(np.sum(a * b, axis=1, keepdims=True) < 0, -b, b)
-    f = ((t - ht[i - 1]) / (ht[i] - ht[i - 1]))[:, None]
-    q = a * (1 - f) + b * f
-    return q / np.linalg.norm(q, axis=1, keepdims=True)
-
-
 def world_placement(rec: Recording, g: dict) -> None:
-    """Which head pose places the gaze in the world: the one at the sample or at the poll time."""
-    h = rec.table("head_pose")
-    ht = h["capture_timestamp_ns"]
-    head_speed = np.degrees(np.linalg.norm(h["angular_velocity_in_world_rad_per_s"], axis=1))
-    inside = (g["tracker_timestamp_ns"] > ht[0]) & (g["query_timestamp_ns"] < ht[-1])
-    fast = inside & (np.interp(g["tracker_timestamp_ns"], ht, head_speed) > 20)
-    ok = fast & np.asarray(g["gaze_in_world_valid"], bool)
-    if not ok.any():
-        print("\nthe head never turned faster than 20 deg/s: gaze placement not checked")
-        return
-    gaze, world = g["gaze_direction_in_head"][ok], g["gaze_direction_in_world"][ok]
-    print(
-        "\ngaze in the world against head pose x head-frame gaze, "
-        f"head above 20 deg/s ({ok.sum()} samples):"
-    )
-    for name in ("tracker", "query"):
-        error = angle_deg(rotate(head_rotation_at(rec, g[f"{name}_timestamp_ns"][ok]), gaze), world)
-        print(f"  head pose at the {name} time: median {np.median(error):.3f} deg")
+    """The headset's gaze in the world against the one rebuilt offline, for the head pose at the
+    sample time and at the poll time."""
+
+    def angular_error(head_at: str) -> np.ndarray:
+        turn = resample(rec, "head_pose", "T_world_head_qxyzw", g[f"{head_at}_timestamp_ns"])
+        return angle_deg(rotate(turn.values, g["gaze_direction_in_head"]), world)
+
+    world = g["gaze_direction_in_world"]
+    errors = {name: angular_error(name) for name in ("tracker", "query")}
+    velocity = resample(
+        rec, "head_pose", "angular_velocity_in_world_rad_per_s", rec.times_ns("eye_gaze")
+    ).values
+    speed = np.degrees(np.linalg.norm(velocity, axis=1))
+    ok = gaze_in_world(rec).valid & np.asarray(g["gaze_in_world_valid"], bool)
+    print("\ngaze in the world against head pose x head-frame gaze (deg):")
+    for part, k in (("all", ok), ("head above 20 deg/s", ok & (speed > 20))):
+        print(f"  {part}: {k.sum()} samples")
+        for name, error in errors.items():
+            e = error[k & np.isfinite(error)]
+            if len(e):
+                print(
+                    f"    head pose at the {name} time: median {np.median(e):.4f}, "
+                    f"p99 {np.percentile(e, 99):.4f}, worst {e.max():.4f}"
+                )
 
 
 def eye_test_parts(rec: Recording, g: dict, target: np.ndarray) -> None:
