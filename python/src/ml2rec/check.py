@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from .reader import Recording
+from .resolver import load_registry
 from .sync import head_tracked
 
 LEVELS = ("PASS", "WARN", "FAIL")
@@ -96,8 +97,8 @@ class CheckResult:
                 rows.writerows([s.label, *asdict(g).values()] for g in s.gaps)
 
 
-# Streams that say nothing for seconds: something has to happen, or they are slow.
-IRREGULAR = ("calibration", "device_status", "events")
+# Streams that say nothing until something happens.
+IRREGULAR = ("calibration", "events")
 IMU_MEASUREMENTS = ("acceleration_m_per_s2", "angular_velocity_rad_per_s")
 
 
@@ -132,13 +133,14 @@ def _for_length(thresholds: dict, span_ns: tuple[int, int] | None) -> dict:
     return thresholds
 
 
-def _nominal_rate(rec: Recording, label: str, thresholds: dict) -> float | None:
+def _nominal_rate(rec: Recording, label: str) -> float | None:
+    """The rate that the recording says, or the registry."""
     config = rec.configuration(label)
-    rate = (
-        config.get("nominal_rate_hz")
-        or config.get("sample_rate_hz")
-        or thresholds["nominal_rate_hz"].get(label)
-    )
+    rate = config.get("nominal_rate_hz") or config.get("sample_rate_hz")
+    entry = load_registry()["streams"].get(label, {})
+    if not rate and "rate_option" in entry:
+        rate = rec.config.get("streams", {}).get(label, {}).get(entry["rate_option"])
+    rate = rate or entry.get("rate_hz")
     return float(rate) if rate else None
 
 
@@ -156,10 +158,16 @@ def _valid_masks(rec: Recording, label: str) -> dict[str, tuple[np.ndarray, str]
     if label == "head_pose":
         return {"head_pose": (head_tracked(t), "a tracked head pose")}
     if "intrinsics_valid" in t and np.any(t["capture_time_source"] != TIME_FROM_CALLER):
-        return {
+        masks = {
             "intrinsics": (t["intrinsics_valid"], "intrinsics"),
             "camera_pose": (t["pose_valid"], "a camera pose"),
         }
+        if "T_world_head_qxyzw" in t:
+            linked = np.isfinite(t["T_world_head_qxyzw"]) & np.isfinite(t["T_mlworld_head_qxyzw"])
+            # A frame without an MLTime cannot have it; that is told elsewhere.
+            ok = linked.all(axis=1) | (t["capture_mltime_ns"] == 0)
+            masks["world_link"] = (ok, "the head's pose in both worlds")
+        return masks
     return {}
 
 
@@ -188,6 +196,22 @@ def _check_imu_values(rec: Recording, label: str, r: StreamResult, thresholds: d
         norm = float(np.median(np.linalg.norm(values, axis=1)))
         if not low <= norm <= high:
             r.flag("WARN", f"the acceleration is {norm:.1f} m/s2 in the median, without gravity?")
+
+
+FITS = ("unknown", "not worn", "good", "bad")
+CALIBRATIONS = ("unknown", "none", "coarse", "fine")
+
+
+def _check_calibration(rec: Recording, r: StreamResult) -> None:
+    """Nothing is required, but gaze from a bad fit or without a calibration is worth little."""
+    if not rec.has("eye_gaze"):
+        return
+    t = rec.table("calibration")
+    for key, names, good in (("headset_fit", FITS, 2), ("eye_calibration", CALIBRATIONS, 3)):
+        seen = sorted({int(v) for v in t[key]} - {good})
+        if seen:
+            what = key.replace("_", " ")
+            r.flag("WARN", f"the {what} was {', '.join(names[v] for v in seen)} at some time")
 
 
 def _check_pupils(rec: Recording, r: StreamResult, thresholds: dict) -> None:
@@ -312,8 +336,11 @@ def check_stream(
     r = StreamResult(label=label, stream_id=s.stream_id)
     t = _times(rec, label)
     r.samples = len(t)
+    if label == "calibration" and len(t):
+        _check_calibration(rec, r)
     if label in IRREGULAR:
         return r
+    rate = _nominal_rate(rec, label)
     # What gaps and order are judged on.
     steady, repeats = t, 0
     if s.is_imu and len(rec.table(label)["record_timestamp_s"]):
@@ -333,9 +360,11 @@ def check_stream(
     if span_ns is not None:
         late = (int(t.min()) - span_ns[0]) * 1e-9
         early = (span_ns[1] - int(t.max())) * 1e-9
-        if late > thresholds["edge_missing_s"]:
+        # A slow stream's first and last samples lie well inside the recording.
+        edge_s = max(thresholds["edge_missing_s"], 1.5 / rate if rate else 0)
+        if late > edge_s:
             r.flag("FAIL", f"starts {late:.1f} s after the recording")
-        if early > thresholds["edge_missing_s"]:
+        if early > edge_s:
             r.flag("FAIL", f"ends {early:.1f} s before the recording")
     if s.is_imu:
         # Where a sample the sensor gave twice stands says nothing.
@@ -349,7 +378,6 @@ def check_stream(
     r.unique_samples = len(unique)
     if len(unique) < len(steady):
         r.flag("WARN", f"{len(steady) - len(unique)} repeated timestamps (same sample read twice)")
-    rate = _nominal_rate(rec, label, thresholds)
     r.nominal_rate_hz = rate
     if r.duration_s > 0:
         r.measured_rate_hz = (len(unique) - 1) / r.duration_s
@@ -455,6 +483,21 @@ def check(
     if not counts:
         messages.append("WARN: no drop counters")
         status = max(status, "WARN", key=LEVELS.index)
+    for tag in ("consent", "protocol_id"):
+        if not rec.file_tags.get(tag):
+            messages.append(f"WARN: no {tag} in the file's tags")
+            status = max(status, "WARN", key=LEVELS.index)
+    configured = rec.config.get("streams")
+    if configured is None:
+        messages.append("WARN: the file does not say what was to be recorded")
+        status = max(status, "WARN", key=LEVELS.index)
+    else:
+        for label in configured.keys() - {s.label for s in rec.streams}:
+            messages.append(f"FAIL: {label} was to be recorded and is not in the file")
+            status = "FAIL"
+        for label in {s.label for s in rec.streams} - configured.keys():
+            messages.append(f"WARN: {label} is in the file and was not to be recorded")
+            status = max(status, "WARN", key=LEVELS.index)
     times = [_times(rec, s.label) for s in rec.streams if s.in_span]
     times = [t for t in times if len(t)]
     span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None

@@ -31,7 +31,8 @@
     "gaze": { "warn": 0.8, "fail": 0.2 },
     "head_pose": { "warn": 0.95, "fail": 0.5 },
     "intrinsics": { "warn": 0.99, "fail": 0.0 },
-    "camera_pose": { "warn": 0.9, "fail": 0.0 }
+    "camera_pose": { "warn": 0.9, "fail": 0.0 },
+    "world_link": { "warn": 0.9, "fail": 0.0 }
   },
   "short_clip": {
     "below_s": 60.0,
@@ -42,11 +43,9 @@
         "gaze": { "warn": 0.7, "fail": 0.2 },
         "head_pose": { "warn": 0.9, "fail": 0.5 },
         "intrinsics": { "warn": 0.95, "fail": 0.0 },
-        "camera_pose": { "warn": 0.8, "fail": 0.0 }
+        "camera_pose": { "warn": 0.8, "fail": 0.0 },
+        "world_link": { "warn": 0.8, "fail": 0.0 }
       }
     }
-  },
-  "nominal_rate_hz": {
-    "gaze_behavior": 60.0
   }
 }

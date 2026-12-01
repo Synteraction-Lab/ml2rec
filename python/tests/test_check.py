@@ -1,5 +1,7 @@
 """The health check fails recordings that lost a stream, not only ones with gaps."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -723,3 +725,84 @@ def test_video_that_cannot_be_decoded_fails(synthetic, monkeypatch):
     r = result(synthetic, "rgb_cv")
     assert r.status == "FAIL"
     assert any("decode" in m for m in r.messages)
+
+
+def with_tags(monkeypatch, rec_tags):
+    original = Recording.file_tags.func
+    tags = property(lambda self: {**original(self), **rec_tags})
+    monkeypatch.setattr(Recording, "file_tags", tags)
+
+
+def config_of(path):
+    return dict(Recording(path).config)
+
+
+def test_a_stream_that_was_to_be_recorded_and_is_not_there_fails(synthetic, monkeypatch):
+    config = config_of(synthetic)
+    config["streams"] = {**config["streams"], "rendered_pose_2": {}}
+    with_tags(monkeypatch, {"config_json": json.dumps(config)})
+    r = check(synthetic)
+    assert r.status == "FAIL"
+    assert "FAIL: rendered_pose_2 was to be recorded and is not in the file" in r.messages
+
+
+def test_a_stream_that_was_not_to_be_recorded_warns(synthetic, monkeypatch):
+    config = config_of(synthetic)
+    config["streams"] = {k: v for k, v in config["streams"].items() if k != "head_pose"}
+    with_tags(monkeypatch, {"config_json": json.dumps(config)})
+    r = check(synthetic)
+    assert r.status == "WARN"
+    assert "WARN: head_pose is in the file and was not to be recorded" in r.messages
+
+
+@pytest.mark.parametrize("tag", ["consent", "protocol_id"])
+def test_a_recording_without_consent_warns(synthetic, monkeypatch, tag):
+    with_tags(monkeypatch, {tag: ""})
+    r = check(synthetic)
+    assert r.status == "WARN"
+    assert f"WARN: no {tag} in the file's tags" in r.messages
+
+
+@pytest.mark.parametrize(
+    "key,value,message",
+    [
+        ("headset_fit", 3, "the headset fit was bad at some time"),
+        ("headset_fit", 1, "the headset fit was not worn at some time"),
+        ("eye_calibration", 2, "the eye calibration was coarse at some time"),
+        ("eye_calibration", 0, "the eye calibration was unknown at some time"),
+    ],
+)
+def test_a_bad_fit_or_calibration_warns(synthetic, monkeypatch, key, value, message):
+    with_table(monkeypatch, "calibration", lambda t: {**t, key: np.full_like(t[key], value)})
+    r = result(synthetic, "calibration")
+    assert r.status == "WARN"
+    assert any(message in m for m in r.messages)
+
+
+def test_rates_come_from_the_recording_then_from_the_registry(synthetic):
+    rates = {r.label: r.nominal_rate_hz for r in check(synthetic).streams}
+    assert rates["head_pose"] == 60 and rates["rgb_cv"] == 30  # their configuration records
+    assert rates["gaze_behavior"] == 60 and rates["device_status"] == 0.2  # the registry
+    assert rates["unity_frame"] is None
+
+
+def test_frames_without_the_link_between_the_worlds_warn(synthetic, monkeypatch):
+    def edit(t):
+        n = len(t["capture_timestamp_ns"])
+        pose = np.zeros((n, 4))
+        pose[:27] = np.nan
+        return {
+            **t,
+            "capture_time_source": np.ones(n, np.int64),
+            "capture_mltime_ns": np.ones(n, np.int64),
+            "intrinsics_valid": np.ones(n, bool),
+            "pose_valid": np.ones(n, bool),
+            "T_world_head_qxyzw": pose,
+            "T_mlworld_head_qxyzw": np.zeros((n, 4)),
+        }
+
+    with_table(monkeypatch, "rgb_cv", edit)
+    r = result(synthetic, "rgb_cv")
+    assert any(
+        "only 70.0% of the samples have the head's pose in both worlds" in m for m in r.messages
+    )

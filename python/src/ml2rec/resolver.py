@@ -7,6 +7,7 @@ is a change there.
 from __future__ import annotations
 
 import json
+from functools import cache
 from importlib import resources
 
 VERSION = 1
@@ -20,6 +21,7 @@ class ConfigError(ValueError):
         self.errors = errors
 
 
+@cache
 def load_registry() -> dict:
     return _data("registry.json")
 

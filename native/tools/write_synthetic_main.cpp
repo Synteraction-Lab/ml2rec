@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
   ml2rec_session* s = nullptr;
   check(ml2rec_session_create(&s), "create");
   check(ml2rec_session_set_tag(s, "app", "ml2rec_write_synthetic"), "tag");
+  check(ml2rec_session_set_tag(s, "consent", "not_required"), "tag");
+  check(ml2rec_session_set_tag(s, "protocol_id", "synthetic"), "tag");
   test_config::Config config;
   config
       .xr(test_config::kEyeGaze | test_config::kGazeBehavior | test_config::kHeadPose |
@@ -78,6 +80,8 @@ int main(int argc, char** argv) {
   if (!mr.empty()) config.video(test_config::kMr, "encoded", 640, 480, fps);
   check(config.apply(s), "configure");
   const int32_t cvStream = 0, mrStream = mr.empty() ? -1 : 1;  // the videos come first
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
+  fake_xr::changeCalibration(XR_EYE_CALIBRATION_STATUS_FINE_ML);
   check(ml2rec_session_start(s, argv[1]), "start");
   clock.waitForSleepers(3);  // the housekeeping thread, the sampler and the sensor thread
 
@@ -98,8 +102,6 @@ int main(int argc, char** argv) {
     check(ml2rec_session_write_frame(s, &in), "write frame");
     fake_xr::endFrame(now + 30000000);
     if (i % 60 == 0) check(ml2rec_session_mark(s, "second", "{\"n\": 1}", now + 30000000), "mark");
-    if (i == 40) fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
-    if (i == 50) fake_xr::changeCalibration(XR_EYE_CALIBRATION_STATUS_FINE_ML);
     if (i == 30) check(ml2rec_session_begin_span(s, "trial", "{\"side\": \"left\"}", 0, &trial), "span");
     if (i == 90) check(ml2rec_session_end_span(s, trial, nullptr, 0), "end of span");
     if (i == 100) check(ml2rec_session_begin_span(s, "open", nullptr, 0, &open), "open span");

@@ -14,6 +14,7 @@ Metadata is read at once and kept. Video is decoded only when a frame is asked f
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -108,6 +109,11 @@ class Recording:
     @cached_property
     def file_tags(self) -> dict:
         return dict(self._reader.file_tags)
+
+    @cached_property
+    def config(self) -> dict:
+        """The resolved configuration the core recorded; empty if the file has none."""
+        return json.loads(self.file_tags.get("config_json", "{}"))
 
     @cached_property
     def streams(self) -> list[StreamInfo]:
