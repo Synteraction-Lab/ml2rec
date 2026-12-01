@@ -667,6 +667,30 @@ TEST(Session, RejectsTwoStreamsWithOneLabel) {
   }
 }
 
+TEST(Session, AFailedStartLeavesRoomForAnother) {
+  const std::string path = tempPath("ml2rec_room");
+  for (const bool noFile : {false, true}) {
+    ml2rec_session* failed = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&failed), ML2REC_OK);
+    if (!noFile) {
+      addEncodedCv(failed);
+      addEncodedCv(failed);  // the same label again
+    }
+    EXPECT_EQ(ml2rec_session_start(failed, "/no/such/folder/a.vrs"),
+              noFile ? ML2REC_ERR_IO : ML2REC_ERR_INVALID_ARG);
+    ml2rec_session* s = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+    EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+    ml2rec_session_destroy(failed);  // while the other one records
+    ml2rec_session* third = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&third), ML2REC_OK);
+    EXPECT_EQ(ml2rec_session_start(third, path.c_str()), ML2REC_ERR_STATE);
+    ml2rec_session_destroy(third);
+    ml2rec_session_destroy(s);  // it stops first
+  }
+  std::remove(path.c_str());
+}
+
 TEST(Session, RejectsConfigurationAfterStart) {
   const std::string path = tempPath("ml2rec_state");
   ml2rec_session* s = nullptr;

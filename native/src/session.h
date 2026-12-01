@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -21,6 +22,11 @@
 
 namespace ml2rec {
 
+// Another session of this process is recording, or its file is not closed yet.
+struct AlreadyRecording : std::runtime_error {
+  AlreadyRecording() : std::runtime_error("another recording is running or still stopping") {}
+};
+
 class Session {
  public:
   // `file`: what the recording is written through; null for VRS's own.
@@ -31,6 +37,7 @@ class Session {
   int enableXrStreams(uint32_t flags);
   int setHeadPoseRate(double rateHz);
   int addVideo(const ml2rec_video_config& config, int32_t* outStream);
+  // Throws AlreadyRecording, and may then be called again later.
   int start(const std::string& path);
   int stop();
 
@@ -43,6 +50,11 @@ class Session {
 
  private:
   enum class State { kConfiguring, kRunning, kStopped };
+  // At the end of a scope: unless the session is running, another one may start.
+  struct EndRecording {
+    const std::atomic<State>& state;
+    ~EndRecording();
+  };
 
   template <typename Stream, typename... Args>
   Stream* add(Args&&... args) {

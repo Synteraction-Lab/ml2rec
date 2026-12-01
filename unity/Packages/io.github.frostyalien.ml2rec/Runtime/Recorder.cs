@@ -100,6 +100,8 @@ namespace Ml2Rec
         /// <summary>
         /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A
         /// camera opens in the background: check its stream's state for StreamState.Failed.
+        /// One recording at a time: throws until another recorder's Stop, or the task of its StopAsync,
+        /// has completed.
         /// </summary>
         public Status Start(string vrsPath)
         {

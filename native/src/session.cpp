@@ -16,6 +16,9 @@ namespace {
 // encoder's delay) still land in time order.
 constexpr int64_t kWriteDelayNs = 2000000000LL;
 
+// Recordings share the eye tracker and the hooks of OpenXR, and one's stop would disturb another.
+std::atomic<bool> gRecording{false};
+
 }  // namespace
 
 Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file)
@@ -29,6 +32,12 @@ Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> fi
 }
 
 Session::~Session() { stop(); }
+
+Session::EndRecording::~EndRecording() {
+  if (state != State::kRunning) {
+    gRecording = false;
+  }
+}
 
 int Session::setTag(const std::string& key, const std::string& value) {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -85,6 +94,10 @@ int Session::start(const std::string& path) {
   if (state_ != State::kConfiguring) {
     return ML2REC_ERR_STATE;
   }
+  if (gRecording.exchange(true)) {
+    throw AlreadyRecording();
+  }
+  const EndRecording end{state_};
   try {
     return startStreams(path);
   } catch (...) {
@@ -190,6 +203,7 @@ int Session::stop() {
     }
     state_ = State::kStopped;
   }
+  const EndRecording end{state_};
   stopStreams();
   writeClockPairs();
   writeStats(true);

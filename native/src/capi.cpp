@@ -48,6 +48,9 @@ int32_t guarded(const char* what, F&& f) {
   } catch (const std::invalid_argument& e) {
     setLastError(what, e.what());
     return ML2REC_ERR_INVALID_ARG;
+  } catch (const ml2rec::AlreadyRecording& e) {
+    setLastError(what, e.what());
+    return ML2REC_ERR_STATE;
   } catch (const std::exception& e) {
     setLastError(what, e.what());
   } catch (...) {

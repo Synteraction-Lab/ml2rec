@@ -328,6 +328,44 @@ TEST_F(VideoPipeline, TheRenderedPoseEndsBeforeTheCameraCloses) {
   EXPECT_EQ(st.frames_written, 30u);
 }
 
+TEST_F(VideoPipeline, NoOtherRecordingStartsBeforeItsFileIsClosed) {
+  ml2rec::ManualClock clock;
+  fake_video::Options options;
+  options.cameraCloseNs = 1000000000;
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  clock.advanceMs(300);
+  const std::string path = path_ + ".second";
+  ml2rec_session* second = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&second), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_start(second, path.c_str()), ML2REC_ERR_STATE);
+  EXPECT_NE(std::string(ml2rec_last_error()).find("another recording"), std::string::npos);
+  EXPECT_NE(std::remove(path.c_str()), 0) << "it made a file";
+
+  std::atomic<bool> stopping{false}, done{false};
+  std::thread stopper([&] {
+    stopping = true;
+    ml2rec_session_stop(s_);
+    done = true;
+  });
+  while (!stopping) std::this_thread::yield();
+  int refused = 0;
+  for (int ms = 0; !done; ++ms, clock.advanceMs(1)) {
+    // The camera takes 1000 ms to close.
+    if (ms < 900 && ml2rec_session_start(second, path.c_str()) == ML2REC_ERR_STATE) ++refused;
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  stopper.join();
+  EXPECT_GT(refused, 100);
+  EXPECT_NE(std::remove(path.c_str()), 0) << "it started before the other one's file was closed";
+  // It was refused, not used up.
+  EXPECT_EQ(ml2rec_session_start(second, path.c_str()), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_stop(second), ML2REC_OK);
+  ml2rec_session_destroy(second);
+  std::remove(path.c_str());
+}
+
 #ifndef NDEBUG
 TEST_F(VideoPipeline, DestroyDuringAnotherCallAbortsInDebugBuilds) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");
