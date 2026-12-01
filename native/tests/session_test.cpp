@@ -692,6 +692,41 @@ TEST(Session, TimesTheWholeWriteFrameCall) {
   EXPECT_GT(recordedMs, 0.42 * callsMs);
 }
 
+TEST(Session, WritesASampleOnceThatIsReadAgain) {
+  struct Times : vrs::RecordFormatStreamPlayer {
+    std::vector<int64_t> t;
+    bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+      auto* time = dl.findDataPieceValue<int64_t>("tracker_timestamp_ns");
+      if (time != nullptr) t.push_back(time->get());
+      return true;
+    }
+  } times;
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  const std::string path = tempPath("ml2rec_again");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze).apply(s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreads);
+  fake_xr::gEveryThirdReadIsOld = true;
+  clock.advanceMs(5000);
+  fake_xr::gEveryThirdReadIsOld = false;
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  for (auto id : reader.getStreams()) {
+    if (reader.getTag(id, "label") == "eye_gaze") reader.setStreamPlayer(id, &times);
+  }
+  reader.readAllRecords();
+  ASSERT_GE(times.t.size(), 290u);
+  for (size_t i = 1; i < times.t.size(); ++i) {
+    EXPECT_NEAR(static_cast<double>(times.t[i] - times.t[i - 1]), 1e9 / 60, 1e4) << i;
+  }
+  std::remove(path.c_str());
+}
+
 // The tracker's first samples are from before the recording: they cost the cheap call a poll, like one that
 // was written.
 TEST(Session, ReadsASampleFromBeforeTheStartOnce) {

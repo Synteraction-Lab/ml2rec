@@ -56,8 +56,9 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
     XrEyeSample sample;
     if (xr.readEye(now.generation, now.xrTime, &sample) && now.generation == xr.generation()) {
       writeStaticData(now);
-      // Without a sample time there is no sample.
-      if (sample.gaze.tNs != 0) {
+      // Without a sample time there is no sample. The second call can give an older sample than the first
+      // (seen on the headset): the new one then comes with the next poll.
+      if (sample.gaze.tNs != 0 && std::llabs(sample.gaze.xrTime - lastXrTime_) >= kSameSampleNs) {
         lastXrTime_ = sample.gaze.xrTime;
         if (!beforeStart(sample.gaze.tNs)) {
           write(sample, now);

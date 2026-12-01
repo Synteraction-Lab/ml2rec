@@ -41,6 +41,8 @@ inline std::atomic<int> gEyeTrackersDestroyed{0};
 inline std::atomic<bool> gNoSampleTime{false};
 // The next sample arrives between the gaze in the head's space and the gaze in the app space.
 inline std::atomic<bool> gSampleArrivesBetweenCalls{false};
+inline std::atomic<bool> gEveryThirdReadIsOld{false};
+inline std::atomic<int> gReads{0};
 constexpr uintptr_t kViewSpace = 0x51;
 // Calls made with a destroyed instance.
 inline std::atomic<bool> gInstanceAlive{true};
@@ -199,6 +201,10 @@ inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoM
                                  XrEyeTrackerPosesML* out) {
   countCall();
   XrTime sampleTime = gNoSampleTime ? 0 : trackerSampleTime();
+  // The call for every pose can give an older sample than the one for the gaze alone, just before it.
+  if (gEveryThirdReadIsOld && (info->poseFlags & XR_EYE_TRACKER_POSE_LEFT_BIT_ML) != 0 && ++gReads % 3 == 0) {
+    sampleTime -= kTrackerPeriodNs;
+  }
   if (gSampleArrivesBetweenCalls && reinterpret_cast<uintptr_t>(info->baseSpace) != kViewSpace) {
     sampleTime += kTrackerPeriodNs;
   }
