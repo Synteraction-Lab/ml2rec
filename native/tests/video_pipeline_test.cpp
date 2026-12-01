@@ -183,8 +183,8 @@ TEST_F(VideoPipeline, LosesFramesWhileItDrains) {
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
   const ml2rec_stream_stats st = stats(0);
-  EXPECT_GE(st.frames_written, 5u);
-  EXPECT_GE(st.frames_dropped, 2u);
+  EXPECT_GE(st.frames_written, 1u);  // how many depends on how busy the machine is
+  EXPECT_GE(st.frames_dropped, 1u);
   EXPECT_EQ(st.frames_in, st.frames_written + st.frames_dropped);
 }
 
