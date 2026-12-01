@@ -19,9 +19,9 @@
 
 namespace {
 
-// The housekeeping thread, the eye poll thread, and the camera and drain threads of one video stream.
+// The housekeeping thread, the sampler, and the camera and drain threads of one video stream.
 constexpr int kHousekeeping = 1;
-constexpr int kEyePoll = 1;
+constexpr int kSampler = 1;
 constexpr int kPerVideo = 2;
 
 class VideoPipeline : public ::testing::Test {
@@ -284,7 +284,7 @@ TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
   create(2);
   ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_EYE_GAZE), ML2REC_OK);
   start();
-  clock.waitForSleepers(kHousekeeping + kEyePoll + 2 * kPerVideo);
+  clock.waitForSleepers(kHousekeeping + kSampler + 2 * kPerVideo);
   clock.advanceMs(2000);
   stopWhileTimeGoesOn(clock);
   for (int32_t i = 0; i < 3; ++i) {  // the eye stream too, which had stopped long before

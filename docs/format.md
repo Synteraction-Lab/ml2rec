@@ -37,7 +37,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
 | `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
 | `head_pose` | 371-1 | `magicleap2/head` | `HeadPoseConfig` | `HeadPose` |
-| `rendered_pose` | 371-2 | `magicleap2/rendered` | none | `RenderedPose` (only if asked for) |
+| `rendered_pose` | 371-n | `magicleap2/rendered` | none | `RenderedPose` (only if asked for) |
 | `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265, Annex-B; keyframes start with their parameter sets; camera frames are full range BT.601, 0-255, cropped to the picture size, and H.265 streams are labelled so) |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
@@ -140,7 +140,7 @@ their `label`.
 | `fixation_valid` | bool |  |
 | `fixation_confidence` | uint8 |  |
 | `fixation_point_in_head_m` | float32[3] |  |
-| `gaze_in_world_valid` | bool | The combined gaze in the app space, placed by the runtime with the head pose at the tracker's sample time (measured). |
+| `gaze_in_world_valid` | bool | The combined gaze in the app space, placed by the runtime with the head pose at the tracker's sample time (measured). False also if the runtime already gave the next sample for it. |
 | `gaze_origin_in_world_m` | float32[3] |  |
 | `gaze_direction_in_world` | float32[3] |  |
 | `poses_xr_result` | int32 |  |
@@ -167,13 +167,13 @@ their `label`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `nominal_rate_hz` | float64 | The poses are this far apart exactly. |
+| `nominal_rate_hz` | float64 | The poses lie on a grid of this rate, to a nanosecond. A new OpenXR session starts a new grid. |
 | `query_delay_s` | float64 | Each pose is asked for at least this long after its time, except those of this long before a stop. |
 
 ### HeadPose (version 2)
 
 Each pose is located at a time that has passed, not predicted. Whether the runtime keeps real samples or
-interpolates between them is not known. (Version 1 was a prediction for the display time.)
+interpolates between them is not known.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -186,12 +186,13 @@ interpolates between them is not known. (Version 1 was a prediction for the disp
 | `T_world_head_qxyzw` | float32[4] |  |
 | `linear_velocity_in_world_m_per_s` | float32[3] |  |
 | `angular_velocity_in_world_rad_per_s` | float32[3] |  |
-| `xr_result` | int32 |  |
+| `xr_result` | int32 | Of `xrLocateSpace`. If it failed, the flags are 0 and the pose is not set. |
 
 ### RenderedPose (version 1)
 
-The two views the app submitted to `xrEndFrame`: what was on the display, which is not the measured head
-pose. In `world` only if `in_app_space` is true.
+The two views the app submitted to `xrEndFrame`, in its first projection layer. They are a prediction for
+the display time, not the measured head pose, and the runtime may not have shown them. In `world` only if
+`in_app_space` is true.
 
 | Field | Type | Notes |
 |---|---|---|

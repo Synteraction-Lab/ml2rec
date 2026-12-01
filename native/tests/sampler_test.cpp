@@ -102,7 +102,6 @@ TEST_F(SamplerTest, GivesBothClocksAndTheSession) {
 }
 
 TEST_F(SamplerTest, WaitsForOpenXr) {
-  fake_xr::setHandles(0);
   const ml2rec_xr_handles none{};
   ml2rec_xr_set_handles(&none);
   Recorded stream(4000000);

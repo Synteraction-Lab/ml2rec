@@ -59,7 +59,8 @@ ML2REC_API int64_t ml2rec_clock_realtime_ns(void);
 /* ---- OpenXR hand-over (Android) ---------------------------------------------------------
  * The C# OpenXRFeature hands its handles over so the native core can read the eye tracker and
  * head pose without managed copies. ml2rec_xr_hook_get_instance_proc_addr wraps the runtime's
- * xrGetInstanceProcAddr so the core sees each frame's predicted display time.
+ * xrGetInstanceProcAddr so the core sees each frame's predicted display time and, if rendered poses are
+ * recorded, the views the app submits.
  */
 typedef struct ml2rec_xr_handles {
   uint64_t instance;
@@ -88,8 +89,8 @@ enum ml2rec_xr_stream_flags {
   ML2REC_XR_GAZE_BEHAVIOR = 1u << 1,
   ML2REC_XR_HEAD_POSE = 1u << 2,
   ML2REC_XR_TIME_PAIRS = 1u << 3,
-  ML2REC_XR_PREDICT_GAZE = 1u << 5,   /* sleep until the next gaze sample is due: fewer wakeups */
   ML2REC_XR_RENDERED_POSE = 1u << 4,  /* the views the app submits to xrEndFrame */
+  ML2REC_XR_PREDICT_GAZE = 1u << 5,   /* sleep until the next gaze sample is due: fewer wakeups */
 };
 ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags);
 /* 1 to 1000; 60 by default. Set before start. */
@@ -151,7 +152,7 @@ typedef struct ml2rec_frame_input {
   float gpu_frame_ms;
   float main_thread_capture_ms; /* time spent in the capture code on the main thread last frame */
   uint32_t reserved0;
-  int64_t gc_allocated_bytes;   /* managed allocation counter, for the zero-allocation check */
+  int64_t gc_allocated_bytes;   /* the managed heap, read once a second */
 } ml2rec_frame_input;
 
 /* Writes the Unity frame record. Main thread. ML2REC_ERR_IO once

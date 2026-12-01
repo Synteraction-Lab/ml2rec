@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
     check(ml2rec_session_add_video(s, &vc, &mrStream), "add mr");
   }
   check(ml2rec_session_start(s, argv[1]), "start");
-  clock.waitForSleepers(2);  // the housekeeping and eye threads
+  clock.waitForSleepers(2);  // the housekeeping thread and the sampler
 
   // 60 Hz frames; video frames at fps, stamped on the same clock.
   const int64_t t0 = ml2rec_clock_monotonic_ns();
