@@ -1,6 +1,6 @@
 # ml2rec recording format
 
-Version 1, 2026-11-29. A recording is one VRS file. This page specifies every stream's layout; the
+Version 1, 2026-11-29. A recording is one VRS file, split into files of 4 GB (`path`, `path_1`, ...) that readers open by the first. This page specifies every stream's layout; the
 code that writes them is `native/src/layouts.h`, and a test reads every field back. A layout never
 changes a field's type, unit or meaning: new fields are added and the layout's version goes up.
 

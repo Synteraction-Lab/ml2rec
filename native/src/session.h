@@ -28,8 +28,11 @@ struct AlreadyRecording : std::runtime_error {
 
 class Session {
  public:
+  static constexpr size_t kMaxPartMb = 4096;
   // `file`: what the recording is written through; null for VRS's own.
-  explicit Session(BacklogLimits limits = {}, std::unique_ptr<vrs::WriteFileHandler> file = nullptr);
+  // `maxPartMb`: a larger recording is split into files of about this size.
+  explicit Session(BacklogLimits limits = {}, std::unique_ptr<vrs::WriteFileHandler> file = nullptr,
+                   size_t maxPartMb = kMaxPartMb);
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);

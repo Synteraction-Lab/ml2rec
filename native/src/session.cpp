@@ -22,11 +22,12 @@ std::atomic<bool> gRecording{false};
 
 }  // namespace
 
-Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file)
+Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file, size_t maxPartMb)
     : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }) {
   if (file != nullptr) {
     writer_.setWriteFileHandler(std::move(file));
   }
+  writer_.setMaxChunkSizeMB(maxPartMb);
   tags_["device_type"] = "MagicLeap2";
   tags_["ml2rec_version"] = ml2rec_version_string();
   tags_["time_domain"] = "CLOCK_MONOTONIC";

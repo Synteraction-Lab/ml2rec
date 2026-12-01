@@ -111,6 +111,7 @@ if(ML2REC_BUILD_TESTS)
     tests/streams_test.cpp
     tests/xr_reader_test.cpp
     tests/session_test.cpp
+    tests/split_test.cpp
     tests/abi_test.cpp)
   target_link_libraries(ml2rec_tests PRIVATE ml2rec_test_core GTest::gtest_main)
   target_compile_definitions(ml2rec_tests PRIVATE
