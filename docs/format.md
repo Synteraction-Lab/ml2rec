@@ -28,7 +28,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 - **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, `config_json` (the document the session was
   configured with: its streams and options, why each was added, the outputs it supports),
   `requested_config_json` (what that was made from), `app_id`, `app_version`, `unity_version`, `os_version`,
-  `device_id` (Unity's `deviceUniqueIdentifier`), and what the app
+  `device_id` (Unity's `deviceUniqueIdentifier`), `consent` (`obtained` or `not_required`), `protocol_id`, and what the app
   sets. Every stream has a `label` tag, which readers use to find it, a `source_clock` tag (`XR_TIME`,
   `MLTIME`, `MONOTONIC`, or `CALLER` for frames that the app brought), and tags for its frames and timestamp meaning.
 - IMU streams have the tags `raw_time_clock`, `timestamp_meaning` (what a record's time is) and `axes`.

@@ -31,6 +31,7 @@ namespace Ml2Rec.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_configure(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string json);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_start(IntPtr session, [MarshalAs(UnmanagedType.LPStr)] string path);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_stop(IntPtr session);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_discard(IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_write_frame(IntPtr session, FrameInput* input);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_mark(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string payloadJson, long tNs);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_begin_span(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string payloadJson, long tNs, out long id);

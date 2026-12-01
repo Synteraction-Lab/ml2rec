@@ -37,13 +37,13 @@ Made for HCI research: eye-tracking studies, mixed reality interaction, usabilit
 Build the native library once with `unity/build_native.sh`, then use the package in `unity/Packages/io.github.frostyalien.ml2rec`. Enable the *Magic Leap 2* and *ml2rec recorder* OpenXR features, and request the permissions your streams need with `Ml2Rec.Permissions`.
 
 ```csharp
-using System.IO;
 using Ml2Rec;
 using UnityEngine;
 
 var recorder = new Recorder();
+recorder.SetConsent(Consent.NotRequired, "my_protocol");
 recorder.Configure(RecordingConfig.FromPreset("cv_mr")); // gaze, head pose, IMU, both videos
-recorder.Start(Path.Combine(Application.persistentDataPath, "recording.vrs"));
+recorder.StartSession(Application.persistentDataPath, "p01"); // a new folder
 gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
 // ...
 recorder.Stop();

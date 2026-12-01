@@ -112,6 +112,8 @@ namespace Ml2Rec
         /// <summary>What the core gets and the file keeps.</summary>
         public string Json { get; }
         public IReadOnlyList<string> Streams { get; }
+        /// <summary>The preset's name, or empty.</summary>
+        public string Preset { get; }
         /// <summary>The streams that were not asked for, each with the reason.</summary>
         public IReadOnlyDictionary<string, string> Added { get; }
         public IReadOnlyList<string> SupportedOutputs { get; }
@@ -125,6 +127,7 @@ namespace Ml2Rec
         {
             RequestedJson = requested;
             Json = json.ToString(Formatting.None);
+            Preset = (string)json["preset"] ?? "";
             Streams = ((JObject)json["streams"]).Properties().Select(p => p.Name).ToArray();
             Added = json["added"].ToDictionary(a => (string)a["stream"], a => (string)a["reason"]);
             SupportedOutputs = json["outputs"]["supported"].Values<string>().ToArray();

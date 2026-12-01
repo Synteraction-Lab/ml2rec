@@ -160,6 +160,11 @@ ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s) {
   return guarded("session_stop", s, [&] { return s->impl.stop(); });
 }
 
+ML2REC_API int32_t ml2rec_session_discard(ml2rec_session* s) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_discard", s, [&] { return s->impl.discard(); });
+}
+
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* in) {
   if (s == nullptr || in == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_write_frame", s, [&] { return s->impl.writeFrame(*in); });

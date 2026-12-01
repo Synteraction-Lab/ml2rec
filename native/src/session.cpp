@@ -1,6 +1,7 @@
 #include "session.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
@@ -127,6 +128,7 @@ int Session::startStreams(const std::string& path) {
       result = st;  // the session keeps running; the stream reports its failure in its stats
     }
   }
+  path_ = path;
   const int status = writer_.createFileAsync(path);
   if (status != 0) {
     state_ = State::kStopped;
@@ -193,6 +195,19 @@ int Session::stop() {
   const int status = writer_.waitForFileClosed();
   fileSync_.stop();
   return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
+}
+
+int Session::discard() {
+  if (stop() == ML2REC_ERR_STATE) {
+    return ML2REC_ERR_STATE;
+  }
+  // Last to first: after a crash in between, the parts left still start with the first.
+  std::vector<std::string> parts = partPaths(path_);
+  bool deleted = true;
+  for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
+    deleted = std::remove(part->c_str()) == 0 && deleted;
+  }
+  return deleted ? ML2REC_OK : ML2REC_ERR_IO;
 }
 
 void Session::tick(Ticked::When when) {

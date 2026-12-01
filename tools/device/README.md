@@ -60,6 +60,7 @@ with:
 - `rgb none`, or `streams cv`, `mr` or `cv,mr`
 - `width`, `height`, `fps`, `bitrate` of the videos
 - `rendered 1` (the rendered pose stream), `imu 0` (no headset IMU), `headrate` (head poses per second, default 60)
+- `session 1` (a session folder, in place of one file), `discard 1` (discard the recording at its end)
 - `duration` in seconds (default 600), `repeat` (that many recordings in a row, default 1; set `LIMIT`
   for the script's time limit, which counts one), `target 0` hides the fixation dot, `text 0` hides the
   text while recording unless something fails, `quit 0` keeps the app open after the run

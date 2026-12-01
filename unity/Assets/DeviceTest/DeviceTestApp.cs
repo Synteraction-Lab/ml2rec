@@ -13,6 +13,8 @@
 //     headrate                   head poses per second (default 60)
 //     text=0                     no text while recording, unless something fails
 //     repeat=N                   N recordings in a row, in recording_00.vrs and so on
+//     session=1                  a session folder, in place of one file
+//     discard=1                  discard the recording at its end
 //     cues=1                     eye test: hold still, turn, nod, a third of the duration each
 using System;
 using System.Collections;
@@ -99,6 +101,7 @@ namespace Ml2Rec.DeviceTest
             headTracking = true;
             yield return Measure("head tracking camera", seconds, report);
             recorder = new Recorder();
+            recorder.SetConsent(Consent.NotRequired, "device_test");
             recorder.Configure(RecordingConfig.FromPreset("gaze_only"));
             Log("start: " + recorder.Start(Path.Combine(runDir, "recording.vrs")));
             yield return Measure("+ recorder, no WriteFrame", seconds, report);
@@ -176,6 +179,7 @@ namespace Ml2Rec.DeviceTest
             recordProblems = "";
             float duration = ArgF("duration", 600);
             recorder = new Recorder();
+            recorder.SetConsent(Consent.NotRequired, "device_test");
             recorder.SetTag("app", "ml2rec_device_test");
             recorder.SetTag("test_mode", mode);
             recorder.SetTag("test_args", string.Join(" ", args));
@@ -202,7 +206,7 @@ namespace Ml2Rec.DeviceTest
             }
             string vrsPath = Path.Combine(runDir, file);
             double startMs = Time.realtimeSinceStartupAsDouble * 1000;
-            Status startStatus = recorder.Start(vrsPath);
+            Status startStatus = ArgI("session", 0) != 0 ? recorder.StartSession(runDir, "test") : recorder.Start(vrsPath);
             startMs = Time.realtimeSinceStartupAsDouble * 1000 - startMs;
             Log($"start: {startStatus} {NativeMethods.LastError()} took {startMs:F0} ms");
             var driver = gameObject.AddComponent<RecorderDriver>();
@@ -242,7 +246,7 @@ namespace Ml2Rec.DeviceTest
             recorder.EndSpan(span);
             string problems = FinalStats();
             double began = Time.realtimeSinceStartupAsDouble, longestMs = 0;
-            Task stop = recorder.StopAsync();
+            Task stop = ArgI("discard", 0) != 0 ? recorder.DiscardAsync() : recorder.StopAsync();
             while (!stop.IsCompleted)
             {
                 yield return null;
@@ -390,7 +394,7 @@ namespace Ml2Rec.DeviceTest
         static readonly string[] Keys =
         {
             "mode", "preset", "rgb", "streams", "width", "height", "fps", "bitrate",
-            "duration", "repeat", "phase", "rendered", "imu", "headrate", "target", "text", "cues", "quit",
+            "duration", "repeat", "session", "discard", "phase", "rendered", "imu", "headrate", "target", "text", "cues", "quit",
         };
 
         // adb shell am start ... -e key value passes string extras.

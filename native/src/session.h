@@ -43,6 +43,8 @@ class Session {
   // Throws AlreadyRecording, and may then be called again later.
   int start(const std::string& path);
   int stop();
+  // Stops, and deletes the file.
+  int discard();
 
   int writeFrame(const ml2rec_frame_input& input);
   // Any thread. ML2REC_ERR_UNSUPPORTED if events are not recorded.
@@ -87,6 +89,7 @@ class Session {
   float lastWriteFrameMs_ = layout::kNaNf;
 
   vrs::RecordFileWriter writer_;
+  std::string path_;
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
   FileSync fileSync_;

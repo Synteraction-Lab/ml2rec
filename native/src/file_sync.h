@@ -4,13 +4,19 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "monotonic_condition.h"
 
 namespace ml2rec {
 
+// The path of one part of a recording: VRS splits it into path, path_1, path_2 and so on.
+std::string partPath(const std::string& path, int index);
+// The paths of the parts there are.
+std::vector<std::string> partPaths(const std::string& path);
+
 // Syncs a recording about once a second, on a thread of its own: a sync can take long, and the clock pairs
-// are due every second. VRS splits a recording into path, path_1, path_2 and so on.
+// are due every second.
 class FileSync {
  public:
   ~FileSync() { stop(); }
@@ -21,7 +27,6 @@ class FileSync {
   void stop();
 
  private:
-  std::string part(int index) const;
   void run();
 
   std::string path_;

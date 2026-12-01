@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Ml2Rec.Native;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace Ml2Rec
@@ -16,6 +17,9 @@ namespace Ml2Rec
         IntPtr session;
         volatile bool running;
         Task stopping;
+        bool consentGiven;
+        string preset = "";
+        SessionFolder folder;
         long lastCaptureTicks;
         long heapBytes;
         double nextHeapRead;
@@ -49,6 +53,7 @@ namespace Ml2Rec
 
         public void Configure(ResolvedConfig config)
         {
+            preset = config.Preset;
             SetTag("requested_config_json", config.RequestedJson);
             SetTag("app_id", Application.identifier);
             SetTag("app_version", Application.version);
@@ -59,6 +64,41 @@ namespace Ml2Rec
         }
 
         /// <summary>
+        /// Says whether the people recorded agreed, and under which protocol. Start throws without it: the
+        /// library never assumes consent.
+        /// </summary>
+        public void SetConsent(Consent consent, string protocolId)
+        {
+            if (string.IsNullOrEmpty(protocolId)) throw new ArgumentException("a protocol id is needed", nameof(protocolId));
+            SetTag("consent", consent == Consent.Obtained ? "obtained" : "not_required");
+            SetTag("protocol_id", protocolId);
+            consentGiven = true;
+        }
+
+        /// <summary>The folder of the recording, or null for one that Start made.</summary>
+        public string FolderPath => folder?.Path;
+
+        /// <summary>
+        /// Like Start, into a new folder under root: recording.vrs, and session.json, which tells what it is
+        /// and whether it was stopped cleanly. The folder is named after the time, the app and the label.
+        /// </summary>
+        public Status StartSession(string root, string label)
+        {
+            var info = new JObject { ["app_id"] = Application.identifier, ["app_version"] = Application.version, ["preset"] = preset };
+            folder = SessionFolder.Create(root, DateTime.UtcNow, Application.identifier, label, info);
+            try
+            {
+                return Start(System.IO.Path.Combine(folder.Path, SessionFolder.Recording));
+            }
+            catch
+            {
+                folder.Delete();
+                folder = null;
+                throw;
+            }
+        }
+
+        /// <summary>
         /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A
         /// camera opens in the background: check its stream's state for StreamState.Failed.
         /// One recording at a time: throws until another recorder's Stop, or the task of its StopAsync,
@@ -66,6 +106,7 @@ namespace Ml2Rec
         /// </summary>
         public Status Start(string vrsPath)
         {
+            if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
             var status = (Status)NativeMethods.ml2rec_session_start(session, vrsPath);
             if (status == Status.IO || status == Status.State || status == Status.InvalidArg || status == Status.Internal)
                 throw new InvalidOperationException($"start: {status} {NativeMethods.LastError()}");
@@ -165,8 +206,42 @@ namespace Ml2Rec
         {
             if (!running) return stopping ?? Task.CompletedTask;
             running = false;
-            stopping = Task.Run(() => Check(NativeMethods.ml2rec_session_stop(session), "stop"));
+            stopping = Task.Run(() =>
+            {
+                int status = NativeMethods.ml2rec_session_stop(session);
+                folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+                Check(status, "stop");
+            });
             return stopping;
+        }
+
+        /// <summary>Stops on a background thread and deletes the recording, with its folder if it has one.</summary>
+        public Task DiscardAsync()
+        {
+            if (!running) return stopping ?? Task.CompletedTask;
+            running = false;
+            stopping = Task.Run(() =>
+            {
+                int status = NativeMethods.ml2rec_session_discard(session);
+                folder?.Delete();
+                Check(status, "discard");
+            });
+            return stopping;
+        }
+
+        JArray StreamsInfo()
+        {
+            var streams = new JArray();
+            for (int i = 0; i < StreamCount; ++i)
+            {
+                StreamStats s = GetStats(i);
+                streams.Add(new JObject
+                {
+                    ["label"] = GetLabel(i), ["state"] = s.State.ToString(), ["frames_in"] = s.FramesIn, ["frames_written"] = s.FramesWritten,
+                    ["frames_dropped"] = s.FramesDropped, ["bytes_written"] = s.BytesWritten,
+                });
+            }
+            return streams;
         }
 
         public void Dispose()
