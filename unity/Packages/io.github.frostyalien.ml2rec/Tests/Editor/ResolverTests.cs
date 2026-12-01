@@ -70,6 +70,27 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void EstimatesTheSizeAndTheEncoders()
+        {
+            ResolvedConfig both = RecordingConfig.FromPreset("cv_mr").Resolve();
+            Assert.AreEqual(2, both.EncoderSessions);
+            // 10 Mb/s for each video; on the headset the whole recording took 2.5 MB/s.
+            Assert.AreEqual(2.5e6 + 4 * 1024 * 30 + 60 * (301 + 51 + 96), both.BytesPerSecond, 2e4);
+            ResolvedConfig given = RecordingConfig.FromPreset("cv_only").Set(Streams.RgbCv, "bitrate_bps", 40000000).Resolve();
+            Assert.AreEqual(1, given.EncoderSessions);
+            Assert.Greater(given.BytesPerSecond, 5e6);
+        }
+
+        [Test]
+        public void AnAssetHoldsTheDocument()
+        {
+            var asset = UnityEngine.ScriptableObject.CreateInstance<RecordingConfigAsset>();
+            CollectionAssert.Contains(asset.ToConfig().Resolve().Streams, Streams.RgbMr);
+            asset.Json = RecordingConfig.FromPreset("gaze_only").ToJson();
+            CollectionAssert.DoesNotContain(asset.ToConfig().Resolve().Streams, Streams.RgbCv);
+        }
+
+        [Test]
         public void AKeyGivenTwiceIsRefused()
         {
             Assert.Catch(() => RecordingConfig.FromJson("{\"version\": 1, \"streams\": {}, \"streams\": {}}"));

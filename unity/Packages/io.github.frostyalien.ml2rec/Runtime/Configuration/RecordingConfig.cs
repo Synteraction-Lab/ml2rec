@@ -105,7 +105,7 @@ namespace Ml2Rec
     }
 
     /// <summary>A configuration that can be recorded: what Recorder.Configure takes.</summary>
-    public sealed class ResolvedConfig
+    public sealed partial class ResolvedConfig
     {
         /// <summary>The configuration it was made from.</summary>
         public string RequestedJson { get; }
@@ -122,6 +122,10 @@ namespace Ml2Rec
         public IReadOnlyList<string> Warnings { get; }
         /// <summary>The Android permissions the streams need.</summary>
         public string[] Permissions { get; }
+        /// <summary>What the file grows by, as the registry estimates it.</summary>
+        public double BytesPerSecond { get; }
+        /// <summary>The hardware encoder's sessions it takes.</summary>
+        public int EncoderSessions { get; }
 
         internal ResolvedConfig(string requested, JObject json)
         {
@@ -133,7 +137,25 @@ namespace Ml2Rec
             SupportedOutputs = json["outputs"]["supported"].Values<string>().ToArray();
             UnsupportedOutputs = ((JObject)json["outputs"]["unsupported"]).Properties().ToDictionary(p => p.Name, p => p.Value.Values<string>().ToArray());
             Warnings = json["warnings"].Values<string>().ToArray();
+            foreach (JProperty stream in ((JObject)json["streams"]).Properties())
+            {
+                JToken entry = Registry.Document["streams"][stream.Name];
+                EncoderSessions += (int?)entry["encoder_sessions"] ?? 0;
+                BytesPerSecond += EstimatedBytesPerSecond(entry, (JObject)stream.Value);
+            }
             Permissions = Streams.SelectMany(s => Registry.Document["streams"][s]["permissions"]?.Values<string>() ?? Enumerable.Empty<string>()).Distinct().ToArray();
+        }
+    }
+
+    public sealed partial class ResolvedConfig
+    {
+        static double EstimatedBytesPerSecond(JToken entry, JObject options)
+        {
+            double rate = entry["rate_option"] != null ? (double)options[(string)entry["rate_option"]] : (double?)entry["rate_hz"] ?? 0;
+            if (entry["default_bits_per_pixel"] == null) return rate * ((double?)entry["bytes_per_sample"] ?? 0);
+            double bits = (double)options["bitrate_bps"];
+            if (bits == 0) bits = (double)options["width"] * (double)options["height"] * rate * (double)entry["default_bits_per_pixel"];
+            return bits / 8;
         }
     }
 
