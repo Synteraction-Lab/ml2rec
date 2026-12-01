@@ -121,6 +121,22 @@ typedef struct ml2rec_frame_input {
  * more is recorded. */
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);
 
+/* ---- Events -------------------------------------------------------------------------------
+ * Any thread, while recording. `name` has at most 256 bytes, `payload_json` at most 65536, or is null.
+ * `t_ns` is the event's time, 0 for now; for something drawn, its frame's predicted display time. It must be
+ * within a second of now and not before the start: ERR_INVALID_ARG otherwise. ERR_STATE when not
+ * recording, ERR_UNSUPPORTED if the events stream is not recorded. */
+ML2REC_API int32_t ml2rec_session_mark(ml2rec_session* s, const char* name, const char* payload_json,
+                                       int64_t t_ns);
+ML2REC_API int32_t ml2rec_session_begin_span(ml2rec_session* s, const char* name,
+                                             const char* payload_json, int64_t t_ns, int64_t* out_id);
+/* ERR_INVALID_ARG also if the span is not open. */
+ML2REC_API int32_t ml2rec_session_end_span(ml2rec_session* s, int64_t id, const char* payload_json,
+                                           int64_t t_ns);
+/* What happens to the app, such as a pause. For the Unity package. */
+ML2REC_API int32_t ml2rec_session_note_state(ml2rec_session* s, const char* name,
+                                             const char* payload_json);
+
 /* ---- Video input ------------------------------------------------------------------------- */
 
 typedef enum ml2rec_pixel_format {

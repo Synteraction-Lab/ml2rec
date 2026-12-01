@@ -73,7 +73,7 @@ class StreamBase : public vrs::Recordable {
   void fail() { counters_.state = ML2REC_STREAM_FAILED; }
 
   // Called about once a second while recording, by one thread. Finds a stream that stopped writing.
-  void updateHealth(int64_t nowNs) {
+  virtual void updateHealth(int64_t nowNs) {
     const uint64_t written = counters_.framesWritten.load();
     if (written != healthWritten_) {
       healthWritten_ = written;

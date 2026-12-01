@@ -103,6 +103,7 @@ if(ML2REC_BUILD_TESTS)
     tests/config_test.cpp
     tests/writer_backlog_test.cpp
     tests/monotonic_condition_test.cpp
+    tests/events_test.cpp
     tests/eye_sampling_test.cpp
     tests/file_sync_test.cpp
     tests/registry_test.cpp

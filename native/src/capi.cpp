@@ -165,6 +165,29 @@ ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_fr
   return guarded("session_write_frame", s, [&] { return s->impl.writeFrame(*in); });
 }
 
+ML2REC_API int32_t ml2rec_session_mark(ml2rec_session* s, const char* name, const char* payload,
+                                       int64_t tNs) {
+  if (s == nullptr || name == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_mark", s, [&] { return s->impl.mark(name, payload, tNs); });
+}
+
+ML2REC_API int32_t ml2rec_session_begin_span(ml2rec_session* s, const char* name, const char* payload,
+                                             int64_t tNs, int64_t* outId) {
+  if (s == nullptr || name == nullptr || outId == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_begin_span", s, [&] { return s->impl.beginSpan(name, payload, tNs, outId); });
+}
+
+ML2REC_API int32_t ml2rec_session_end_span(ml2rec_session* s, int64_t id, const char* payload,
+                                           int64_t tNs) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_end_span", s, [&] { return s->impl.endSpan(id, payload, tNs); });
+}
+
+ML2REC_API int32_t ml2rec_session_note_state(ml2rec_session* s, const char* name, const char* payload) {
+  if (s == nullptr || name == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_note_state", s, [&] { return s->impl.noteState(name, payload); });
+}
+
 ML2REC_API int32_t ml2rec_video_submit_frame(ml2rec_session* s, int32_t stream,
                                              const ml2rec_image_frame* f) {
   if (s == nullptr || f == nullptr) return ML2REC_ERR_INVALID_ARG;

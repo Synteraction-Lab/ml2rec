@@ -38,6 +38,7 @@ def expand(layout: str, layouts: dict) -> set[str]:
     [
         ("eye_gaze", "EyeGaze"),
         ("gaze_behavior", "GazeBehavior"),
+        ("events", "Event"),
         ("head_pose", "HeadPose"),
         ("rendered_pose", "RenderedPose"),
         ("rgb_cv", "ImageData"),

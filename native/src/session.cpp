@@ -111,6 +111,7 @@ int Session::startStreams(const std::string& path) {
     s->join(host);
     writer_.addRecordable(s.get());
   }
+  events_ = host.events;
   for (const auto& [key, value] : tags_) {
     writer_.setTag(key, value);
   }
@@ -232,6 +233,31 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   }
   lastWriteFrameMs_ = static_cast<float>(monotonicNs() - start) * 1e-6f;
   return fileFailed_ ? ML2REC_ERR_IO : ML2REC_OK;
+}
+
+template <typename Write>
+int Session::writeEvent(Write&& write) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return ML2REC_ERR_STATE;
+  }
+  return events_ != nullptr ? write(*events_) : ML2REC_ERR_UNSUPPORTED;
+}
+
+int Session::mark(const char* name, const char* payload, int64_t tNs) {
+  return writeEvent([&](EventStream& e) { return e.mark(name, payload, tNs); });
+}
+
+int Session::beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId) {
+  return writeEvent([&](EventStream& e) { return e.beginSpan(name, payload, tNs, outId); });
+}
+
+int Session::endSpan(int64_t id, const char* payload, int64_t tNs) {
+  return writeEvent([&](EventStream& e) { return e.endSpan(id, payload, tNs); });
+}
+
+int Session::noteState(const char* name, const char* payload) {
+  return writeEvent([&](EventStream& e) { return e.state(name, payload); });
 }
 
 int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {

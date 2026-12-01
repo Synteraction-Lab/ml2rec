@@ -46,6 +46,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | 1202-n | `magicleap2/<label>` | `ImuConfig` | `ImuAccelerometer` or `ImuGyroscope`, one record for the samples that arrived together |
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
+| `events` | 320-n | `ml2rec/events` | none | `Event` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
 
 Convert Unity time with `unity_frame`, which has both clocks on every frame, rather than with the pairs
@@ -305,3 +306,14 @@ As `ImuAccelerometer`.
 | `process_system_cpu_s` | float64 |  |
 | `process_max_rss_kb` | int64 |  |
 | `clean_stop` | bool | True only in the record written when the recording was stopped. A file without one was cut off (a crash, a kill, a full disk). |
+
+### Event (version 1)
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 | The event's time, as the app gave it: for something drawn, when it was shown. |
+| `write_timestamp_ns` | int64 | When it was written. |
+| `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`, `resume`, `focus_lost`, `focus_gained`) |
+| `span_id` | int64 | Of a span, from 1; 0 for the others. A span without an end was open when the recording stopped. |
+| `name` | string | The end of a span has its span's name. |
+| `payload_json` | string | What the app passed, or empty. |

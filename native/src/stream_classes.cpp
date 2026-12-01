@@ -51,6 +51,7 @@ const std::vector<StreamClass>& streamClasses() {
       {"time_REALTIME", [](ConfigPart&) { return systemTime<realtimeNs>("REALTIME"); }},
       {"time_UNITY_REALTIME", plain<UnityTimeStream>},
       {"time_XR_TIME", plain<XrTimeStream>},
+      {"events", plain<EventStream>},
       {"stats", plain<StatsStream>},
   };
   return classes;

@@ -1,0 +1,156 @@
+#include <algorithm>
+#include <thread>
+
+#include "xr_recording.h"
+
+namespace {
+
+struct Events : vrs::RecordFormatStreamPlayer {
+  struct Event {
+    double recordTime;
+    int64_t t, written, span;
+    int kind;
+    std::string name, payload;
+  };
+  std::vector<Event> all;
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType != vrs::Record::Type::DATA) return true;
+    const auto time = [&](const char* label) { return dl.findDataPieceValue<int64_t>(label)->get(); };
+    const auto text = [&](const char* label) { return dl.findDataPieceString(label)->get(); };
+    all.push_back({r.timestamp, time("capture_timestamp_ns"), time("write_timestamp_ns"), time("span_id"),
+                   dl.findDataPieceValue<uint8_t>("kind")->get(), text("name"), text("payload_json")});
+    return true;
+  }
+};
+
+class EventsTest : public XrRecording {
+ protected:
+  void start() {
+    create(test_config::Config().stream("events"));
+    ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+    clock_.waitForSleepers(1);
+    clock_.advanceMs(3000);
+  }
+};
+
+TEST_F(EventsTest, RecordsMarksSpansAndStates) {
+  start();
+  const int64_t now = ml2rec_clock_monotonic_ns();
+  EXPECT_EQ(ml2rec_session_mark(s_, "stimulus", "{\"n\": 1}", now + 20000000), ML2REC_OK);
+  int64_t outer = 0, inner = 0;
+  EXPECT_EQ(ml2rec_session_begin_span(s_, "trial", nullptr, 0, &outer), ML2REC_OK);
+  clock_.advanceMs(10);
+  EXPECT_EQ(ml2rec_session_begin_span(s_, "trial", "{}", 0, &inner), ML2REC_OK);
+  EXPECT_NE(outer, inner);
+  clock_.advanceMs(30);
+  EXPECT_EQ(ml2rec_session_end_span(s_, outer, "{\"ok\": true}", 0), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_note_state(s_, "pause", nullptr), ML2REC_OK);
+  EXPECT_EQ(stats("events").frames_written, 5u);
+  stop();
+  const auto all = read<Events>("events").all;
+  ASSERT_EQ(all.size(), 5u);
+  EXPECT_TRUE(std::is_sorted(all.begin(), all.end(),
+                             [](const auto& a, const auto& b) { return a.recordTime < b.recordTime; }));
+  const auto check = [&](size_t i, int kind, int64_t t, int64_t written, int64_t span, const char* name,
+                         const char* payload) {
+    EXPECT_EQ(all[i].kind, kind) << i;
+    EXPECT_EQ(all[i].t, t) << i;
+    EXPECT_EQ(all[i].written, written) << i;
+    EXPECT_EQ(all[i].span, span) << i;
+    EXPECT_EQ(all[i].name, name) << i;
+    EXPECT_EQ(all[i].payload, payload) << i;
+    EXPECT_NEAR(all[i].recordTime, static_cast<double>(t) * 1e-9, 1e-6) << i;
+  };
+  check(0, 1, now, now, outer, "trial", "");
+  check(1, 1, now + 10000000, now + 10000000, inner, "trial", "{}");
+  check(2, 0, now + 20000000, now, 0, "stimulus", "{\"n\": 1}");  // its time, not when it was written
+  check(3, 2, now + 40000000, now + 40000000, outer, "trial", "{\"ok\": true}");
+  check(4, 3, now + 40000000, now + 40000000, 0, "pause", "");
+}
+
+TEST_F(EventsTest, RefusesWhatIsOutOfLimits) {
+  start();
+  const int64_t now = ml2rec_clock_monotonic_ns(), second = 1000000000;
+  const auto mark = [&](const std::string& name, const std::string& payload, int64_t t) {
+    return ml2rec_session_mark(s_, name.c_str(), payload.c_str(), t);
+  };
+  EXPECT_EQ(mark("a", "", now - second), ML2REC_OK);
+  EXPECT_EQ(mark("a", "", now + second), ML2REC_OK);
+  EXPECT_EQ(mark(std::string(256, 'a'), std::string(65536, 'b'), 0), ML2REC_OK);
+  EXPECT_EQ(mark("a", "", now - second - 1), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(mark("a", "", now + second + 1), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(mark("", "", 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(mark(std::string(257, 'a'), "", 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(mark("a", std::string(65537, 'b'), 0), ML2REC_ERR_INVALID_ARG);
+  int64_t id = 0;
+  ASSERT_EQ(ml2rec_session_begin_span(s_, "a", nullptr, 0, &id), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_end_span(s_, id + 1, nullptr, 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_end_span(s_, id, nullptr, now - 2 * second), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_end_span(s_, id, nullptr, 0), ML2REC_OK);  // it was still open
+  EXPECT_EQ(ml2rec_session_end_span(s_, id, nullptr, 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(stats("events").frames_written, 5u);
+}
+
+TEST_F(EventsTest, AreNotLostWhenThereAreNone) {
+  start();  // 3 s
+  EXPECT_EQ(stats("events").state, ML2REC_STREAM_RUNNING);
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", nullptr, 0), ML2REC_OK);
+  clock_.advanceMs(5000);
+  EXPECT_EQ(stats("events").state, ML2REC_STREAM_RUNNING);
+  ASSERT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+  EXPECT_EQ(stats("events").state, ML2REC_STREAM_IDLE);
+  ml2rec_session_destroy(s_);
+  s_ = nullptr;
+}
+
+TEST_F(EventsTest, RefusesATimeBeforeTheStart) {
+  create(test_config::Config().stream("events"));
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(1);
+  const int64_t started = ml2rec_clock_monotonic_ns();
+  clock_.advanceMs(10);
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", nullptr, started - 1), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", nullptr, started), ML2REC_OK);
+}
+
+TEST_F(EventsTest, AreTakenOnlyWhileRecording) {
+  create(test_config::Config().stream("events"));
+  int64_t id = 0;
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", nullptr, 0), ML2REC_ERR_STATE);
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_begin_span(s_, "a", nullptr, 0, &id), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", nullptr, 0), ML2REC_ERR_STATE);
+  EXPECT_EQ(ml2rec_session_end_span(s_, id, nullptr, 0), ML2REC_ERR_STATE);
+  ml2rec_session_destroy(s_);
+  s_ = nullptr;
+}
+
+TEST_F(EventsTest, AreRefusedWhereTheyAreNotRecorded) {
+  create(test_config::Config());
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", nullptr, 0), ML2REC_ERR_UNSUPPORTED);
+}
+
+TEST_F(EventsTest, ComeFromAnyThread) {
+  start();
+  std::vector<std::thread> threads;
+  for (int t = 0; t < 4; ++t) {
+    threads.emplace_back([&] {
+      for (int i = 0; i < 100; ++i) {
+        int64_t id = 0;
+        EXPECT_EQ(ml2rec_session_begin_span(s_, "a", "{}", 0, &id), ML2REC_OK);
+        EXPECT_EQ(ml2rec_session_end_span(s_, id, nullptr, 0), ML2REC_OK);
+      }
+    });
+  }
+  for (std::thread& t : threads) t.join();
+  stop();
+  const auto all = read<Events>("events").all;
+  EXPECT_EQ(all.size(), 800u);
+  std::set<int64_t> ids;
+  for (const auto& e : all) ids.insert(e.span);
+  EXPECT_EQ(ids.size(), 400u);
+}
+
+}  // namespace

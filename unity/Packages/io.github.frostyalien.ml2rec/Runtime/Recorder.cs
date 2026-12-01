@@ -96,6 +96,31 @@ namespace Ml2Rec
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
         }
 
+        /// <summary>
+        /// Records an instant. The payload is JSON. Any thread; allocates nothing. For something drawn, pass
+        /// Clock.PredictedDisplayTimeNs. tNs is 0 for now, and must be within a second of it. Returns false
+        /// when not recording.
+        /// </summary>
+        public bool Mark(string name, string payloadJson = null, long tNs = 0) => Event(NativeMethods.ml2rec_session_mark(session, name, payloadJson, tNs));
+
+        /// <summary>Like Mark, for something that lasts. Returns the span, for EndSpan; 0 when not recording.</summary>
+        public long BeginSpan(string name, string payloadJson = null, long tNs = 0)
+        {
+            return Event(NativeMethods.ml2rec_session_begin_span(session, name, payloadJson, tNs, out long id)) ? id : 0;
+        }
+
+        /// <summary>Ends a span. Throws if it is not open.</summary>
+        public bool EndSpan(long span, string payloadJson = null, long tNs = 0) => Event(NativeMethods.ml2rec_session_end_span(session, span, payloadJson, tNs));
+
+        internal void NoteState(string name) => NativeMethods.ml2rec_session_note_state(session, name, null);
+
+        static bool Event(int status)
+        {
+            if (status == (int)Status.InvalidArg)
+                throw new ArgumentException("ml2rec event: the name, the payload, the time or the span is out of its limits");
+            return status == (int)Status.Ok;
+        }
+
         // Too slow to read on every frame.
         long HeapBytes()
         {
@@ -164,12 +189,16 @@ namespace Ml2Rec
         }
     }
 
-    /// <summary>Calls Recorder.WriteFrame once per frame.</summary>
+    /// <summary>Calls Recorder.WriteFrame once per frame, and records the app's pauses and focus.</summary>
     [DefaultExecutionOrder(-1000)]
     public sealed class RecorderDriver : MonoBehaviour
     {
         public Recorder Recorder;
 
         void Update() => Recorder?.WriteFrame();
+
+        void OnApplicationPause(bool paused) => Recorder?.NoteState(paused ? "pause" : "resume");
+
+        void OnApplicationFocus(bool focused) => Recorder?.NoteState(focused ? "focus_gained" : "focus_lost");
     }
 }

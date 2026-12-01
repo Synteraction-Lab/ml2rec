@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 #include "clock.h"
 
@@ -379,6 +380,66 @@ void UnityFrameStream::onFrame(const UnityFrame& frame) {
   data_.lastWriteFrameMs.set(frame.lastWriteFrameMs);
   data_.gcAllocatedBytes.set(in.gc_allocated_bytes);
   writeData(frame.tNs, data_);
+}
+
+// ---- Events -----------------------------------------------------------------------------------
+
+EventStream::EventStream()
+    : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/events", "events", kMonotonic) {
+  setTag("timestamp_meaning", "the event's own time, as the app gave it, or when it was written");
+  addLayout(Record::Type::DATA, data_);
+}
+
+int EventStream::mark(const char* name, const char* payload, int64_t tNs) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return write(layout::EventKind::kMark, 0, name, payload, tNs);
+}
+
+int EventStream::beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const int status = write(layout::EventKind::kSpanBegin, nextId_, name, payload, tNs);
+  if (status == ML2REC_OK) {
+    open_[nextId_] = name;
+    *outId = nextId_++;
+  }
+  return status;
+}
+
+int EventStream::endSpan(int64_t id, const char* payload, int64_t tNs) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto span = open_.find(id);
+  if (span == open_.end()) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  const int status = write(layout::EventKind::kSpanEnd, id, span->second, payload, tNs);
+  if (status == ML2REC_OK) {
+    open_.erase(span);
+  }
+  return status;
+}
+
+int EventStream::state(const char* name, const char* payload) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return write(layout::EventKind::kState, 0, name, payload, 0);
+}
+
+int EventStream::write(layout::EventKind kind, int64_t spanId, const std::string& name,
+                       const char* payload, int64_t tNs) {
+  const int64_t now = monotonicNs();
+  if (tNs == 0) tNs = now;
+  if (name.empty() || name.size() > kMaxName || (payload != nullptr && std::strlen(payload) > kMaxPayload) ||
+      tNs < now - kMaxOffsetNs || tNs > now + kMaxOffsetNs || beforeStart(tNs)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  counters_.framesIn++;
+  data_.captureTimestampNs.set(tNs);
+  data_.writeTimestampNs.set(now);
+  data_.kind.set(static_cast<uint8_t>(kind));
+  data_.spanId.set(spanId);
+  data_.name.stage(name);
+  data_.payloadJson.stage(payload != nullptr ? payload : "");
+  writeData(tNs, data_);
+  return ML2REC_OK;
 }
 
 // ---- Stats ------------------------------------------------------------------------------------

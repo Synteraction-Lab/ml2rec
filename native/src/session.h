@@ -18,6 +18,7 @@
 #include "imu.h"
 #include "sampler.h"
 #include "stop_event.h"
+#include "streams.h"
 #include "video_stream.h"
 
 namespace ml2rec {
@@ -44,6 +45,11 @@ class Session {
   int stop();
 
   int writeFrame(const ml2rec_frame_input& input);
+  // Any thread. ML2REC_ERR_UNSUPPORTED if events are not recorded.
+  int mark(const char* name, const char* payload, int64_t tNs);
+  int beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId);
+  int endSpan(int64_t id, const char* payload, int64_t tNs);
+  int noteState(const char* name, const char* payload);
   int submitFrame(int32_t stream, const ml2rec_image_frame& frame);
   int writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame);
   int32_t streamCount() const { return static_cast<int32_t>(streams_.size()); }
@@ -58,6 +64,8 @@ class Session {
     ~EndRecording();
   };
 
+  template <typename Write>
+  int writeEvent(Write&& write);
   VideoStream* video(int32_t stream);  // null if it is not a video stream
   int startStreams(const std::string& path);
   void stopStreams();
@@ -75,6 +83,7 @@ class Session {
 
   std::vector<Ticked*> ticked_;
   std::vector<FrameDriven*> frameDriven_;
+  EventStream* events_ = nullptr;
   float lastWriteFrameMs_ = layout::kNaNf;
 
   vrs::RecordFileWriter writer_;

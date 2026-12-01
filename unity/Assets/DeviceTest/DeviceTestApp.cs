@@ -111,6 +111,8 @@ namespace Ml2Rec.DeviceTest
             // them. The control allocates on purpose, to show that the measure sees it.
             report.Append(CallBytes("WriteFrame", 2000, () => recorder.WriteFrame()));
             report.Append(CallBytes("GetStats", 2000, () => recorder.GetStats(0)));
+            report.Append(CallBytes("Mark", 2000, () => recorder.Mark("heap", "{\"n\": 1}")));
+            report.Append(CallBytes("a span", 2000, () => recorder.EndSpan(recorder.BeginSpan("heap"))));
             report.Append(CallBytes("control: new byte[100]", 2000, () => { allocated = new byte[100]; }));
             string problems = StopRecording();
             Log("heap bytes per frame\n" + report);
@@ -206,6 +208,7 @@ namespace Ml2Rec.DeviceTest
             var driver = gameObject.AddComponent<RecorderDriver>();
             driver.Recorder = recorder;
             startedAt = Time.realtimeSinceStartupAsDouble;
+            long span = recorder.BeginSpan("test", "{\"file\": \"" + file + "\"}");
             var sb = new StringBuilder(256);
             while (Time.realtimeSinceStartupAsDouble - startedAt < duration)
             {
@@ -235,6 +238,8 @@ namespace Ml2Rec.DeviceTest
                 Show(problem || ArgI("text", 1) != 0 ? sb.ToString() : "");
                 yield return new WaitForSeconds(0.5f);
             }
+            recorder.Mark("stopping", null, Clock.PredictedDisplayTimeNs);
+            recorder.EndSpan(span);
             string problems = FinalStats();
             double began = Time.realtimeSinceStartupAsDouble, longestMs = 0;
             Task stop = recorder.StopAsync();

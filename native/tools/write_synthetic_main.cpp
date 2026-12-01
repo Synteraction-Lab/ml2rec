@@ -71,6 +71,7 @@ int main(int argc, char** argv) {
       .xr(test_config::kEyeGaze | test_config::kGazeBehavior | test_config::kHeadPose |
           test_config::kTimePairs | test_config::kRenderedPose)
       .imu()
+      .stream("events")
       .video(test_config::kCv, "encoded", 640, 480, fps);
   if (!mr.empty()) config.video(test_config::kMr, "encoded", 640, 480, fps);
   check(config.apply(s), "configure");
@@ -83,6 +84,7 @@ int main(int argc, char** argv) {
   const double frameS = 1.0 / 60.0;
   const double durationS = cv.size() / fps;
   size_t nextVideo = 0;
+  int64_t trial = 0, open = 0;
   for (int64_t i = 0; i * frameS < durationS; ++i) {
     const int64_t now = t0 + static_cast<int64_t>(i * frameS * 1e9);
     clock.advanceNs(now - ml2rec_clock_monotonic_ns());
@@ -93,6 +95,11 @@ int main(int argc, char** argv) {
     in.unity_delta_time_s = static_cast<float>(frameS);
     check(ml2rec_session_write_frame(s, &in), "write frame");
     fake_xr::endFrame(now + 30000000);
+    if (i % 60 == 0) check(ml2rec_session_mark(s, "second", "{\"n\": 1}", now + 30000000), "mark");
+    if (i == 30) check(ml2rec_session_begin_span(s, "trial", "{\"side\": \"left\"}", 0, &trial), "span");
+    if (i == 90) check(ml2rec_session_end_span(s, trial, nullptr, 0), "end of span");
+    if (i == 100) check(ml2rec_session_begin_span(s, "open", nullptr, 0, &open), "open span");
+    if (i == 110) check(ml2rec_session_note_state(s, "focus_lost", nullptr), "state");
     while (nextVideo < cv.size() && t0 + static_cast<int64_t>(nextVideo / fps * 1e9) <= now) {
       ml2rec_encoded_frame f{};
       f.capture_t_ns = t0 + static_cast<int64_t>(nextVideo / fps * 1e9);

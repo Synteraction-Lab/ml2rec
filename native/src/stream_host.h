@@ -10,6 +10,7 @@
 
 namespace ml2rec {
 
+class EventStream;
 class Sampler;
 class SensorThread;
 class StreamBase;
@@ -49,6 +50,7 @@ struct StreamHost {
   std::vector<FrameDriven*>& frameDriven;
   const std::vector<std::unique_ptr<StreamBase>>& streams;
   std::function<uint64_t()> writerQueueBytes;
+  EventStream* events = nullptr;  // the stream that takes the app's events sets it
 };
 
 }  // namespace ml2rec

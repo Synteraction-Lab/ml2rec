@@ -236,6 +236,8 @@ def check_stream(
     r = StreamResult(label=label, stream_id=s.stream_id)
     t = _times(rec, label)
     r.samples = len(t)
+    if label == "events":
+        return r  # as many, and as late, as the app makes them
     # What gaps and order are judged on.
     steady, repeats = t, 0
     if s.is_imu and len(rec.table(label)["record_timestamp_s"]):

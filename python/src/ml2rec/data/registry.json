@@ -147,6 +147,13 @@
       "rate_hz": 1,
       "bytes_per_sample": 16
     },
+    "events": {
+      "vrs_class": 320,
+      "flavor": "ml2rec/events",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "bytes_per_sample": 100
+    },
     "stats": {
       "vrs_class": 320,
       "flavor": "ml2rec/stats",

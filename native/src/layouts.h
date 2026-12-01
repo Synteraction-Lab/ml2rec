@@ -271,4 +271,17 @@ struct Stats : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
+enum class EventKind : uint8_t { kMark = 0, kSpanBegin = 1, kSpanEnd = 2, kState = 3 };
+
+struct Event : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> writeTimestampNs{"write_timestamp_ns"};
+  vrs::DataPieceValue<uint8_t> kind{"kind"};
+  vrs::DataPieceValue<int64_t> spanId{"span_id"};
+  vrs::DataPieceString name{"name"};
+  vrs::DataPieceString payloadJson{"payload_json"};
+  vrs::AutoDataLayoutEnd end;
+};
+
 }  // namespace ml2rec::layout

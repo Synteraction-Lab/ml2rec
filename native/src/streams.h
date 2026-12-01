@@ -2,7 +2,9 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -141,6 +143,38 @@ class UnityFrameStream : public StreamBase, public FrameDriven {
 
  private:
   layout::UnityFrame data_;
+};
+
+// What the app marks, and what happens to it.
+class EventStream : public StreamBase {
+ public:
+  // The longest name and payload.
+  static constexpr size_t kMaxName = 256;
+  static constexpr size_t kMaxPayload = 65536;
+  // An event's time must be this close to now: later and earlier ones would be out of order in the file.
+  static constexpr int64_t kMaxOffsetNs = 1000000000LL;
+
+  EventStream();
+  void join(StreamHost& host) override { host.events = this; }
+  // It waits for nothing, and is never lost: the app may have nothing to say.
+  int start() override { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
+  void updateHealth(int64_t) override {}
+
+  // Any thread. `payload` may be null, `tNs` 0 for now. ML2REC_ERR_INVALID_ARG for what is out of limits.
+  int mark(const char* name, const char* payload, int64_t tNs);
+  int beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId);
+  // ML2REC_ERR_INVALID_ARG also if no such span is open.
+  int endSpan(int64_t id, const char* payload, int64_t tNs);
+  int state(const char* name, const char* payload);
+
+ private:
+  int write(layout::EventKind kind, int64_t spanId, const std::string& name, const char* payload,
+            int64_t tNs);
+
+  std::mutex mutex_;
+  std::map<int64_t, std::string> open_;  // the names of the spans
+  int64_t nextId_ = 1;
+  layout::Event data_;
 };
 
 // The counters of every stream of the session.
