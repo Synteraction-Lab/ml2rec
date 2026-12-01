@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "gap_factor": 1.2,
   "gap_factor_by_stream": { "gaze_behavior": 1.5 },
   "rate_tolerance": 0.10,
@@ -14,6 +14,8 @@
   },
   "accelerometer_norm_m_per_s2": [9.0, 10.6],
   "drop_fraction_fail": 0.05,
+  "video_min_rate_fraction": 0.9833,
+  "video_rate_min_s": 1.0,
   "edge_missing_s": 3.0,
   "video_edge_drops": 1,
   "blank_contrast": 2.0,
@@ -27,6 +29,19 @@
     "head_pose": { "warn": 0.95, "fail": 0.5 },
     "intrinsics": { "warn": 0.99, "fail": 0.0 },
     "camera_pose": { "warn": 0.9, "fail": 0.0 }
+  },
+  "short_clip": {
+    "below_s": 60.0,
+    "limits": {
+      "drop_fraction_fail": 0.10,
+      "video_min_rate_fraction": 0.95,
+      "valid_fraction": {
+        "gaze": { "warn": 0.7, "fail": 0.2 },
+        "head_pose": { "warn": 0.9, "fail": 0.5 },
+        "intrinsics": { "warn": 0.95, "fail": 0.0 },
+        "camera_pose": { "warn": 0.8, "fail": 0.0 }
+      }
+    }
   },
   "nominal_rate_hz": {
     "gaze_behavior": 60.0

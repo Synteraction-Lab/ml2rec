@@ -4,6 +4,7 @@ A recording that was not stopped cleanly fails: its end is missing, whatever the
 So does a stream with fewer records than the core wrote, and one that is not in the file at all.
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
+Video fails under 29.5 of 30 frames/s. Clips under a minute have looser limits.
 A few single samples that the eye tracker skipped, or that the IMU repeated in place of a new one,
 are listed and pass.
 Video is decoded in a sample of its keyframe groups, or all of it on request.
@@ -32,7 +33,7 @@ def load_thresholds(path: str | Path | None = None) -> dict:
     if path is not None:
         return json.loads(Path(path).read_text())
     return json.loads(
-        resources.files("ml2rec").joinpath("data/check_thresholds_v1.json").read_text()
+        resources.files("ml2rec").joinpath("data/check_thresholds_v2.json").read_text()
     )
 
 
@@ -95,6 +96,14 @@ def _times(rec: Recording, label: str) -> np.ndarray:
         if len(t["record_timestamp_s"]) == 0 or _imu_problem(t):
             return np.zeros(0, np.int64)
     return rec.times_ns(label)
+
+
+def _for_length(thresholds: dict, span_ns: tuple[int, int] | None) -> dict:
+    """The thresholds for a recording of this length: in a short clip a short loss weighs more."""
+    short = thresholds.get("short_clip")
+    if short and span_ns and (span_ns[1] - span_ns[0]) * 1e-9 < short["below_s"]:
+        return {**thresholds, **short["limits"]}
+    return thresholds
 
 
 def _nominal_rate(rec: Recording, label: str, thresholds: dict) -> float | None:
@@ -292,6 +301,10 @@ def check_stream(
             r.flag("FAIL", f"{r.gap_drops} samples missing ({fraction:.1%})")
         elif fraction > thresholds["drop_fraction_warn"] and not few_skips:
             r.flag("WARN", f"{r.gap_drops} samples missing ({fraction:.1%})")
+        lowest = thresholds["video_min_rate_fraction"] * rate
+        long_enough = r.duration_s >= thresholds["video_rate_min_s"]
+        if s.is_video and long_enough and r.measured_rate_hz < lowest:
+            r.flag("FAIL", f"{r.measured_rate_hz:.2f} frames/s, the limit is {lowest:.2f}")
         median = float(np.median(gaps))
         error = abs(median - period) / period
         if error > thresholds["rate_tolerance"]:
@@ -350,6 +363,7 @@ def check(
     times = [_times(rec, s.label) for s in rec.streams if s.in_span]
     times = [t for t in times if len(t)]
     span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None
+    thresholds = _for_length(thresholds, span)
     results = []
     for label in labels:
         res = check_stream(rec, label, thresholds, counts, span, every_frame)

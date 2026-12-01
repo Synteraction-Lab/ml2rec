@@ -17,11 +17,12 @@ def with_table(monkeypatch, label, edit):
     )
 
 
+def keep_rows(table, rows):
+    return {k: [v[i] for i in rows] if isinstance(v, list) else v[rows] for k, v in table.items()}
+
+
 def keep(table, mask):
-    return {
-        k: [v[i] for i in np.flatnonzero(mask)] if isinstance(v, list) else v[mask]
-        for k, v in table.items()
-    }
+    return keep_rows(table, np.flatnonzero(mask))
 
 
 TIME_OF = {
@@ -458,6 +459,64 @@ def test_a_video_may_lose_one_frame_at_an_end(synthetic, monkeypatch, label, dro
     r = result(synthetic, label)
     assert r.native_dropped == dropped
     assert any("core dropped" in m for m in r.messages) == warns
+
+
+def test_thresholds_are_version_2(synthetic):
+    assert check(synthetic).thresholds_version == 2
+
+
+@pytest.mark.parametrize(
+    ("rate_hz", "fails"), [(29.51, False), (29.49, True), (30.0, False), (28.0, True)]
+)
+def test_video_below_29_5_frames_per_second_fails(synthetic, monkeypatch, rate_hz, fails):
+    def edit(t):
+        n = 1 + int(80 * rate_hz)
+        t = keep_rows(t, np.arange(n) % 90)
+        return {
+            **t,
+            "capture_timestamp_ns": t["capture_timestamp_ns"][0]
+            + np.rint(np.arange(n) * 1e9 / rate_hz).astype(np.int64),
+        }
+
+    with_table(monkeypatch, "rgb_cv", edit)
+    r = result(synthetic, "rgb_cv")
+    assert any("frames/s" in m and m.startswith("FAIL") for m in r.messages) == fails
+
+
+@pytest.mark.parametrize(("seconds", "short"), [(59, True), (61, False)])
+def test_a_clip_under_a_minute_has_looser_limits(synthetic, monkeypatch, seconds, short):
+    n = 60 * seconds
+    missing = np.arange(100, 100 + int(0.07 * n))
+    without(monkeypatch, "head_pose", missing, n)
+    assert (gap_messages(result(synthetic, "head_pose"))[0][:4] == "WARN") == short
+
+
+def test_a_few_frames_have_no_rate(synthetic, monkeypatch):
+    """The jitter of two intervals says nothing."""
+
+    def edit(t):
+        t = keep(t, np.arange(90) < 3)
+        return {**t, "capture_timestamp_ns": t["capture_timestamp_ns"] + np.arange(3) * 2_200_000}
+
+    with_table(monkeypatch, "rgb_cv", edit)
+    assert not any("frames/s" in m for m in result(synthetic, "rgb_cv").messages)
+
+
+def test_every_short_limit_is_looser():
+    t = check_module.load_thresholds()
+    short = t["short_clip"]["limits"]
+    assert short["drop_fraction_fail"] > t["drop_fraction_fail"]
+    assert short["video_min_rate_fraction"] < t["video_min_rate_fraction"]
+    assert short["valid_fraction"].keys() == t["valid_fraction"].keys()
+    for name, limits in t["valid_fraction"].items():
+        assert short["valid_fraction"][name]["warn"] < limits["warn"]
+        assert short["valid_fraction"][name]["fail"] == limits["fail"]
+
+
+def test_settings_without_short_clips_work(synthetic):
+    thresholds = check_module.load_thresholds()
+    del thresholds["short_clip"]
+    assert check(synthetic, thresholds).status == check(synthetic).status
 
 
 def test_a_complete_stream_has_no_edge_message(synthetic):

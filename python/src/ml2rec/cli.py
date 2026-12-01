@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_info)
     p = sub.add_parser("check", help="health check: exit 0 PASS, 1 WARN, 2 FAIL")
     p.add_argument("path")
-    p.add_argument("--thresholds", help="thresholds JSON (default: the packaged v1)")
+    p.add_argument("--thresholds", help="thresholds JSON (default: the packaged v2)")
     p.add_argument("--json", help="also write the result as JSON")
     p.add_argument("--every-frame", action="store_true", help="decode all video, not a sample")
     p.set_defaults(func=cmd_check)
