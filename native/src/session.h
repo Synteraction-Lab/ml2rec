@@ -14,6 +14,7 @@
 #include <vrs/WriteFileHandler.h>
 
 #include "call_gate.h"
+#include "file_sync.h"
 #include "imu.h"
 #include "sampler.h"
 #include "stop_event.h"
@@ -79,6 +80,7 @@ class Session {
   vrs::RecordFileWriter writer_;
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
+  FileSync fileSync_;
   Sampler sampler_;
   SensorThread sensors_;
   StopEvent stopHousekeeping_;

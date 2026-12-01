@@ -96,6 +96,7 @@ int Session::start(const std::string& path) {
     stopStreams();
     finishStreams();
     writer_.waitForFileClosed();
+    fileSync_.stop();
     throw;
   }
 }
@@ -131,6 +132,7 @@ int Session::startStreams(const std::string& path) {
     finishStreams();
     return ML2REC_ERR_IO;
   }
+  fileSync_.start(path);
   writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
   state_ = State::kRunning;
   housekeeping_ = std::thread([this] { housekeeping(); });
@@ -180,6 +182,7 @@ int Session::stop() {
   tick(Ticked::When::kEnd);
   finishStreams();
   const int status = writer_.waitForFileClosed();
+  fileSync_.stop();
   return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
 }
 

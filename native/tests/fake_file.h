@@ -2,6 +2,8 @@
 #pragma once
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <vrs/WriteFileHandler.h>
 
@@ -13,5 +15,8 @@ void stall();
 // Waits until a write is blocked.
 void waitUntilStalled();
 void resume();
+
+// The paths that were synced to the disk since the last call.
+std::vector<std::string> takeSynced();
 
 }  // namespace fake_file

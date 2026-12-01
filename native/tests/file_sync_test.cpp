@@ -1,0 +1,88 @@
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <thread>
+
+#include <vrs/RecordFileReader.h>
+
+#include "clock.h"
+#include "fake_file.h"
+#include "session.h"
+#include "test_config.h"
+
+namespace {
+
+using namespace ml2rec;
+
+constexpr uint32_t kFrameBytes = 100000;
+
+class FileSyncTest : public ::testing::Test {
+ protected:
+  FileSyncTest() { fake_file::takeSynced(); }
+  ~FileSyncTest() override {
+    for (const char* part : {"", "_1", "_2", "_3"}) std::remove((path_ + part).c_str());
+  }
+  void start(Session& session) {
+    const auto config = test_config::Config().video(test_config::kCv, "encoded");
+    ASSERT_EQ(session.configure(config.json().c_str()), ML2REC_OK);
+    ASSERT_EQ(session.start(path_), ML2REC_OK);
+  }
+  void write(Session& session, int frames) {
+    static const std::vector<uint8_t> payload(kFrameBytes, 0x5a);
+    for (int i = 0; i < frames; ++i) {
+      ml2rec_encoded_frame f{};
+      f.capture_t_ns = monotonicNs();
+      f.data = payload.data();
+      f.size = kFrameBytes;
+      f.is_keyframe = 1;
+      ASSERT_EQ(session.writeEncoded(0, f), ML2REC_OK);
+    }
+  }
+  static int count(const std::vector<std::string>& paths, const std::string& path) {
+    return static_cast<int>(std::count(paths.begin(), paths.end(), path));
+  }
+
+  const std::string folder_ = ::testing::TempDir();
+  const std::string path_ = folder_ + "ml2rec_sync" + std::to_string(getpid()) + ".vrs";
+};
+
+TEST_F(FileSyncTest, SyncsTheFolderThenTheFileOnceASecondAndAtTheEnd) {
+  Session session;
+  start(session);
+  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  std::vector<std::string> synced = fake_file::takeSynced();
+  ASSERT_FALSE(synced.empty());
+  EXPECT_EQ(synced[0], folder_);
+  EXPECT_EQ(count(synced, path_), 2);
+  EXPECT_EQ(session.stop(), ML2REC_OK);
+  EXPECT_EQ(fake_file::takeSynced(), std::vector<std::string>{path_});
+}
+
+TEST_F(FileSyncTest, SplitsALargeRecordingAndSyncsEveryPart) {
+  Session session({}, nullptr, 2);
+  start(session);
+  // 5 MB, which are written 2 s later.
+  write(session, 50);
+  std::this_thread::sleep_for(std::chrono::milliseconds(4200));
+  std::vector<std::string> synced = fake_file::takeSynced();
+  EXPECT_GE(count(synced, path_ + "_1"), 1);
+  write(session, 10);
+  EXPECT_EQ(session.stop(), ML2REC_OK);
+  synced = fake_file::takeSynced();
+  for (const char* part : {"", "_1", "_2"}) EXPECT_GE(count(synced, path_ + part), 1) << part;
+
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path_), 0);
+  EXPECT_EQ(reader.getFileChunks().size(), 3u);
+  for (auto id : reader.getStreams()) {
+    if (reader.getTag(id, "label") == "rgb_cv") {
+      EXPECT_EQ(reader.getRecordCount(id, vrs::Record::Type::DATA), 60u);
+    }
+  }
+}
+
+}  // namespace

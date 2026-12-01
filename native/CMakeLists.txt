@@ -37,6 +37,7 @@ include(VrsCore)
 set(ML2REC_SYSTEM_SOURCES
   src/clock.cpp
   src/stop_event.cpp
+  src/sync_file.cpp
 )
 set(ML2REC_SOURCES
   src/capi.cpp
@@ -45,6 +46,7 @@ set(ML2REC_SOURCES
   src/session.cpp
   src/stream_classes.cpp
   src/streams.cpp
+  src/file_sync.cpp
   src/frame_matcher.cpp
   src/hevc_sps.cpp
   src/imu.cpp
@@ -86,7 +88,7 @@ if(ML2REC_BUILD_TESTS)
   include(GoogleTest)
   # The core with a clock that tests can drive, and a fake camera and encoder.
   add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} tests/manual_clock.cpp
-    tests/fake_video.cpp tests/fake_sensors.cpp)
+    tests/fake_file.cpp tests/fake_video.cpp tests/fake_sensors.cpp)
   target_include_directories(ml2rec_test_core PUBLIC include src tests)
   target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC)
   target_compile_options(ml2rec_test_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -100,9 +102,9 @@ if(ML2REC_BUILD_TESTS)
     tests/capi_test.cpp
     tests/config_test.cpp
     tests/writer_backlog_test.cpp
-    tests/fake_file.cpp
     tests/monotonic_condition_test.cpp
     tests/eye_sampling_test.cpp
+    tests/file_sync_test.cpp
     tests/registry_test.cpp
     tests/head_pose_test.cpp
     tests/imu_test.cpp
