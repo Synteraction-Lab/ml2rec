@@ -7,7 +7,6 @@
 #include "ml2rec/ml2rec.h"
 
 TEST(Abi, StructSizesAreStable) {
-  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_VIDEO_CONFIG), 48u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_IMAGE_FRAME), 152u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_ENCODED_FRAME), 40u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_FRAME_INPUT), 48u);
@@ -24,4 +23,4 @@ TEST(Abi, ImageFrameOffsets) {
   EXPECT_EQ(offsetof(ml2rec_image_frame, exposure_s), 136u);
 }
 
-TEST(Abi, VersionIsTwo) { EXPECT_EQ(ml2rec_abi_version(), 2u); }
+TEST(Abi, VersionIsThree) { EXPECT_EQ(ml2rec_abi_version(), 3u); }

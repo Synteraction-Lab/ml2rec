@@ -6,7 +6,7 @@
 namespace ml2rec {
 
 std::unique_ptr<Encoder> createEncoder() { return nullptr; }
-std::unique_ptr<Camera> createCamera(CameraListener&, const ml2rec_video_config&) { return nullptr; }
+std::unique_ptr<Camera> createCamera(CameraListener&, const VideoConfig&) { return nullptr; }
 void prepareMlPerception() {}
 int64_t mlTimeToMonotonicNs(int64_t) { return 0; }
 bool rgbCameraPose(int64_t, Vec3f*, Quatf*) { return false; }

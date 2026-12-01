@@ -30,7 +30,7 @@ constexpr uint32_t kTagMrIntrinsics = 0x80000113;        // float[n * 12], id 3
 
 class Camera2Source : public Camera {
  public:
-  Camera2Source(CameraListener& listener, const ml2rec_video_config& config);
+  Camera2Source(CameraListener& listener, const VideoConfig& config);
   ~Camera2Source() override;
 
   // The surface is an ANativeWindow.
@@ -45,7 +45,7 @@ class Camera2Source : public Camera {
   void handleResult(const ACameraMetadata* result);
 
   CameraListener& listener_;
-  ml2rec_video_config cfg_;
+  VideoConfig cfg_;
   bool mr_;
   ACameraManager* manager_ = nullptr;
   ACameraDevice* device_ = nullptr;
@@ -69,12 +69,12 @@ bool find(const ACameraMetadata* metadata, uint32_t tag, uint32_t count,
 
 }  // namespace
 
-std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec_video_config& config) {
+std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig& config) {
   return std::make_unique<Camera2Source>(listener, config);
 }
 
-Camera2Source::Camera2Source(CameraListener& listener, const ml2rec_video_config& config)
-    : listener_(listener), cfg_(config), mr_(config.kind == ML2REC_VIDEO_RGB_MR) {}
+Camera2Source::Camera2Source(CameraListener& listener, const VideoConfig& config)
+    : listener_(listener), cfg_(config), mr_(config.kind == VideoKind::kRgbMr) {}
 
 Camera2Source::~Camera2Source() { stop(); }
 
@@ -121,7 +121,7 @@ int Camera2Source::start(void* surface) {
   const int32_t range[2] = {fps, fps};
   ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, range);
   if (mr_) {
-    const uint8_t mode = static_cast<uint8_t>(cfg_.mr_capture_mode);
+    const uint8_t mode = static_cast<uint8_t>(cfg_.mrCaptureMode);
     const camera_status_t ms = ACaptureRequest_setEntry_u8(request_, kTagMrCaptureMode, 1, &mode);
     if (ms != ACAMERA_OK) {
       LOGW("setting the MR capture mode failed: %d", ms);

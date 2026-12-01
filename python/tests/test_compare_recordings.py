@@ -51,7 +51,6 @@ def test_every_stream_has_its_layouts(synthetic):
 
 
 def test_ignored_names_are_skipped(synthetic, one_video):
-    differences = compare(
-        describe(synthetic), describe(one_video), rate_tolerance=1, ignore=["rgb_", "stats"]
-    )
+    ignore = ["rgb_", "stats", "config_json"]
+    differences = compare(describe(synthetic), describe(one_video), 1, ignore)
     assert differences == []

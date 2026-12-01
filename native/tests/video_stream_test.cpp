@@ -19,11 +19,9 @@ class VideoStreamTest : public ::testing::Test {
     stream_.start();
   }
 
-  static ml2rec_video_config config() {
-    ml2rec_video_config c{};
-    c.kind = ML2REC_VIDEO_RGB_CV;
-    c.source = ML2REC_SOURCE_ENCODED;
-    c.codec = ML2REC_CODEC_H265;
+  static VideoConfig config() {
+    VideoConfig c;
+    c.source = VideoSource::kEncoded;
     c.width = 64;
     c.height = 48;
     c.fps = 30;

@@ -35,7 +35,7 @@ class Encoder {
   virtual ~Encoder() = default;
 
   // With surface input, a camera draws into inputSurface().
-  virtual int start(const ml2rec_video_config& config, bool surfaceInput) = 0;
+  virtual int start(const VideoConfig& config, bool surfaceInput) = 0;
   virtual std::string name() const = 0;
   virtual void* inputSurface() const = 0;
   // Asks for a keyframe. Any thread.
@@ -74,7 +74,7 @@ class Camera {
 
 // Null where there is none.
 std::unique_ptr<Encoder> createEncoder();
-std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec_video_config& config);
+std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig& config);
 
 // Starts the trackers, so that the first frame does not have to.
 void prepareMlPerception();

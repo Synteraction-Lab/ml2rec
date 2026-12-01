@@ -19,6 +19,7 @@
 #include "fake_openxr.h"
 #include "manual_clock.h"
 #include "session.h"
+#include "test_config.h"
 
 namespace ml2rec {
 namespace {
@@ -112,14 +113,8 @@ class StalledDisk : public ::testing::Test {
     waitFrame_ = fake_xr::install();
     path_ = ::testing::TempDir() + "ml2rec_backlog" + std::to_string(getpid()) + ".vrs";
     session_ = std::make_unique<Session>(limits, fake_file::create());
-    session_->enableXrStreams(ML2REC_XR_HEAD_POSE);
-    ml2rec_video_config vc{};
-    vc.kind = ML2REC_VIDEO_RGB_CV;
-    vc.source = ML2REC_SOURCE_ENCODED;
-    vc.codec = ML2REC_CODEC_H265;
-    vc.width = vc.height = 64;
-    vc.fps = 30;
-    ASSERT_EQ(session_->addVideo(vc, &video_), ML2REC_OK);
+    const auto config = test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "encoded");
+    ASSERT_EQ(session_->configure(config.json().c_str()), ML2REC_OK);
     ASSERT_EQ(session_->start(path_), ML2REC_OK);
     clock_.waitForSleepers(2);
   }
@@ -182,7 +177,7 @@ class StalledDisk : public ::testing::Test {
   PFN_xrWaitFrame waitFrame_ = nullptr;
   std::unique_ptr<Session> session_;
   std::string path_;
-  int32_t video_ = -1;
+  const int32_t video_ = 0;
   int frame_ = 0;
 };
 

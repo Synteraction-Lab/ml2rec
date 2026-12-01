@@ -31,7 +31,7 @@ struct Poses : vrs::RecordFormatStreamPlayer {
 
 class HeadPose : public XrRecording {
  protected:
-  void start(double rateHz) { XrRecording::start(ML2REC_XR_HEAD_POSE, rateHz); }
+  void start(double rateHz) { XrRecording::start(test_config::kHeadPose, rateHz); }
   ml2rec_stream_stats stats() { return XrRecording::stats("head_pose"); }
   Poses stopAndRead() {
     stop();
@@ -40,13 +40,12 @@ class HeadPose : public XrRecording {
 };
 
 TEST_F(HeadPose, IsEvenlySpacedAndInThePast) {
-  for (double rateHz : {0.0, 1.0, 2.0, 5.0, 30.0, 200.0, 1000.0}) {
-    start(rateHz);
+  for (double rate : {1.0, 2.0, 5.0, 30.0, 60.0, 200.0, 1000.0}) {
+    start(rate);
     clock_.advanceMs(10000);
-    EXPECT_EQ(stats().frames_dropped, 0u) << rateHz;
+    EXPECT_EQ(stats().frames_dropped, 0u) << rate;
     const int64_t stopped = ml2rec_clock_monotonic_ns();
     const Poses p = stopAndRead();
-    const double rate = rateHz != 0 ? rateHz : 60;
     EXPECT_EQ(p.nominalRateHz, rate);
     ASSERT_NEAR(static_cast<double>(p.times.size()), 10 * rate, 1 + 0.003 * rate);
     for (size_t i = 0; i < p.times.size(); ++i) {
@@ -179,15 +178,6 @@ TEST_F(HeadPose, DoesNotKeepTheSamplerBusyWithoutASession) {
   EXPECT_LE(fake_xr::gTimespecToTimeCalls - before, 110);
   EXPECT_EQ(stats().frames_dropped, 0u);
   stopAndRead();
-}
-
-TEST(HeadPoseRate, HasLimits) {
-  ml2rec_session* s = nullptr;
-  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  for (double rate : {0.0, -1.0, 0.5, 1001.0, std::nan("")}) {
-    EXPECT_EQ(ml2rec_session_set_head_pose_rate(s, rate), ML2REC_ERR_INVALID_ARG) << rate;
-  }
-  ml2rec_session_destroy(s);
 }
 
 }  // namespace

@@ -75,8 +75,6 @@ ML2REC_API const char* ml2rec_last_error(void) { return gLastError; }
 
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
   switch (id) {
-    case ML2REC_STRUCT_VIDEO_CONFIG:
-      return sizeof(ml2rec_video_config);
     case ML2REC_STRUCT_IMAGE_FRAME:
       return sizeof(ml2rec_image_frame);
     case ML2REC_STRUCT_ENCODED_FRAME:
@@ -147,25 +145,9 @@ ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, co
   return guarded("session_set_tag", s, [&] { return s->impl.setTag(key, value); });
 }
 
-ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags) {
-  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_enable_xr_streams", s, [&] { return s->impl.enableXrStreams(flags); });
-}
-
-ML2REC_API int32_t ml2rec_session_set_head_pose_rate(ml2rec_session* s, double rateHz) {
-  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_set_head_pose_rate", s, [&] { return s->impl.setHeadPoseRate(rateHz); });
-}
-
-ML2REC_API int32_t ml2rec_session_enable_imu(ml2rec_session* s) {
-  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_enable_imu", s, [&] { return s->impl.enableImu(); });
-}
-
-ML2REC_API int32_t ml2rec_session_add_video(ml2rec_session* s, const ml2rec_video_config* c,
-                                            int32_t* out) {
-  if (s == nullptr || c == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_add_video", s, [&] { return s->impl.addVideo(*c, out); });
+ML2REC_API int32_t ml2rec_session_configure(ml2rec_session* s, const char* json) {
+  if (s == nullptr || json == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_configure", s, [&] { return s->impl.configure(json); });
 }
 
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* path) {

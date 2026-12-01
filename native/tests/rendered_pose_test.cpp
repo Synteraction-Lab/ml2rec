@@ -31,7 +31,7 @@ struct Rendered : vrs::RecordFormatStreamPlayer {
 
 class RenderedPose : public XrRecording {
  protected:
-  void start(uint32_t flags = ML2REC_XR_RENDERED_POSE) { XrRecording::start(flags); }
+  void start(uint32_t flags = test_config::kRenderedPose) { XrRecording::start(flags); }
   ml2rec_stream_stats stats() { return XrRecording::stats("rendered_pose"); }
   Rendered stopAndRead() {
     stop();
@@ -118,7 +118,7 @@ TEST_F(RenderedPose, NothingWaitsBeforeARecordingOrForAnOldSession) {
 }
 
 TEST_F(RenderedPose, IsHandedOverFromTheAppsRenderThread) {
-  start(ML2REC_XR_RENDERED_POSE | ML2REC_XR_EYE_GAZE);
+  start(test_config::kRenderedPose | test_config::kEyeGaze);
   std::thread render([&] {
     fake_xr::ForbidCalls forbid;
     for (int i = 0; i < 2000; ++i) fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000 + i);

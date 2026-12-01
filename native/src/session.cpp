@@ -5,6 +5,8 @@
 #include <stdexcept>
 
 #include "clock.h"
+#include "config.h"
+#include "stream_classes.h"
 #include "thread_name.h"
 
 namespace ml2rec {
@@ -40,40 +42,34 @@ Session::EndRecording::~EndRecording() {
 
 int Session::setTag(const std::string& key, const std::string& value) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (state_ != State::kConfiguring) {
+  if (state_ != State::kNew && state_ != State::kConfigured) {
     return ML2REC_ERR_STATE;
   }
   tags_[key] = value;
   return ML2REC_OK;
 }
 
-int Session::enableXrStreams(uint32_t flags) {
+int Session::configure(const char* json) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (state_ != State::kConfiguring) {
+  if (state_ != State::kNew) {
     return ML2REC_ERR_STATE;
   }
-  xrFlags_ = flags;
-  return ML2REC_OK;
-}
-
-int Session::setHeadPoseRate(double rateHz) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (state_ != State::kConfiguring) {
-    return ML2REC_ERR_STATE;
+  const ConfigDocument config(json);
+  const auto& classes = streamClasses();
+  std::vector<std::unique_ptr<StreamBase>> streams(classes.size());
+  config.forEachStream([&](const std::string& name, ConfigPart& part) {
+    const auto c = std::find_if(classes.begin(), classes.end(),
+                                [&](const StreamClass& other) { return name == other.name; });
+    if (c == classes.end()) {
+      throw std::invalid_argument("streams." + name + ": no such stream");
+    }
+    streams[c - classes.begin()] = c->make(part);
+  });
+  for (auto& s : streams) {
+    if (s != nullptr) streams_.push_back(std::move(s));
   }
-  if (!(rateHz >= 1 && rateHz <= 1000)) {
-    return ML2REC_ERR_INVALID_ARG;
-  }
-  headPoseRateHz_ = rateHz;
-  return ML2REC_OK;
-}
-
-int Session::enableImu() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (state_ != State::kConfiguring) {
-    return ML2REC_ERR_STATE;
-  }
-  imu_ = true;
+  tags_["config_json"] = json;
+  state_ = State::kConfigured;
   return ML2REC_OK;
 }
 
@@ -82,24 +78,9 @@ VideoStream* Session::video(int32_t stream) {
                                                : nullptr;
 }
 
-int Session::addVideo(const ml2rec_video_config& config, int32_t* outStream) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (state_ != State::kConfiguring) {
-    return ML2REC_ERR_STATE;
-  }
-  if ((config.kind != ML2REC_VIDEO_RGB_CV && config.kind != ML2REC_VIDEO_RGB_MR) ||
-      config.source > ML2REC_SOURCE_CAMERA2 || config.width == 0 || config.height == 0 || !(config.fps > 0) ||
-      config.bitrate_bps > INT32_MAX || config.codec != ML2REC_CODEC_H265) {
-    return ML2REC_ERR_INVALID_ARG;
-  }
-  add<VideoStream>(config);
-  *outStream = lastIndex();
-  return ML2REC_OK;
-}
-
 int Session::start(const std::string& path) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (state_ != State::kConfiguring) {
+  if (state_ != State::kConfigured) {
     return ML2REC_ERR_STATE;
   }
   if (gRecording.exchange(true)) {
@@ -119,28 +100,6 @@ int Session::start(const std::string& path) {
 }
 
 int Session::startStreams(const std::string& path) {
-  if (xrFlags_ & ML2REC_XR_EYE_GAZE) add<EyeGazeStream>();
-  if (xrFlags_ & ML2REC_XR_GAZE_BEHAVIOR) add<GazeBehaviorStream>();
-  if (xrFlags_ & ML2REC_XR_HEAD_POSE) add<HeadPoseStream>(headPoseRateHz_);
-  if (xrFlags_ & ML2REC_XR_RENDERED_POSE) add<RenderedPoseStream>();
-  if (imu_) {
-    for (const ImuStream::Sensor& sensor : ImuStream::allowed()) add<ImuStream>(sensor);
-  }
-  add<UnityFrameStream>();
-  add<SystemTimeStream>("BOOTTIME", &boottimeNs);
-  add<SystemTimeStream>("REALTIME", &realtimeNs);
-  add<UnityTimeStream>();
-  if (xrFlags_ & ML2REC_XR_TIME_PAIRS) add<XrTimeStream>();
-  add<StatsStream>();
-  std::vector<std::string> labels;
-  for (auto& s : streams_) {
-    // Readers find a stream by its label.
-    if (std::find(labels.begin(), labels.end(), s->label()) != labels.end()) {
-      throw std::invalid_argument("two streams are labelled " + s->label());
-    }
-    labels.push_back(s->label());
-  }
-
   const int64_t t0 = monotonicNs();
   StreamHost host{sampler_, sensors_, ticked_, frameDriven_, streams_,
                   [this] { return writer_.getBackgroundThreadQueueByteSize(); }};
@@ -287,7 +246,7 @@ int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
   }
   VideoStream* v = video(stream);
   // A stream with its own encoder is written by that encoder's thread.
-  if (v == nullptr || v->source() != ML2REC_SOURCE_ENCODED) {
+  if (v == nullptr || v->source() != VideoSource::kEncoded) {
     return ML2REC_ERR_INVALID_ARG;
   }
   v->counters().framesIn++;

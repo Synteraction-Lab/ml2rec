@@ -71,8 +71,7 @@ class Imu : public XrRecording {
   void start(const fake_sensors::Options& options = {}, int expected = ML2REC_OK) {
     sensors_.reset();
     sensors_ = std::make_unique<fake_sensors::Install>(options);
-    create(0);
-    ASSERT_EQ(ml2rec_session_enable_imu(s_), ML2REC_OK);
+    create(test_config::Config().imu());
     EXPECT_EQ(ml2rec_session_start(s_, path_.c_str()), expected) << ml2rec_last_error();
     clock_.waitForSleepers(1);
   }
@@ -170,7 +169,7 @@ TEST_F(Imu, StartsTheHeadsetsSensorsAndNoOthers) {
 
 TEST_F(Imu, IsOffUnlessEnabled) {
   const fake_sensors::Install sensors;
-  XrRecording::start(ML2REC_XR_HEAD_POSE);
+  XrRecording::start(test_config::kHeadPose);
   clock_.advanceMs(1000);
   EXPECT_TRUE(fake_sensors::started().empty());
   for (int32_t i = 0; i < ml2rec_session_stream_count(s_); ++i) {
@@ -178,7 +177,6 @@ TEST_F(Imu, IsOffUnlessEnabled) {
     ml2rec_session_stream_label(s_, i, label, sizeof(label));
     EXPECT_EQ(std::string(label).rfind("imu_", 0), std::string::npos) << label;
   }
-  EXPECT_EQ(ml2rec_session_enable_imu(s_), ML2REC_ERR_STATE);
 }
 
 TEST_F(Imu, ASensorThatCannotBeUsedFailsAlone) {

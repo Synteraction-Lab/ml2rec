@@ -26,9 +26,9 @@ Options options() {
   return gOptions.value_or(Options{});
 }
 
-std::string label(uint32_t kind) { return kind == ML2REC_VIDEO_RGB_MR ? "rgb_mr" : "rgb_cv"; }
+std::string label(ml2rec::VideoKind kind) { return kind == ml2rec::VideoKind::kRgbMr ? "rgb_mr" : "rgb_cv"; }
 
-void event(uint32_t kind, const char* what) {
+void event(ml2rec::VideoKind kind, const char* what) {
   std::lock_guard<std::mutex> lock(gMutex);
   gEvents.push_back(label(kind) + " " + what);
 }
@@ -61,10 +61,11 @@ class FakeEncoder : public ml2rec::Encoder {
     event(kind_, "encoder freed");
   }
 
-  int start(const ml2rec_video_config& config, bool) override {
+  int start(const ml2rec::VideoConfig& config, bool) override {
+    if (fake_video::options().encoderThrows) throw std::runtime_error("no encoder");
     kind_ = config.kind;
     ++gEncodersWithInput;
-    gop_ = config.keyframe_interval_frames > 0 ? static_cast<int>(config.keyframe_interval_frames) : 30;
+    gop_ = config.keyframeIntervalFrames > 0 ? static_cast<int>(config.keyframeIntervalFrames) : 30;
     return ML2REC_OK;
   }
   std::string name() const override { return "fake.hevc.encoder"; }
@@ -135,7 +136,7 @@ class FakeEncoder : public ml2rec::Encoder {
   void release(const ml2rec::EncoderOutput&) override {}
 
  private:
-  uint32_t kind_ = 0;
+  ml2rec::VideoKind kind_ = ml2rec::VideoKind::kRgbCv;
   int gop_ = 30;
   int sinceKey_ = 1 << 20;  // the first frame is a keyframe
   std::shared_ptr<Surface> surface_ = std::make_shared<Surface>();
@@ -144,7 +145,7 @@ class FakeEncoder : public ml2rec::Encoder {
 
 class FakeCamera : public ml2rec::Camera {
  public:
-  FakeCamera(ml2rec::CameraListener& listener, const ml2rec_video_config& config)
+  FakeCamera(ml2rec::CameraListener& listener, const ml2rec::VideoConfig& config)
       : listener_(listener), config_(config), options_(options()) {}
   ~FakeCamera() override {
     if (thread_.joinable()) {
@@ -206,7 +207,7 @@ class FakeCamera : public ml2rec::Camera {
   }
 
   ml2rec::CameraListener& listener_;
-  const ml2rec_video_config config_;
+  const ml2rec::VideoConfig config_;
   const Options options_;
   std::shared_ptr<Surface> surface_;
   ml2rec::StopEvent stop_;
@@ -249,7 +250,7 @@ namespace ml2rec {
 std::unique_ptr<Encoder> createEncoder() {
   return fake_video::installed() ? std::make_unique<fake_video::FakeEncoder>() : nullptr;
 }
-std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec_video_config& config) {
+std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec::VideoConfig& config) {
   return std::make_unique<fake_video::FakeCamera>(listener, config);
 }
 void prepareMlPerception() {}

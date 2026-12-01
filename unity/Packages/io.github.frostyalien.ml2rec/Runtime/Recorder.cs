@@ -7,32 +7,6 @@ using UnityEngine;
 
 namespace Ml2Rec
 {
-    /// <summary>Options for one RGB video stream.</summary>
-    public struct VideoOptions
-    {
-        public VideoKind Kind;
-        public int Width;
-        public int Height;
-        public float Fps;
-        /// <summary>The encoder's target in bits per second; 0 picks a default for the size and rate.</summary>
-        public int BitrateBps;
-        /// <summary>Mixed reality only: 0 mixed reality, 1 virtual only, 2 camera only.</summary>
-        public int MrCaptureMode;
-        public string Label;
-
-        public static VideoOptions Cv() => new VideoOptions
-        {
-            Kind = VideoKind.RgbCv,
-            Width = 1440, Height = 1080, Fps = 30, Label = "rgb_cv",
-        };
-
-        public static VideoOptions Mr() => new VideoOptions
-        {
-            Kind = VideoKind.RgbMr,
-            Width = 1440, Height = 1080, Fps = 30, Label = "rgb_mr",
-        };
-    }
-
     /// <summary>
     /// One recording session: a VRS file and its streams. Configure, Start, call WriteFrame once
     /// per Unity frame (RecorderDriver does this), then Stop.
@@ -65,40 +39,11 @@ namespace Ml2Rec
 
         public void SetTag(string key, string value) => Check(NativeMethods.ml2rec_session_set_tag(session, key, value), "set_tag");
 
-        public void EnableXrStreams(XrStreams streams) => Check(NativeMethods.ml2rec_session_enable_xr_streams(session, (uint)streams), "enable_xr_streams");
-
-        /// <summary>Head poses per second, 1 to 1000. 60 by default.</summary>
-        public void SetHeadPoseRate(double hz) => Check(NativeMethods.ml2rec_session_set_head_pose_rate(session, hz), "set_head_pose_rate");
-
-        /// <summary>The headset's accelerometers and gyroscopes, left and right, at 1024 Hz.</summary>
-        public void EnableImu() => Check(NativeMethods.ml2rec_session_enable_imu(session), "enable_imu");
-
-        public int AddVideo(in VideoOptions o)
-        {
-            if (o.BitrateBps < 0) throw new ArgumentOutOfRangeException(nameof(o), o.BitrateBps, "BitrateBps must not be negative");
-            IntPtr label = Marshal.StringToHGlobalAnsi(o.Label ?? "");
-            try
-            {
-                var c = new VideoConfig
-                {
-                    Kind = o.Kind,
-                    Source = VideoSource.Camera2,
-                    Codec = Codec.H265,
-                    Width = (uint)o.Width,
-                    Height = (uint)o.Height,
-                    Fps = o.Fps,
-                    BitrateBps = (uint)o.BitrateBps,
-                    MrCaptureMode = (uint)o.MrCaptureMode,
-                    Label = label,
-                };
-                Check(NativeMethods.ml2rec_session_add_video(session, ref c, out int stream), "add_video");
-                return stream;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(label);
-            }
-        }
+        /// <summary>
+        /// The streams to record, as the JSON document that docs/design.md, section 4.6, describes. Once,
+        /// before Start. Throws with the path of the key that is wrong.
+        /// </summary>
+        public void Configure(string json) => Check(NativeMethods.ml2rec_session_configure(session, json), "configure");
 
         /// <summary>
         /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A
@@ -150,7 +95,7 @@ namespace Ml2Rec
             return heapBytes;
         }
 
-        /// <summary>Every stream of the session. The eye, head and housekeeping streams exist after Start.</summary>
+        /// <summary>Every stream of the session, once it is configured.</summary>
         public int StreamCount => NativeMethods.ml2rec_session_stream_count(session);
 
         public string GetLabel(int stream)

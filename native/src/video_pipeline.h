@@ -37,7 +37,7 @@ class VideoPipeline : private CameraListener {
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
   VideoStream& stream_;
-  ml2rec_video_config cfg_;
+  VideoConfig cfg_;
   std::unique_ptr<Encoder> encoder_;
   std::unique_ptr<Camera> camera_;
   bool fixWarned_ = false;

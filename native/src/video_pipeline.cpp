@@ -47,7 +47,7 @@ int VideoPipeline::start() {
   if (encoder_ == nullptr) {
     return ML2REC_ERR_UNSUPPORTED;
   }
-  const bool fromCamera = stream_.source() == ML2REC_SOURCE_CAMERA2;
+  const bool fromCamera = stream_.source() == VideoSource::kCamera2;
   const int status = encoder_->start(cfg_, fromCamera);
   if (!encoder_->name().empty()) {
     stream_.setEncoderName(encoder_->name());
@@ -166,7 +166,7 @@ const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size
 void VideoPipeline::drainLoop() {
   nameThread("ml2rec-encode");
   prepareMlPerception();
-  const auto metaWait = stream_.source() == ML2REC_SOURCE_CAMERA2 ? kCaptureResultWait
+  const auto metaWait = stream_.source() == VideoSource::kCamera2 ? kCaptureResultWait
                                                                 : std::chrono::milliseconds(0);
   while (true) {
     int64_t waitUs = kOutputWaitUs;

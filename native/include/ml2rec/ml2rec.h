@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 2
+#define ML2REC_ABI_VERSION 3
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -43,7 +43,6 @@ ML2REC_API const char* ml2rec_version_string(void);
 ML2REC_API const char* ml2rec_last_error(void);
 
 enum ml2rec_struct_id {
-  ML2REC_STRUCT_VIDEO_CONFIG = 1,
   ML2REC_STRUCT_IMAGE_FRAME = 2,
   ML2REC_STRUCT_ENCODED_FRAME = 3,
   ML2REC_STRUCT_FRAME_INPUT = 4,
@@ -83,64 +82,20 @@ ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
 /* File tags. Set before start. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
 
-/* Low-rate streams the core reads from OpenXR itself, on a thread of its own. */
-enum ml2rec_xr_stream_flags {
-  ML2REC_XR_EYE_GAZE = 1u << 0,
-  ML2REC_XR_GAZE_BEHAVIOR = 1u << 1,
-  ML2REC_XR_HEAD_POSE = 1u << 2,
-  ML2REC_XR_TIME_PAIRS = 1u << 3,
-  ML2REC_XR_RENDERED_POSE = 1u << 4,  /* the views the app submits to xrEndFrame */
-};
-ML2REC_API int32_t ml2rec_session_enable_xr_streams(ml2rec_session* s, uint32_t flags);
-/* 1 to 1000; 60 by default. Set before start. */
-ML2REC_API int32_t ml2rec_session_set_head_pose_rate(ml2rec_session* s, double rate_hz);
-
-/* The headset's two accelerometers and two gyroscopes, four streams. Set before start, which returns
- * ERR_UNSUPPORTED (and keeps running) if the device has not all of them. A sensor that cannot be
- * started, or breaks later, shows as ML2REC_STREAM_FAILED in its stats. */
-ML2REC_API int32_t ml2rec_session_enable_imu(ml2rec_session* s);
-
-typedef enum ml2rec_video_kind {
-  ML2REC_VIDEO_RGB_CV = 1,
-  ML2REC_VIDEO_RGB_MR = 2,
-} ml2rec_video_kind;
-
-typedef enum ml2rec_video_source {
-  /* The caller writes already-encoded frames (ml2rec_video_write_encoded). Used by host tests. */
-  ML2REC_SOURCE_ENCODED = 0,
-  /* The caller submits raw frames (ml2rec_video_submit_frame); the core encodes them. */
-  ML2REC_SOURCE_BUFFER = 1,
-  /* The core opens the camera through Camera2 and feeds the encoder's input surface. */
-  ML2REC_SOURCE_CAMERA2 = 2,
-} ml2rec_video_source;
-
-typedef enum ml2rec_codec {
-  ML2REC_CODEC_H265 = 1,  /* the only one */
-} ml2rec_codec;
-
-typedef struct ml2rec_video_config {
-  uint32_t kind;          /* ml2rec_video_kind */
-  uint32_t source;        /* ml2rec_video_source */
-  uint32_t codec;         /* ml2rec_codec */
-  uint32_t width;
-  uint32_t height;
-  uint32_t bitrate_bps;   /* target, up to INT32_MAX; 0: default for the size and rate. On ML2, H.265
-                             up to 40 Mb/s is exact; at 80 the encoder's rate control breaks down. */
-  float fps;
-  uint32_t mr_capture_mode; /* RGB_MR with source CAMERA2: 0 mixed reality, 1 virtual only, 2 camera
-                               only */
-  uint32_t keyframe_interval_frames; /* 0: one second */
-  const char* label;      /* stream label, for example "rgb_cv"; every stream needs its own */
-} ml2rec_video_config;
-
-ML2REC_API int32_t ml2rec_session_add_video(ml2rec_session* s, const ml2rec_video_config* config,
-                                            int32_t* out_stream);
+/* The streams to record, as JSON. Once, before start:
+ *
+ *   {"version": 1, "streams": {"eye_gaze": {}, "head_pose": {"rate_hz": 60}, ...}}
+ *
+ * A stream is recorded if it has an entry, which gives every option the stream has (docs/design.md, section 4.6). Other
+ * keys at the top level are not read. The whole document becomes the file tag config_json. A mistake is
+ * ERR_INVALID_ARG, with the path of the key in ml2rec_last_error, and the call may be made again. */
+ML2REC_API int32_t ml2rec_session_configure(ml2rec_session* s, const char* json);
 
 /* Opens the file and starts the streams. One recording at a time: ERR_STATE, with no file, until
- * ml2rec_session_stop of another session has returned; the call may then be made again.
- * ERR_INVALID_ARG, with no file, if two streams share a label. Cameras (source CAMERA2) open in the
- * background: one that cannot be opened shows as ML2REC_STREAM_FAILED in its stats, not in the return
- * value. */
+ * ml2rec_session_stop of another session has returned; the call may then be made again. ERR_UNSUPPORTED
+ * (the session keeps running) if the device lacks what a stream needs. Cameras open in the background: one
+ * that cannot be opened, like a sensor that cannot be started or breaks later, shows as
+ * ML2REC_STREAM_FAILED in its stats, not in the return value. */
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
 /* Stops the streams and closes the file. Takes most of a second with cameras. May run on any thread:
  * frames offered from then on are refused with ML2REC_ERR_STATE, and get_stats stays valid until
@@ -232,8 +187,7 @@ typedef struct ml2rec_stream_stats {
   uint32_t reserved0;
 } ml2rec_stream_stats;
 
-/* Every stream of the session, indexed 0 to count - 1. The eye, head and housekeeping streams
- * exist once the session has started. */
+/* Every stream of the session, indexed 0 to count - 1, once it is configured. */
 ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s);
 /* Writes the stream's label and a terminating zero. ERR_INVALID_ARG if it does not fit. */
 ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,

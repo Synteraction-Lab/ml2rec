@@ -25,7 +25,8 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
   coordinates says so in its name, for example `target_position_unity_m`.
 - **Names** are snake_case with units (`_ns`, `_s`, `_m`, `_px`, `_deg`, `_m_per_s`, `_rad_per_s`).
   Fields named after VRS's DataLayout conventions (`image_*`) keep VRS's names.
-- **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, and what the app
+- **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, `config_json` (the document the session was
+  configured with), and what the app
   sets. Every stream has a `label` tag, which readers use to find it, and tags for its frames and
   timestamp meaning.
 - IMU streams have the tags `raw_time_clock`, `timestamp_meaning` (what a record's time is) and `axes`.

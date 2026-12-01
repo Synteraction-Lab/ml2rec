@@ -16,6 +16,7 @@
 #include "fake_video.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
+#include "test_config.h"
 
 namespace {
 
@@ -26,20 +27,15 @@ constexpr int kPerVideo = 2;
 
 class VideoPipeline : public ::testing::Test {
  protected:
-  void create(int videos, uint32_t source = ML2REC_SOURCE_CAMERA2) {
+  void create(int videos, const std::string& source = "camera2", uint32_t xrStreams = 0) {
     path_ = ::testing::TempDir() + "ml2rec_pipeline" + std::to_string(getpid()) + ".vrs";
     ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
-    for (int i = 0; i < videos; ++i) {
-      ml2rec_video_config vc{};
-      vc.kind = i == 0 ? ML2REC_VIDEO_RGB_CV : ML2REC_VIDEO_RGB_MR;
-      vc.source = source;
-      vc.codec = ML2REC_CODEC_H265;
-      vc.width = 64;
-      vc.height = 64;
-      vc.fps = 30;
-      int32_t id = -1;
-      ASSERT_EQ(ml2rec_session_add_video(s_, &vc, &id), ML2REC_OK);
+    test_config::Config config;
+    config.xr(xrStreams);
+    for (const char* name : {test_config::kCv, test_config::kMr}) {
+      if (videos-- > 0) config.video(name, source);
     }
+    ASSERT_EQ(config.apply(s_), ML2REC_OK);
   }
   void start() { ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK); }
 
@@ -220,8 +216,7 @@ TEST_F(VideoPipeline, AcceptsNothingOnceItStops) {
   fake_video::Install fakes;
   fake_xr::install();
   for (int i = 0; i < 20; ++i) {
-    create(1, ML2REC_SOURCE_BUFFER);
-    ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_HEAD_POSE), ML2REC_OK);
+    create(1, "buffer", test_config::kHeadPose);
     start();
     std::atomic<bool> stopped{false};
     std::thread camera([&] {
@@ -308,8 +303,7 @@ TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
   fake_video::Install fakes(options);
   ml2rec::ManualClock clock;
   fake_xr::install();
-  create(2);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  create(2, "camera2", test_config::kEyeGaze);
   start();
   clock.waitForSleepers(kHousekeeping + kSampler + 2 * kPerVideo);
   clock.advanceMs(2000);
@@ -329,8 +323,7 @@ TEST_F(VideoPipeline, TheRenderedPoseEndsBeforeTheCameraCloses) {
   options.cameraCloseNs = 2500000000;
   fake_video::Install fakes(options);
   fake_xr::install();
-  create(1);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_RENDERED_POSE), ML2REC_OK);
+  create(1, "camera2", test_config::kRenderedPose);
   start();
   clock.advanceMs(300);
   const auto frame = [&] { fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000); };
@@ -366,6 +359,7 @@ TEST_F(VideoPipeline, NoOtherRecordingStartsBeforeItsFileIsClosed) {
   const std::string path = path_ + ".second";
   ml2rec_session* second = nullptr;
   ASSERT_EQ(ml2rec_session_create(&second), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().apply(second), ML2REC_OK);
   EXPECT_EQ(ml2rec_session_start(second, path.c_str()), ML2REC_ERR_STATE);
   EXPECT_NE(std::string(ml2rec_last_error()).find("another recording"), std::string::npos);
   EXPECT_NE(std::remove(path.c_str()), 0) << "it made a file";

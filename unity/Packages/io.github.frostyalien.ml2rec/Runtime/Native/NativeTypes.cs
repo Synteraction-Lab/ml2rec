@@ -16,50 +16,6 @@ namespace Ml2Rec.Native
         Internal = -6,
     }
 
-    [Flags]
-    public enum XrStreams : uint
-    {
-        None = 0,
-        EyeGaze = 1u << 0,
-        GazeBehavior = 1u << 1,
-        HeadPose = 1u << 2,
-        TimePairs = 1u << 3,
-        /// <summary>The poses the app rendered with. Not part of All.</summary>
-        RenderedPose = 1u << 4,
-        All = EyeGaze | GazeBehavior | HeadPose | TimePairs,
-    }
-
-    public enum VideoKind : uint
-    {
-        RgbCv = 1,
-        RgbMr = 2,
-    }
-
-    public enum VideoSource : uint
-    {
-        Camera2 = 2,
-    }
-
-    public enum Codec : uint
-    {
-        H265 = 1,
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct VideoConfig
-    {
-        public VideoKind Kind;
-        public VideoSource Source;
-        public Codec Codec;
-        public uint Width;
-        public uint Height;
-        public uint BitrateBps;
-        public float Fps;
-        public uint MrCaptureMode;
-        public uint KeyframeIntervalFrames;
-        public IntPtr Label;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     public struct FrameInput
     {

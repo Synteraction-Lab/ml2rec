@@ -40,12 +40,15 @@ set(ML2REC_SYSTEM_SOURCES
 )
 set(ML2REC_SOURCES
   src/capi.cpp
+  src/config.cpp
   src/sampler.cpp
   src/session.cpp
+  src/stream_classes.cpp
   src/streams.cpp
   src/frame_matcher.cpp
   src/hevc_sps.cpp
   src/imu.cpp
+  src/video_config.cpp
   src/video_pipeline.cpp
   src/video_stream.cpp
   src/writer_backlog.cpp
@@ -95,6 +98,7 @@ if(ML2REC_BUILD_TESTS)
     tests/video_stream_test.cpp
     tests/video_pipeline_test.cpp
     tests/capi_test.cpp
+    tests/config_test.cpp
     tests/writer_backlog_test.cpp
     tests/fake_file.cpp
     tests/monotonic_condition_test.cpp

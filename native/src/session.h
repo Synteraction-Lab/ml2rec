@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #include <vrs/RecordFileWriter.h>
@@ -18,7 +17,6 @@
 #include "imu.h"
 #include "sampler.h"
 #include "stop_event.h"
-#include "streams.h"
 #include "video_stream.h"
 
 namespace ml2rec {
@@ -35,10 +33,8 @@ class Session {
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
-  int enableXrStreams(uint32_t flags);
-  int setHeadPoseRate(double rateHz);
-  int enableImu();
-  int addVideo(const ml2rec_video_config& config, int32_t* outStream);
+  // Makes the streams. Throws std::invalid_argument, and may then be called again.
+  int configure(const char* json);
   // Throws AlreadyRecording, and may then be called again later.
   int start(const std::string& path);
   int stop();
@@ -51,21 +47,13 @@ class Session {
   int stats(int32_t stream, ml2rec_stream_stats* out);
 
  private:
-  enum class State { kConfiguring, kRunning, kStopped };
+  enum class State { kNew, kConfigured, kRunning, kStopped };
   // At the end of a scope: unless the session is running, another one may start.
   struct EndRecording {
     const std::atomic<State>& state;
     ~EndRecording();
   };
 
-  template <typename Stream, typename... Args>
-  Stream* add(Args&&... args) {
-    auto stream = std::make_unique<Stream>(std::forward<Args>(args)...);
-    Stream* raw = stream.get();
-    streams_.push_back(std::move(stream));
-    return raw;
-  }
-  int32_t lastIndex() const { return streamCount() - 1; }
   VideoStream* video(int32_t stream);  // null if it is not a video stream
   int startStreams(const std::string& path);
   void stopStreams();
@@ -75,12 +63,9 @@ class Session {
   void tick(Ticked::When when);
 
   std::mutex mutex_;
-  std::atomic<State> state_{State::kConfiguring};  // written under mutex_, read by any thread
+  std::atomic<State> state_{State::kNew};  // written under mutex_, read by any thread
   CallGate gate_;  // open while running: frames from the app
   std::map<std::string, std::string> tags_;
-  uint32_t xrFlags_ = 0;
-  double headPoseRateHz_ = 60;
-  bool imu_ = false;
   WriterBacklog backlog_;
   std::vector<std::unique_ptr<StreamBase>> streams_;
 

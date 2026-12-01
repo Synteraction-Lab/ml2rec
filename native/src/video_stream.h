@@ -7,6 +7,7 @@
 
 #include "layouts.h"
 #include "recordable.h"
+#include "video_config.h"
 #include "xr_reader.h"
 
 namespace ml2rec {
@@ -29,13 +30,13 @@ struct FrameMeta {
 };
 
 // ML2's Camera2 ids: 1 is the CV stream, 3 the mixed reality composite.
-constexpr uint32_t camera2Id(uint32_t kind) { return kind == ML2REC_VIDEO_RGB_MR ? 3 : 1; }
+constexpr uint32_t camera2Id(VideoKind kind) { return kind == VideoKind::kRgbMr ? 3 : 1; }
 
 class VideoPipeline;  // the encoder and, for Camera2, the camera
 
 class VideoStream : public StreamBase {
  public:
-  explicit VideoStream(const ml2rec_video_config& config);
+  explicit VideoStream(const VideoConfig& config);
   ~VideoStream() override;
 
   int start() override;
@@ -43,7 +44,7 @@ class VideoStream : public StreamBase {
   bool slowToStop() const override { return true; }  // a camera
   void drain() override;
 
-  uint32_t source() const { return cfg_.source; }
+  VideoSource source() const { return cfg_.source; }
   // Raw frames from the caller. Camera thread; never during drain().
   int submitFrame(const ml2rec_image_frame& frame);
   // One encoded frame. Called by one thread at a time (the encoder's drain thread, or the caller).
@@ -56,7 +57,7 @@ class VideoStream : public StreamBase {
   void setCodecConfig(const uint8_t* data, size_t size);
   void setEncoderName(const std::string& name) { encoderName_ = name; }
 
-  const ml2rec_video_config& config() const { return cfg_; }
+  const VideoConfig& config() const { return cfg_; }
 
  protected:
   // writeEncoded() has asked already, before it moved its key frame on.
@@ -67,7 +68,7 @@ class VideoStream : public StreamBase {
   bool backlogHasRoom();
   int dropEncoded(int status);
 
-  ml2rec_video_config cfg_;
+  VideoConfig cfg_;
   std::string encoderName_;
   layout::ImageConfig config_;
   layout::ImageData data_;

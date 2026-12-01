@@ -1,6 +1,5 @@
 #include "video_stream.h"
 
-#include <cmath>
 #include <cstring>
 
 #include <vrs/Compressor.h>
@@ -30,15 +29,11 @@ int firstNalType(const uint8_t* d, size_t n) {
   return -1;
 }
 
-// The encoder's target when the caller gives no bitrate.
-// 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate.
-constexpr double kDefaultBitsPerPixel = 10e6 / (1440.0 * 1080.0 * 30.0);
-
-const char* sourceName(uint32_t source) {
+const char* sourceName(VideoSource source) {
   switch (source) {
-    case ML2REC_SOURCE_BUFFER:
+    case VideoSource::kBuffer:
       return "frames_from_caller";
-    case ML2REC_SOURCE_CAMERA2:
+    case VideoSource::kCamera2:
       return "camera2_surface";
     default:
       return "encoded_by_caller";
@@ -47,22 +42,16 @@ const char* sourceName(uint32_t source) {
 
 }  // namespace
 
-VideoStream::VideoStream(const ml2rec_video_config& config)
+VideoStream::VideoStream(const VideoConfig& config)
     : StreamBase(vrs::RecordableTypeId::RgbCameraRecordableClass,
-                 config.kind == ML2REC_VIDEO_RGB_MR ? "magicleap2/rgb_mr" : "magicleap2/rgb_cv",
-                 config.label != nullptr ? config.label
-                 : config.kind == ML2REC_VIDEO_RGB_MR ? "rgb_mr" : "rgb_cv"),
+                 config.kind == VideoKind::kRgbMr ? "magicleap2/rgb_mr" : "magicleap2/rgb_cv",
+                 config.kind == VideoKind::kRgbMr ? "rgb_mr" : "rgb_cv"),
       cfg_(config) {
-  cfg_.label = nullptr;
-  if (cfg_.bitrate_bps == 0 && cfg_.source != ML2REC_SOURCE_ENCODED) {
-    cfg_.bitrate_bps = static_cast<uint32_t>(
-        std::llround(static_cast<double>(cfg_.width) * cfg_.height * cfg_.fps * kDefaultBitsPerPixel));
-  }
   setCompression(vrs::CompressionPreset::None);  // already compressed
   setTag("capture_source", sourceName(cfg_.source));
   setTag("timestamp_meaning", "CLOCK_MONOTONIC; capture_time_source says what moment");
   // ML2 reports the timestamp source UNKNOWN: Camera2 promises no comparable clock.
-  setTag("raw_time_clock", cfg_.source == ML2REC_SOURCE_CAMERA2
+  setTag("raw_time_clock", cfg_.source == VideoSource::kCamera2
                                ? "Camera2 SENSOR_TIMESTAMP, source UNKNOWN"
                                : "given by the caller");
   setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world)");
@@ -84,15 +73,15 @@ const Record* VideoStream::createConfigurationRecord() {
   config_.videoCodecName.stage("H.265");
   config_.encoderName.stage(encoderName_);
   config_.captureSource.stage(sourceName(cfg_.source));
-  config_.bitrateBps.set(cfg_.bitrate_bps);
-  config_.description.stage(cfg_.kind == ML2REC_VIDEO_RGB_MR ? "mixed reality composite"
+  config_.bitrateBps.set(cfg_.bitrateBps);
+  config_.description.stage(cfg_.kind == VideoKind::kRgbMr ? "mixed reality composite"
                                                              : "RGB camera, CV stream");
   return writeConfiguration(configTimeS_, config_);
 }
 
 int VideoStream::start() {
   StreamBase::start();
-  if (cfg_.source == ML2REC_SOURCE_BUFFER || cfg_.source == ML2REC_SOURCE_CAMERA2) {
+  if (cfg_.source == VideoSource::kBuffer || cfg_.source == VideoSource::kCamera2) {
     pipeline_ = std::make_unique<VideoPipeline>(*this);
     const int status = pipeline_->start();
     if (status != ML2REC_OK) {
@@ -118,7 +107,7 @@ void VideoStream::drain() {
 }
 
 int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
-  if (pipeline_ && cfg_.source == ML2REC_SOURCE_BUFFER) {
+  if (pipeline_ && cfg_.source == VideoSource::kBuffer) {
     return pipeline_->submitFrame(frame);
   }
   return ML2REC_ERR_STATE;

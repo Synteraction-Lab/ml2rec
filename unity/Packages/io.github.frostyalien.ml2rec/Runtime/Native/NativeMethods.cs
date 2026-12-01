@@ -28,10 +28,7 @@ namespace Ml2Rec.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_create(out IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern void ml2rec_session_destroy(IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_set_tag(IntPtr session, [MarshalAs(UnmanagedType.LPStr)] string key, [MarshalAs(UnmanagedType.LPStr)] string value);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_enable_xr_streams(IntPtr session, uint flags);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_set_head_pose_rate(IntPtr session, double rateHz);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_enable_imu(IntPtr session);
-        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_add_video(IntPtr session, ref VideoConfig config, out int stream);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_configure(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string json);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_start(IntPtr session, [MarshalAs(UnmanagedType.LPStr)] string path);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_stop(IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_write_frame(IntPtr session, FrameInput* input);
@@ -45,10 +42,9 @@ namespace Ml2Rec.Native
         /// <summary>Compares every mirrored struct's size with the native library's. Returns the first mismatch, or null.</summary>
         public static string CheckAbi()
         {
-            if (ml2rec_abi_version() != 2) return $"ABI version {ml2rec_abi_version()}, expected 2";
+            if (ml2rec_abi_version() != 3) return $"ABI version {ml2rec_abi_version()}, expected 3";
             (uint id, int size, string name)[] checks =
             {
-                (1, sizeof(VideoConfig), nameof(VideoConfig)),
                 (4, sizeof(FrameInput), nameof(FrameInput)),
                 (5, sizeof(StreamStats), nameof(StreamStats)),
                 (6, sizeof(XrHandles), nameof(XrHandles)),

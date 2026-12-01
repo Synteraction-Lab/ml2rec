@@ -14,6 +14,7 @@
 #include "../tests/fake_openxr.h"
 #include "../tests/fake_sensors.h"
 #include "../tests/manual_clock.h"
+#include "../tests/test_config.h"
 
 namespace {
 
@@ -65,24 +66,15 @@ int main(int argc, char** argv) {
   ml2rec_session* s = nullptr;
   check(ml2rec_session_create(&s), "create");
   check(ml2rec_session_set_tag(s, "app", "ml2rec_write_synthetic"), "tag");
-  check(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
-                                                ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS |
-                                                ML2REC_XR_RENDERED_POSE),
-        "xr");
-  check(ml2rec_session_enable_imu(s), "imu");
-  ml2rec_video_config vc{};
-  vc.kind = ML2REC_VIDEO_RGB_CV;
-  vc.source = ML2REC_SOURCE_ENCODED;
-  vc.codec = ML2REC_CODEC_H265;
-  vc.width = 640;
-  vc.height = 480;
-  vc.fps = fps;
-  int32_t cvStream = -1, mrStream = -1;
-  check(ml2rec_session_add_video(s, &vc, &cvStream), "add cv");
-  if (!mr.empty()) {
-    vc.kind = ML2REC_VIDEO_RGB_MR;
-    check(ml2rec_session_add_video(s, &vc, &mrStream), "add mr");
-  }
+  test_config::Config config;
+  config
+      .xr(test_config::kEyeGaze | test_config::kGazeBehavior | test_config::kHeadPose |
+          test_config::kTimePairs | test_config::kRenderedPose)
+      .imu()
+      .video(test_config::kCv, "encoded", 640, 480, fps);
+  if (!mr.empty()) config.video(test_config::kMr, "encoded", 640, 480, fps);
+  check(config.apply(s), "configure");
+  const int32_t cvStream = 0, mrStream = mr.empty() ? -1 : 1;  // the videos come first
   check(ml2rec_session_start(s, argv[1]), "start");
   clock.waitForSleepers(3);  // the housekeeping thread, the sampler and the sensor thread
 

@@ -14,23 +14,21 @@
 #include "fake_openxr.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
+#include "test_config.h"
 
 class XrRecording : public ::testing::Test {
  protected:
   // Returns once the housekeeping thread and the sampler wait.
-  void start(uint32_t flags, double headPoseRateHz = 0) {
-    create(flags);
-    if (headPoseRateHz != 0) {
-      ASSERT_EQ(ml2rec_session_set_head_pose_rate(s_, headPoseRateHz), ML2REC_OK);
-    }
+  void start(uint32_t xrStreams, double headPoseRateHz = 60) {
+    create(test_config::Config().xr(xrStreams, headPoseRateHz));
     ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
     clock_.waitForSleepers(2);
   }
-  void create(uint32_t flags) {
+  void create(const test_config::Config& config) {
     fake_xr::install();
     path_ = ::testing::TempDir() + "ml2rec_xr" + std::to_string(getpid()) + ".vrs";
     ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
-    ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, flags), ML2REC_OK);
+    ASSERT_EQ(config.apply(s_), ML2REC_OK);
   }
   ml2rec_stream_stats stats(const std::string& label) {
     ml2rec_stream_stats st{};

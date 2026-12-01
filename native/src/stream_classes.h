@@ -1,0 +1,21 @@
+// Every stream there is, by name.
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "config.h"
+#include "recordable.h"
+
+namespace ml2rec {
+
+struct StreamClass {
+  const char* name;
+  // Throws std::invalid_argument.
+  std::unique_ptr<StreamBase> (*make)(ConfigPart& part);
+};
+
+// In the order their streams have in a file.
+const std::vector<StreamClass>& streamClasses();
+
+}  // namespace ml2rec

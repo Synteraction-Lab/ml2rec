@@ -16,7 +16,7 @@ class MediaCodecEncoder : public Encoder {
  public:
   ~MediaCodecEncoder() override;
 
-  int start(const ml2rec_video_config& config, bool surfaceInput) override;
+  int start(const VideoConfig& config, bool surfaceInput) override;
   std::string name() const override { return name_; }
   void* inputSurface() const override { return inputSurface_; }
   void requestSync() override;
@@ -83,7 +83,7 @@ MediaCodecEncoder::~MediaCodecEncoder() {
   }
 }
 
-int MediaCodecEncoder::start(const ml2rec_video_config& config, bool surfaceInput) {
+int MediaCodecEncoder::start(const VideoConfig& config, bool surfaceInput) {
   const char* mime = "video/hevc";
   codec_ = AMediaCodec_createEncoderByType(mime);
   if (codec_ == nullptr) {
@@ -101,11 +101,11 @@ int MediaCodecEncoder::start(const ml2rec_video_config& config, bool surfaceInpu
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, static_cast<int32_t>(config.height));
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_COLOR_FORMAT,
                         surfaceInput ? kColorFormatSurface : kColorFormatYuv420SemiPlanar);
-  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BIT_RATE, static_cast<int32_t>(config.bitrate_bps));
+  AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BIT_RATE, static_cast<int32_t>(config.bitrateBps));
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_BITRATE_MODE, kBitrateModeVbr);
   AMediaFormat_setFloat(format, AMEDIAFORMAT_KEY_FRAME_RATE, config.fps);
   const float keyIntervalS =
-      config.keyframe_interval_frames > 0 ? config.keyframe_interval_frames / config.fps : 1.0f;
+      config.keyframeIntervalFrames > 0 ? config.keyframeIntervalFrames / config.fps : 1.0f;
   AMediaFormat_setFloat(format, AMEDIAFORMAT_KEY_I_FRAME_INTERVAL, keyIntervalS);
   AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_PRIORITY, 0);  // real time
   // B-frames would make output order differ from capture order.

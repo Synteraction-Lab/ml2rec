@@ -97,7 +97,7 @@ namespace Ml2Rec.DeviceTest
             headTracking = true;
             yield return Measure("head tracking camera", seconds, report);
             recorder = new Recorder();
-            recorder.EnableXrStreams(XrStreams.All);
+            recorder.Configure(Config(Eyes, Always));
             Log("start: " + recorder.Start(Path.Combine(runDir, "recording.vrs")));
             yield return Measure("+ recorder, no WriteFrame", seconds, report);
             var driver = gameObject.AddComponent<RecorderDriver>();
@@ -175,33 +175,16 @@ namespace Ml2Rec.DeviceTest
             recorder.SetTag("app", "ml2rec_device_test");
             recorder.SetTag("test_mode", mode);
             recorder.SetTag("test_args", string.Join(" ", args));
-            XrStreams streams = XrStreams.All;
-            if (ArgI("rendered", 0) != 0) streams |= XrStreams.RenderedPose;
-            recorder.EnableXrStreams(streams);
-            if (ArgI("imu", 1) != 0) recorder.EnableImu();
-            recorder.SetHeadPoseRate(ArgF("headrate", 60));
-            string rgb = Arg("rgb", "camera2");
-            if (rgb != "none")
+            try
             {
-                foreach (string s in Arg("streams", "cv,mr").Split(','))
-                {
-                    VideoOptions o = s == "mr" ? VideoOptions.Mr() : VideoOptions.Cv();
-                    o.Width = ArgI("width", 1440);
-                    o.Height = ArgI("height", 1080);
-                    o.Fps = ArgF("fps", 30);
-                    o.BitrateBps = ArgI("bitrate", 0);
-                    try
-                    {
-                        recorder.AddVideo(o);
-                    }
-                    catch (Exception e)
-                    {
-                        recordProblems = $"{o.Label}: {e.Message}".Replace("\"", "'");
-                        recorder.Dispose();
-                        recorder = null;
-                        yield break;
-                    }
-                }
+                recorder.Configure(RecordConfig());
+            }
+            catch (Exception e)
+            {
+                recordProblems = e.Message.Replace("\"", "'");
+                recorder.Dispose();
+                recorder = null;
+                yield break;
             }
             if (ArgI("target", 1) != 0)
             {
@@ -267,6 +250,33 @@ namespace Ml2Rec.DeviceTest
             recorder = null;
             Destroy(driver);
             if (problems.Length > 0) recordProblems = "streams without data: " + problems;
+        }
+
+        const string Always = "\"unity_frame\": {}, \"time_BOOTTIME\": {}, \"time_REALTIME\": {}, \"time_UNITY_REALTIME\": {}, \"time_XR_TIME\": {}, \"stats\": {}";
+        const string Eyes = "\"eye_gaze\": {}, \"gaze_behavior\": {}, \"head_pose\": {\"rate_hz\": 60}";
+
+        static string Config(params string[] streams) => "{\"version\": 1, \"streams\": {" + string.Join(", ", streams) + "}}";
+
+        string RecordConfig()
+        {
+            var streams = new List<string> { Always, "\"eye_gaze\": {}, \"gaze_behavior\": {}" };
+            string headRate = ArgF("headrate", 60).ToString("R", CultureInfo.InvariantCulture);
+            streams.Add($"\"head_pose\": {{\"rate_hz\": {headRate}}}");
+            if (ArgI("rendered", 0) != 0) streams.Add("\"rendered_pose\": {}");
+            if (ArgI("imu", 1) != 0)
+            {
+                foreach (string side in new[] { "left", "right" })
+                    streams.Add($"\"imu_{side}_accelerometer\": {{}}, \"imu_{side}_gyroscope\": {{}}");
+            }
+            if (Arg("rgb", "camera2") != "none")
+            {
+                string fps = ArgF("fps", 30).ToString("R", CultureInfo.InvariantCulture);
+                string video = $"\"width\": {ArgI("width", 1440)}, \"height\": {ArgI("height", 1080)}, \"fps\": {fps}, " +
+                    $"\"bitrate_bps\": {ArgI("bitrate", 0)}, \"keyframe_interval_frames\": 0";
+                foreach (string s in Arg("streams", "cv,mr").Split(','))
+                    streams.Add(s == "mr" ? $"\"rgb_mr\": {{{video}, \"capture_mode\": \"mixed_reality\"}}" : $"\"rgb_cv\": {{{video}}}");
+            }
+            return Config(streams.ToArray());
         }
 
         static bool IsDataStream(string label) => !label.StartsWith("time_") && label != "stats" && label != "unity_frame";

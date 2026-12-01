@@ -12,6 +12,7 @@
 #include "fake_openxr.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
+#include "test_config.h"
 
 namespace ml2rec {
 namespace {
@@ -33,7 +34,7 @@ Result record(uint32_t flags, int64_t jitterNs, int64_t behaviorExtraNs, int64_t
   const std::string path = ::testing::TempDir() + "ml2rec_eye" + std::to_string(getpid()) + ".vrs";
   ml2rec_session* s = nullptr;
   EXPECT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ml2rec_session_enable_xr_streams(s, flags);
+  EXPECT_EQ(test_config::Config().xr(flags).apply(s), ML2REC_OK);
   EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(2);
   clock.advanceMs(20000);
@@ -61,8 +62,8 @@ Result record(uint32_t flags, int64_t jitterNs, int64_t behaviorExtraNs, int64_t
   return r;
 }
 
-constexpr uint32_t kGaze = ML2REC_XR_EYE_GAZE;
-constexpr uint32_t kBehavior = ML2REC_XR_GAZE_BEHAVIOR;
+constexpr uint32_t kGaze = test_config::kEyeGaze;
+constexpr uint32_t kBehavior = test_config::kGazeBehavior;
 
 TEST(EyeSampling, LosesNoSample) {
   for (const uint32_t flags : {kGaze, kBehavior, kGaze | kBehavior}) {

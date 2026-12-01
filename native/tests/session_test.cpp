@@ -17,8 +17,10 @@
 #include <vrs/RecordFormatStreamPlayer.h>
 
 #include "fake_openxr.h"
+#include "fake_video.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
+#include "test_config.h"
 
 namespace {
 
@@ -77,19 +79,7 @@ class Collector : public vrs::RecordFormatStreamPlayer {
   Counts& c_;
 };
 
-// A CV stream whose encoded frames the test writes itself.
-int32_t addEncodedCv(ml2rec_session* s) {
-  ml2rec_video_config vc{};
-  vc.kind = ML2REC_VIDEO_RGB_CV;
-  vc.source = ML2REC_SOURCE_ENCODED;
-  vc.codec = ML2REC_CODEC_H265;
-  vc.width = 64;
-  vc.height = 64;
-  vc.fps = 30;
-  int32_t id = -1;
-  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
-  return id;
-}
+const test_config::Config kEncodedCv = test_config::Config().video(test_config::kCv, "encoded");
 
 void writeEncoded(ml2rec_session* s, int32_t stream, uint32_t bytes) {
   static const std::vector<uint8_t> payload(1 << 16, 0x5a);
@@ -120,18 +110,13 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
   const std::string path = tempPath("ml2rec_session");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
-                                                    ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS),
+  ASSERT_EQ(test_config::Config()
+                .xr(test_config::kEyeGaze | test_config::kGazeBehavior | test_config::kHeadPose |
+                    test_config::kTimePairs)
+                .video(test_config::kCv, "encoded", 64, 48)
+                .apply(s),
             ML2REC_OK);
-  ml2rec_video_config vc{};
-  vc.kind = ML2REC_VIDEO_RGB_CV;
-  vc.source = ML2REC_SOURCE_ENCODED;
-  vc.codec = ML2REC_CODEC_H265;
-  vc.width = 64;
-  vc.height = 48;
-  vc.fps = 30;
-  int32_t video = -1;
-  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &video), ML2REC_OK);
+  const int32_t video = 0;
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(kThreads);
 
@@ -218,7 +203,7 @@ TEST(Session, WritesEyeStaticDataThatArrivesLate) {
   const std::string path = tempPath("ml2rec_static");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze).apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(kThreads);
   clock.advanceMs(300);
@@ -243,20 +228,12 @@ TEST(Session, SavesTheBitrateItUses) {
   const std::string path = tempPath("ml2rec_bitrate");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ml2rec_video_config vc{};
-  vc.kind = ML2REC_VIDEO_RGB_CV;
-  vc.source = ML2REC_SOURCE_CAMERA2;
-  vc.codec = ML2REC_CODEC_H265;
-  vc.width = 1440;
-  vc.height = 1080;
-  vc.fps = 30;
-  int32_t id = -1;
-  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);  // the default for 1440x1080 at 30
-  vc.kind = ML2REC_VIDEO_RGB_MR;
-  vc.bitrate_bps = 20000000;
-  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
-  vc.bitrate_bps = 0x80000000u;  // what a negative C# value would become
-  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG);
+  // The default for 1440x1080 at 30, and one given.
+  ASSERT_EQ(test_config::Config()
+                .video(test_config::kCv, "camera2", 1440, 1080)
+                .video(test_config::kMr, "camera2", 1440, 1080, 30, "20000000")
+                .apply(s),
+            ML2REC_OK);
   // The host has no encoder; the session still writes the configuration records.
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_UNSUPPORTED);
   ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
@@ -283,9 +260,7 @@ TEST(Session, ReportsAStreamThatGivesNoSample) {
   const std::string path = tempPath("ml2rec_nodata");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_HEAD_POSE),
-            ML2REC_OK);
-  EXPECT_EQ(ml2rec_session_stream_count(s), 0);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze | test_config::kHeadPose).apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(kThreads);
 
@@ -345,7 +320,7 @@ TEST(Session, WithoutEyeStreamsTheTrackerIsNotStarted) {
   const std::string path = tempPath("ml2rec_headonly");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_HEAD_POSE), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kHeadPose).apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(kThreads);
   for (int i = 0; i < 5; ++i) {
@@ -370,7 +345,7 @@ TEST(Session, WritesNoGazeWithoutASampleTime) {
   const std::string path = tempPath("ml2rec_notime");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze).apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(kThreads);
   clock.advanceMs(500);
@@ -422,9 +397,8 @@ TEST(Session, MakesNoRuntimeCallOnTheAppsThread) {
   const std::string path = tempPath("ml2rec_mainthread");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_GAZE_BEHAVIOR |
-                                                    ML2REC_XR_HEAD_POSE | ML2REC_XR_TIME_PAIRS),
-            ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze | test_config::kGazeBehavior |
+                                                    test_config::kHeadPose | test_config::kTimePairs).apply(s), ML2REC_OK);
   {
     fake_xr::ForbidCalls forbid;
     ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
@@ -456,7 +430,7 @@ TEST(Session, ReleasesTheEyeTrackerWhenItStops) {
     fake_xr::gEyeTrackersCreated = fake_xr::gEyeTrackersDestroyed = 0;
     ml2rec_session* s = nullptr;
     ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-    ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+    ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze).apply(s), ML2REC_OK);
     ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
     clock.waitForSleepers(kThreads);
     clock.advanceMs(200);
@@ -475,9 +449,8 @@ TEST(Session, CallsNothingInADestroyedInstance) {
   const std::string path = tempPath("ml2rec_instance");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE | ML2REC_XR_HEAD_POSE |
-                                                    ML2REC_XR_TIME_PAIRS),
-            ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze | test_config::kHeadPose |
+                                                    test_config::kTimePairs).apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(kThreads);
   auto run = [&] {
@@ -508,7 +481,7 @@ TEST(Session, StopsOnAnotherThreadWhileStatsAreRead) {
   const std::string path = tempPath("ml2rec_stop");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze).apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   std::atomic<int> result{1};
@@ -541,7 +514,8 @@ TEST(Session, ReportsAFileThatCannotBeWritten) {
   const std::string path = tempPath("ml2rec_full");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  const int32_t id = addEncodedCv(s);
+  ASSERT_EQ(kEncodedCv.apply(s), ML2REC_OK);
+  const int32_t id = 0;
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   ml2rec_frame_input in{};
   EXPECT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
@@ -563,67 +537,12 @@ TEST(Session, ReportsAFileThatCannotBeWritten) {
   std::remove(path.c_str());
 }
 
-TEST(Session, RejectsCodecsOtherThanH265) {
-  ml2rec_session* s = nullptr;
-  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ml2rec_video_config vc{};
-  vc.kind = ML2REC_VIDEO_RGB_CV;
-  vc.source = ML2REC_SOURCE_CAMERA2;
-  vc.width = 1440;
-  vc.height = 1080;
-  vc.fps = 30;
-  int32_t id = -1;
-  for (uint32_t codec : {0u, 2u, 3u}) {  // 2 was H.264
-    vc.codec = codec;
-    EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG) << codec;
-  }
-  vc.codec = ML2REC_CODEC_H265;
-  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
-  ml2rec_session_destroy(s);
-}
-
-TEST(Session, RejectsAnUnknownVideoKind) {
-  ml2rec_session* s = nullptr;
-  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ml2rec_video_config vc{};
-  vc.source = ML2REC_SOURCE_CAMERA2;
-  vc.codec = ML2REC_CODEC_H265;
-  vc.width = 1440;
-  vc.height = 1080;
-  vc.fps = 30;
-  int32_t id = -1;
-  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG);
-  ml2rec_session_destroy(s);
-}
-
-TEST(Session, RejectsAnUnknownVideoSource) {
-  ml2rec_session* s = nullptr;
-  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ml2rec_video_config vc{};
-  vc.kind = ML2REC_VIDEO_RGB_CV;
-  vc.source = 99;
-  vc.codec = ML2REC_CODEC_H265;
-  vc.width = 1440;
-  vc.height = 1080;
-  vc.fps = 30;
-  int32_t id = -1;
-  EXPECT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_ERR_INVALID_ARG);
-  ml2rec_session_destroy(s);
-}
-
 TEST(Session, RejectsEncodedFramesForAStreamThatEncodes) {
   const std::string path = tempPath("ml2rec_source");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ml2rec_video_config vc{};
-  vc.kind = ML2REC_VIDEO_RGB_CV;
-  vc.source = ML2REC_SOURCE_CAMERA2;
-  vc.codec = ML2REC_CODEC_H265;
-  vc.width = 64;
-  vc.height = 64;
-  vc.fps = 30;
-  int32_t id = -1;
-  ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().video(test_config::kCv, "camera2").apply(s), ML2REC_OK);
+  const int32_t id = 0;
   ml2rec_session_start(s, path.c_str());  // no camera on the host
   const std::vector<uint8_t> nal = fakeNal(32, 100);
   ml2rec_encoded_frame f{};
@@ -640,50 +559,31 @@ TEST(Session, RejectsEncodedFramesForAStreamThatEncodes) {
   std::remove(path.c_str());
 }
 
-TEST(Session, RejectsTwoStreamsWithOneLabel) {
-  fake_xr::install();
-  for (const char* label : {"rgb_cv", "unity_frame", "stats"}) {
-    const std::string path = tempPath("ml2rec_label");
-    ml2rec_session* s = nullptr;
-    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-    ml2rec_video_config vc{};
-    vc.kind = ML2REC_VIDEO_RGB_CV;
-    vc.source = ML2REC_SOURCE_ENCODED;
-    vc.codec = ML2REC_CODEC_H265;
-    vc.width = 64;
-    vc.height = 64;
-    vc.fps = 30;
-    vc.label = "rgb_cv";
-    int32_t id = -1;
-    ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
-    vc.kind = ML2REC_VIDEO_RGB_MR;
-    vc.label = label;
-    ASSERT_EQ(ml2rec_session_add_video(s, &vc, &id), ML2REC_OK);
-    EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_INVALID_ARG);
-    EXPECT_NE(std::string(ml2rec_last_error()).find(label), std::string::npos);
-    EXPECT_NE(std::remove(path.c_str()), 0);
-    EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_STATE);
-    ml2rec_session_destroy(s);
-  }
-}
-
 TEST(Session, AFailedStartLeavesRoomForAnother) {
   const std::string path = tempPath("ml2rec_room");
   for (const bool noFile : {false, true}) {
     ml2rec_session* failed = nullptr;
     ASSERT_EQ(ml2rec_session_create(&failed), ML2REC_OK);
-    if (!noFile) {
-      addEncodedCv(failed);
-      addEncodedCv(failed);  // the same label again
+    if (noFile) {
+      ASSERT_EQ(test_config::Config().apply(failed), ML2REC_OK);
+      EXPECT_EQ(ml2rec_session_start(failed, "/no/such/folder/a.vrs"), ML2REC_ERR_IO);
+    } else {
+      fake_video::Options options;
+      options.encoderThrows = true;
+      const fake_video::Install fakes(options);
+      ASSERT_EQ(test_config::Config().video(test_config::kCv, "camera2").apply(failed), ML2REC_OK);
+      EXPECT_EQ(ml2rec_session_start(failed, path.c_str()), ML2REC_ERR_INTERNAL);
+      EXPECT_NE(std::remove(path.c_str()), 0);
     }
-    EXPECT_EQ(ml2rec_session_start(failed, "/no/such/folder/a.vrs"),
-              noFile ? ML2REC_ERR_IO : ML2REC_ERR_INVALID_ARG);
+    EXPECT_EQ(ml2rec_session_start(failed, path.c_str()), ML2REC_ERR_STATE);
     ml2rec_session* s = nullptr;
     ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+    ASSERT_EQ(test_config::Config().apply(s), ML2REC_OK);
     EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
     ml2rec_session_destroy(failed);  // while the other one records
     ml2rec_session* third = nullptr;
     ASSERT_EQ(ml2rec_session_create(&third), ML2REC_OK);
+    ASSERT_EQ(test_config::Config().apply(third), ML2REC_OK);
     EXPECT_EQ(ml2rec_session_start(third, path.c_str()), ML2REC_ERR_STATE);
     ml2rec_session_destroy(third);
     ml2rec_session_destroy(s);  // it stops first
@@ -691,16 +591,26 @@ TEST(Session, AFailedStartLeavesRoomForAnother) {
   std::remove(path.c_str());
 }
 
-TEST(Session, RejectsConfigurationAfterStart) {
+TEST(Session, IsConfiguredOnceBeforeTheStart) {
   const std::string path = tempPath("ml2rec_state");
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_ERR_STATE);
+  EXPECT_EQ(test_config::Config().stream("no_such_stream").apply(s), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_stream_count(s), 0);
+  ASSERT_EQ(test_config::Config().apply(s), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_stream_count(s), 5);
+  EXPECT_EQ(test_config::Config().apply(s), ML2REC_ERR_STATE);
+  EXPECT_EQ(ml2rec_session_set_tag(s, "key", "x"), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   EXPECT_EQ(ml2rec_session_set_tag(s, "late", "x"), ML2REC_ERR_STATE);
-  EXPECT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_HEAD_POSE), ML2REC_ERR_STATE);
+  EXPECT_EQ(test_config::Config().apply(s), ML2REC_ERR_STATE);
   EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
   EXPECT_EQ(ml2rec_session_stop(s), ML2REC_ERR_STATE);
   ml2rec_session_destroy(s);
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  EXPECT_EQ(reader.getTag("config_json"), test_config::Config().json());
   std::remove(path.c_str());
 }
 
@@ -717,6 +627,7 @@ TEST(Session, TimesTheWholeWriteFrameCall) {
   const std::string path = ::testing::TempDir() + "ml2rec_frames" + std::to_string(getpid()) + ".vrs";
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   double callsMs = 0;
   for (int i = 0; i < 500; ++i) {
@@ -750,7 +661,7 @@ TEST(Session, ReadsASampleFromBeforeTheStartOnce) {
   const std::string path = ::testing::TempDir() + "ml2rec_before" + std::to_string(getpid()) + ".vrs";
   ml2rec_session* s = nullptr;
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_enable_xr_streams(s, ML2REC_XR_EYE_GAZE), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze).apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
   clock.waitForSleepers(kThreads);
   const auto callsIn40Ms = [&] {
