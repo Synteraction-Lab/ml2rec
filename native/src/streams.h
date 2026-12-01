@@ -2,7 +2,6 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <vector>
 
 #include "gaze_predictor.h"
@@ -23,7 +22,7 @@ class EyeGazeStream : public StreamBase, public Sampled {
   const vrs::Record* createConfigurationRecord() override;
 
  private:
-  void write(const XrEyeSample& sample);
+  void write(const XrEyeSample& sample, const SampleTime& now);
   // Writes another configuration record, which replaces the first, once the tracker gives its limits.
   void writeStaticData(const SampleTime& now);
 
@@ -84,9 +83,6 @@ class RenderedPoseStream : public StreamBase, public Sampled {
   int64_t sample(const SampleTime& now) override;
 
  private:
-  void writeWaiting();
-
-  std::optional<int64_t> xrMinusTNs_;  // none until the sampler has called
   int64_t lastXrTime_ = 0;
   layout::RenderedPose data_;
 };

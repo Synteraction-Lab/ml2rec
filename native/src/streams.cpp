@@ -15,11 +15,6 @@ using vrs::RecordableTypeId;
 
 namespace {
 
-// The eye tracker keeps only its latest sample, and when that sample becomes available jitters
-// by several milliseconds. Polling at the tracker's own rate reads some samples twice and misses the
-// next, so it is polled well above the fastest tracker rate.
-constexpr int64_t kEyePollPeriodNs = GazePredictor::kPollNs;
-
 // A head pose is asked for this long after its time, when it is no longer a prediction...
 constexpr int64_t kHeadPoseDelayNs = 100000000;
 // ...and this long at most: the runtime keeps 500 ms.
@@ -55,13 +50,13 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
       if (sample.gaze.tNs != 0) {
         lastXrTime_ = sample.gaze.xrTime;
         if (!beforeStart(sample.gaze.tNs)) {
-          write(sample);
+          write(sample, now);
           predictor_.seen(sample.gaze.tNs, now.tNs);
         }
       }
     }
   }
-  return predict_ ? predictor_.nextPoll(now.tNs) : now.tNs + kEyePollPeriodNs;
+  return predict_ ? predictor_.nextPoll(now.tNs) : now.tNs + GazePredictor::kPollNs;
 }
 
 void EyeGazeStream::writeStaticData(const SampleTime& now) {
@@ -81,13 +76,13 @@ const Record* EyeGazeStream::createConfigurationRecord() {
   return writeConfiguration(configTimeS_, config_);
 }
 
-void EyeGazeStream::write(const XrEyeSample& s) {
+void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
   const int64_t tNs = s.gaze.tNs;
   counters_.framesIn++;
   data_.trackerTimestampNs.set(tNs);
   data_.trackerXrTimeNs.set(s.gaze.xrTime);
-  data_.queryTimestampNs.set(s.queryTNs);
-  data_.queryXrTimeNs.set(s.queryXrTime);
+  data_.queryTimestampNs.set(now.tNs);
+  data_.queryXrTimeNs.set(now.xrTime);
   data_.writeTimestampNs.set(monotonicNs());
   data_.gazeValid.set(s.gaze.valid);
   data_.gazeConfidence.set(s.gaze.confidence);
@@ -270,26 +265,20 @@ int RenderedPoseStream::start() {
 
 void RenderedPoseStream::stopSource() { XrReader::get().captureRendered(false); }
 
-void RenderedPoseStream::drain() { writeWaiting(); }
-
-int64_t RenderedPoseStream::sample(const SampleTime& now) {
-  xrMinusTNs_ = now.xrTime - now.tNs;
-  writeWaiting();
+int64_t RenderedPoseStream::sample(const SampleTime&) {
+  drain();
   return kWithAnyWake;
 }
 
-void RenderedPoseStream::writeWaiting() {
+void RenderedPoseStream::drain() {
   XrReader& xr = XrReader::get();
   const uint64_t lost = xr.takeRenderedDrops();
   counters_.framesIn += lost;
   counters_.framesDropped += lost;
   XrRenderedSample s;
   while (xr.nextRendered(&s)) {
-    if (s.generation != xr.generation() || !xrMinusTNs_) {
-      continue;
-    }
-    const int64_t tNs = s.displayXrTime - *xrMinusTNs_;
-    if (beforeStart(tNs) || s.displayXrTime <= lastXrTime_) {
+    const int64_t tNs = xr.cachedMonotonicNs(s.displayXrTime);
+    if (s.generation != xr.generation() || beforeStart(tNs) || s.displayXrTime <= lastXrTime_) {
       continue;
     }
     lastXrTime_ = s.displayXrTime;

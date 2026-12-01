@@ -39,8 +39,6 @@ constexpr int64_t kSameSampleNs = 1000000;
 
 // One read of the eye tracker. Poses are in the OpenXR VIEW space (the head), right-handed.
 struct XrEyeSample {
-  int64_t queryXrTime = 0;
-  int64_t queryTNs = 0;
   int32_t posesResult = 0;
   int32_t geometricResult = 0;
   int32_t pupilResult = 0;
@@ -100,9 +98,11 @@ class XrReader {
   void* hookGetInstanceProcAddr(void* runtimeGetInstanceProcAddr);
   int setHandles(uint64_t instance, uint64_t session, uint64_t appSpace);
 
-  // The latest predicted display time from xrWaitFrame, as XrTime and as t_ns; 0 if unknown. Calls
-  // nothing in the runtime: the conversion is the one of the last monotonicNsToXrTime().
+  // The latest predicted display time from xrWaitFrame, as XrTime and as t_ns; 0 if unknown.
   void predictedDisplayTime(int64_t* xrTime, int64_t* tNs) const;
+  // Calls nothing in the runtime: the conversion is the one of the last monotonicNsToXrTime(). 0 if there
+  // was none.
+  int64_t cachedMonotonicNs(int64_t xrTime) const;
   // Returns 0 when no conversion is available.
   int64_t monotonicNsToXrTime(int64_t tNs);
 
@@ -146,8 +146,7 @@ class XrReader {
   // Shared while the runtime is called, exclusive while the handles change: no call is under way
   // when an instance or session goes away. Taken before eyeMutex_.
   std::shared_mutex handles_;
-  // One thread at a time in the eye calls. The head pose does not take it: it is read on Unity's main
-  // thread, which must not wait for the eye tracker.
+  // One thread at a time in the eye calls.
   std::mutex eyeMutex_;
   std::atomic<int64_t> predictedDisplayTime_{0};
   static constexpr int64_t kNoOffset = INT64_MIN;

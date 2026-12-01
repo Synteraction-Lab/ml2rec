@@ -19,6 +19,9 @@ PFN_xrGetInstanceProcAddr gRuntimeGetInstanceProcAddr = nullptr;
 PFN_xrWaitFrame gRuntimeWaitFrame = nullptr;
 PFN_xrEndFrame gRuntimeEndFrame = nullptr;
 
+Vec3f toVec(const XrVector3f& v) { return {v.x, v.y, v.z}; }
+Quatf toQuat(const XrQuaternionf& q) { return {q.x, q.y, q.z, q.w}; }
+
 XRAPI_ATTR XrResult XRAPI_CALL hookedWaitFrame(XrSession session, const XrFrameWaitInfo* info,
                                                XrFrameState* state) {
   const XrResult result = gRuntimeWaitFrame(session, info, state);
@@ -40,9 +43,8 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedEndFrame(XrSession session, const XrFrameEn
     sample.viewCount = projection->viewCount < 2 ? projection->viewCount : 2;
     for (uint32_t v = 0; v < sample.viewCount; ++v) {
       const XrCompositionLayerProjectionView& view = projection->views[v];
-      sample.views[v].position = {view.pose.position.x, view.pose.position.y, view.pose.position.z};
-      sample.views[v].orientation = {view.pose.orientation.x, view.pose.orientation.y,
-                                     view.pose.orientation.z, view.pose.orientation.w};
+      sample.views[v].position = toVec(view.pose.position);
+      sample.views[v].orientation = toQuat(view.pose.orientation);
       const float fov[4] = {view.fov.angleLeft, view.fov.angleRight, view.fov.angleUp,
                             view.fov.angleDown};
       std::memcpy(sample.views[v].fov, fov, sizeof(fov));
@@ -67,9 +69,6 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedGetInstanceProcAddr(XrInstance instance, co
   }
   return result;
 }
-
-Vec3f toVec(const XrVector3f& v) { return {v.x, v.y, v.z}; }
-Quatf toQuat(const XrQuaternionf& q) { return {q.x, q.y, q.z, q.w}; }
 
 }  // namespace
 
@@ -192,8 +191,12 @@ bool XrReader::eyeTrackerReady() {
 
 void XrReader::predictedDisplayTime(int64_t* xrTime, int64_t* tNs) const {
   *xrTime = predictedDisplayTime_.load();
+  *tNs = cachedMonotonicNs(*xrTime);
+}
+
+int64_t XrReader::cachedMonotonicNs(int64_t xrTime) const {
   const int64_t offset = xrMinusMonotonicNs_.load();
-  *tNs = *xrTime > 0 && offset != kNoOffset ? *xrTime - offset : 0;
+  return xrTime > 0 && offset != kNoOffset ? xrTime - offset : 0;
 }
 
 int64_t XrReader::toMonotonicNs(int64_t xrTime) {
@@ -314,8 +317,6 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
     return false;
   }
   *out = XrEyeSample{};
-  out->queryXrTime = xrTime;
-  out->queryTNs = toMonotonicNs(xrTime);
 
   XrEyeTrackerPosesML poses;
   out->posesResult =
