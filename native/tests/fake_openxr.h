@@ -64,14 +64,17 @@ struct ForbidCalls {
 inline std::atomic<int64_t> gTrackerJitterNs{0};
 // Gaze behaviour appears this much after the gaze of the same time.
 inline std::atomic<int64_t> gBehaviorExtraNs{0};
+// Every 50th gaze behaviour appears this much later than the others.
+inline std::atomic<int64_t> gBehaviorLateNs{0};
 
 // The time of the latest tracker sample available now, as this call reports it.
-inline XrTime trackerSampleTime(int64_t extraNs = 0) {
+inline XrTime trackerSampleTime(int64_t extraNs = 0, int64_t lateNs = 0) {
   const int64_t now = ml2rec_clock_monotonic_ns() - kTrackerLatencyNs - extraNs;
   int64_t index = now / kTrackerPeriodNs;
   while (gTrackerJitterNs > 0 && now - index * kTrackerPeriodNs < index * 7919 % 11 * gTrackerJitterNs / 10) {
     --index;
   }
+  if (index % 50 == 0 && now - index * kTrackerPeriodNs < lateNs) --index;
   return index * kTrackerPeriodNs + gXrOffsetNs + (gTrackerCalls++ % 2) * 1000;
 }
 
@@ -179,7 +182,7 @@ inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetI
 inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehaviorGetInfoML*,
                                     XrEyeTrackerGazeBehaviorML* b) {
   countCall();
-  b->time = trackerSampleTime(gBehaviorExtraNs);
+  b->time = trackerSampleTime(gBehaviorExtraNs, gBehaviorLateNs);
   b->valid = XR_TRUE;
   b->gazeBehaviourType = XR_EYE_TRACKER_GAZE_BEHAVIOR_TYPE_FIXATION_ML;
   b->onsetTime = b->time - 80000000;

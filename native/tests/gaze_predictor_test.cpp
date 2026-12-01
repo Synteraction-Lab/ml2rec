@@ -67,12 +67,12 @@ struct Result {
 };
 
 // A minute of both eye streams.
-Result record(uint32_t flags, int64_t jitterNs, int64_t behaviorExtraNs) {
+Result record(uint32_t flags, int64_t jitterNs, int64_t behaviorExtraNs, int64_t behaviorLateNs = 0) {
   ManualClock clock;
   fake_xr::install();
-  fake_xr::setHandles(0x2);
   fake_xr::gTrackerJitterNs = jitterNs;
   fake_xr::gBehaviorExtraNs = behaviorExtraNs;
+  fake_xr::gBehaviorLateNs = behaviorLateNs;
   const std::string path = ::testing::TempDir() + "ml2rec_predict" + std::to_string(getpid()) + ".vrs";
   ml2rec_session* s = nullptr;
   EXPECT_EQ(ml2rec_session_create(&s), ML2REC_OK);
@@ -87,6 +87,7 @@ Result record(uint32_t flags, int64_t jitterNs, int64_t behaviorExtraNs) {
   ml2rec_session_destroy(s);
   fake_xr::gTrackerJitterNs = 0;
   fake_xr::gBehaviorExtraNs = 0;
+  fake_xr::gBehaviorLateNs = 0;
   vrs::RecordFileReader reader;
   EXPECT_EQ(reader.openFile(path), 0);
   for (const char* flavor : {"magicleap2/eye_gaze", "magicleap2/gaze_behavior"}) {
@@ -105,12 +106,21 @@ Result record(uint32_t flags, int64_t jitterNs, int64_t behaviorExtraNs) {
   return r;
 }
 
+// It is replaced by the next one a few milliseconds after it appeared, while the gaze is on time.
+TEST(GazePrediction, ReadsABehaviorThatComesLate) {
+  for (int64_t lateMs : {5, 9, 12}) {
+    EXPECT_NEAR(record(0, 0, 0, lateMs * kMs).behavior, 3597, 2) << lateMs;
+    EXPECT_NEAR(record(ML2REC_XR_PREDICT_GAZE, 0, 0, lateMs * kMs).behavior, 3597, 2) << lateMs;
+  }
+}
+
 TEST(GazePrediction, LosesNoSampleAndWakesLessOften) {
   for (int64_t jitterMs : {0, 3, 6, 10}) {
     for (int64_t extraMs : {0, 3, 8}) {
       const Result polled = record(0, jitterMs * kMs, extraMs * kMs);
       const Result predicted = record(ML2REC_XR_PREDICT_GAZE, jitterMs * kMs, extraMs * kMs);
       EXPECT_NEAR(polled.eye, 3597, 2);
+      EXPECT_NEAR(polled.behavior, 3597, 3);
       EXPECT_NEAR(predicted.eye, polled.eye, 1) << jitterMs << " " << extraMs;
       EXPECT_NEAR(predicted.behavior, polled.behavior, 1) << jitterMs << " " << extraMs;
       EXPECT_LT(predicted.largestGapMs, 17) << jitterMs << " " << extraMs;

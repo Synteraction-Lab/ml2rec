@@ -1,20 +1,13 @@
 // The rendered pose stream against the fake runtime.
 #include <gtest/gtest.h>
 
-#include <unistd.h>
-
-#include <string>
 #include <thread>
 #include <vector>
 
 #include <vrs/DataLayout.h>
-#include <vrs/RecordFileReader.h>
-#include <vrs/RecordFormatStreamPlayer.h>
 
-#include "fake_openxr.h"
-#include "manual_clock.h"
-#include "ml2rec/ml2rec.h"
 #include "spsc_queue.h"
+#include "xr_recording.h"
 
 namespace {
 
@@ -36,41 +29,18 @@ struct Rendered : vrs::RecordFormatStreamPlayer {
   }
 };
 
-class RenderedPose : public ::testing::Test {
+class RenderedPose : public XrRecording {
  protected:
-  void start(uint32_t flags = ML2REC_XR_RENDERED_POSE) {
-    fake_xr::install();
-    path_ = ::testing::TempDir() + "ml2rec_rendered" + std::to_string(getpid()) + ".vrs";
-    ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
-    ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, flags), ML2REC_OK);
-    ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
-  }
-  ml2rec_stream_stats stats() {
-    ml2rec_stream_stats st{};
-    ml2rec_session_get_stats(s_, 0, &st);
-    return st;
-  }
+  void start(uint32_t flags = ML2REC_XR_RENDERED_POSE) { XrRecording::start(flags); }
+  ml2rec_stream_stats stats() { return XrRecording::stats("rendered_pose"); }
   Rendered stopAndRead() {
-    EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
-    ml2rec_session_destroy(s_);
-    Rendered out;
-    vrs::RecordFileReader reader;
-    EXPECT_EQ(reader.openFile(path_), 0);
-    for (auto id : reader.getStreams()) {
-      if (reader.getTag(id, "label") == "rendered_pose") reader.setStreamPlayer(id, &out);
-    }
-    reader.readAllRecords();
-    std::remove(path_.c_str());
-    return out;
+    stop();
+    return read<Rendered>("rendered_pose");
   }
-  ml2rec::ManualClock clock_;
-  ml2rec_session* s_ = nullptr;
-  std::string path_;
 };
 
 TEST_F(RenderedPose, IsWhatTheAppSubmitted) {
   start();
-  clock_.waitForSleepers(2);
   const int ended = fake_xr::gFramesEnded;
   std::vector<int64_t> display, submitted;
   for (int i = 0; i < 60; ++i) {
@@ -96,7 +66,6 @@ TEST_F(RenderedPose, IsWhatTheAppSubmitted) {
 TEST_F(RenderedPose, IsRecordedWhenXrTimeIsTheMonotonicClock) {
   fake_xr::gXrOffsetNs = 0;
   start();
-  clock_.waitForSleepers(2);
   clock_.advanceMs(20);
   const int64_t display = ml2rec_clock_monotonic_ns() + 30000000;
   fake_xr::endFrame(display);
@@ -108,7 +77,6 @@ TEST_F(RenderedPose, IsRecordedWhenXrTimeIsTheMonotonicClock) {
 
 TEST_F(RenderedPose, SaysWhenAnotherSpaceWasUsed) {
   start();
-  clock_.waitForSleepers(2);
   clock_.advanceMs(20);
   fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000, 0x99);
   clock_.advanceMs(20);
@@ -119,7 +87,6 @@ TEST_F(RenderedPose, SaysWhenAnotherSpaceWasUsed) {
 
 TEST_F(RenderedPose, TheLastFramesAreWrittenAtTheStop) {
   start();
-  clock_.waitForSleepers(2);
   clock_.advanceMs(20);
   for (int i = 0; i < 5; ++i) fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000 + i);
   EXPECT_EQ(stopAndRead().times.size(), 5u);
@@ -127,7 +94,6 @@ TEST_F(RenderedPose, TheLastFramesAreWrittenAtTheStop) {
 
 TEST_F(RenderedPose, FramesThatFindNoRoomAreCounted) {
   start();
-  clock_.waitForSleepers(2);
   clock_.advanceMs(20);
   for (int i = 0; i < 100; ++i) fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000 + i);
   clock_.advanceMs(20);
@@ -139,12 +105,10 @@ TEST_F(RenderedPose, FramesThatFindNoRoomAreCounted) {
 
 TEST_F(RenderedPose, NothingWaitsBeforeARecordingOrForAnOldSession) {
   start();
-  clock_.waitForSleepers(2);
   clock_.advanceMs(20);
   stopAndRead();
   for (int i = 0; i < 10; ++i) fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000 + i);
   start();
-  clock_.waitForSleepers(2);
   clock_.advanceMs(20);
   fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000);
   fake_xr::setHandles(0x88);
@@ -155,7 +119,6 @@ TEST_F(RenderedPose, NothingWaitsBeforeARecordingOrForAnOldSession) {
 
 TEST_F(RenderedPose, IsHandedOverFromTheAppsRenderThread) {
   start(ML2REC_XR_RENDERED_POSE | ML2REC_XR_EYE_GAZE);
-  clock_.waitForSleepers(2);
   std::thread render([&] {
     fake_xr::ForbidCalls forbid;
     for (int i = 0; i < 2000; ++i) fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000 + i);
@@ -164,13 +127,9 @@ TEST_F(RenderedPose, IsHandedOverFromTheAppsRenderThread) {
   for (int i = 0; i < 50; ++i) clock_.advanceMs(4);
   render.join();
   clock_.advanceMs(40);
-  ml2rec_stream_stats st{};
-  for (int32_t i = 0; i < ml2rec_session_stream_count(s_); ++i) {
-    char label[64];
-    ml2rec_session_stream_label(s_, i, label, sizeof(label));
-    if (std::string(label) == "rendered_pose") ml2rec_session_get_stats(s_, i, &st);
-  }
+  const ml2rec_stream_stats st = stats();
   EXPECT_GT(st.frames_written, 0u);
+  EXPECT_EQ(st.frames_in, 2000u);
   EXPECT_EQ(st.frames_in, st.frames_written + st.frames_dropped);
   stopAndRead();
 }
