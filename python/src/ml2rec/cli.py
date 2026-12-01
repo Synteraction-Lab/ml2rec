@@ -7,7 +7,18 @@ import sys
 
 from . import check as check_mod
 from .export import WRITERS, export_tables
+from .gaze import UnsupportedError
+from .mp4 import export_mp4
 from .reader import Recording
+
+
+def _open(args) -> Recording:
+    rec = Recording(args.path)
+    have = [s.label for s in rec.streams]
+    missing = [label for label in args.streams or [] if label not in have]
+    if missing:
+        raise SystemExit(f"ml2rec: no stream {', '.join(missing)}; have {', '.join(have)}")
+    return rec
 
 
 def cmd_info(args) -> int:
@@ -35,7 +46,18 @@ def cmd_check(args) -> int:
 
 
 def cmd_export(args) -> int:
-    for path in export_tables(Recording(args.path), args.out_dir, args.format, args.streams):
+    for path in export_tables(_open(args), args.out_dir, args.format, args.streams):
+        print(path)
+    return 0
+
+
+def cmd_export_mp4(args) -> int:
+    rec = _open(args)
+    try:
+        paths = export_mp4(rec, args.out_dir, args.streams, args.gaze)
+    except UnsupportedError as e:
+        raise SystemExit(f"ml2rec: {e}") from e
+    for path in paths:
         print(path)
     return 0
 
@@ -69,6 +91,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--format", choices=sorted(WRITERS), default="csv")
     p.add_argument("--streams", nargs="+", help="default: all")
     p.set_defaults(func=cmd_export)
+    p = sub.add_parser("export-mp4", help="write each video as an MP4 and a table of frame times")
+    p.add_argument("path")
+    p.add_argument("out_dir")
+    p.add_argument("--streams", nargs="+", help="default: all videos")
+    p.add_argument(
+        "--gaze", action="store_true", help="draw the gaze point in, which encodes the video again"
+    )
+    p.set_defaults(func=cmd_export_mp4)
     p = sub.add_parser("view", help="open the recording in Rerun")
     p.add_argument("path")
     p.add_argument("--max-frames", type=int, default=0, help="0 = all")
