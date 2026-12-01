@@ -1,0 +1,174 @@
+"""Resampling a stream onto other times, such as another stream's.
+
+Values are interpolated only between two valid samples that follow each other no further apart than
+a maximum gap. Anything else gives no value: there is no extrapolation, and no interpolation across
+invalid samples or gaps.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import NamedTuple
+
+import numpy as np
+
+from .reader import Recording
+
+# Wider than the jitter of a steady stream, narrower than one missing sample.
+DEFAULT_GAP_PERIODS = 1.5
+# XrSpaceLocationFlags: orientation and position valid, then tracked.
+HEAD_VALID_AND_TRACKED = 0xF
+
+
+class Resampled(NamedTuple):
+    """Values at the asked times, and which of them there are.
+
+    The others are NaN, or 0 and False in columns that cannot hold NaN.
+    """
+
+    values: np.ndarray
+    valid: np.ndarray
+
+
+def linear(t_ns, values, at_ns, max_gap_ns: int, valid=None) -> Resampled:
+    """Interpolates linearly, component by component."""
+    values = np.asarray(values, dtype=np.float64)
+    i, j, f, ok = _bracket(t_ns, at_ns, max_gap_ns, valid)
+    f = f.reshape(-1, *[1] * (values.ndim - 1))
+    out = np.full((len(i), *values.shape[1:]), np.nan)
+    out[ok] = (values[i] * (1 - f) + values[j] * f)[ok]
+    return Resampled(out, ok)
+
+
+def slerp(t_ns, qxyzw, at_ns, max_gap_ns: int, valid=None) -> Resampled:
+    """Interpolates unit quaternions (n, 4) at constant turn rate, the short way round."""
+    q = np.asarray(qxyzw, dtype=np.float64)
+    i, j, f, ok = _bracket(t_ns, at_ns, max_gap_ns, valid)
+    a, b = q[i], q[j]
+    dot = np.sum(a * b, axis=1)
+    b = np.where(dot[:, None] < 0, -b, b)
+    angle = np.arccos(np.clip(np.abs(dot), -1, 1))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        wa, wb = np.sin((1 - f) * angle) / np.sin(angle), np.sin(f * angle) / np.sin(angle)
+    near = angle < 1e-6  # where the sines lose their digits, a straight line is the same
+    wa, wb = np.where(near, 1 - f, wa), np.where(near, f, wb)
+    mixed = a * wa[:, None] + b * wb[:, None]
+    out = np.full((len(i), 4), np.nan)
+    out[ok] = (mixed / np.linalg.norm(mixed, axis=1, keepdims=True))[ok]
+    return Resampled(out, ok)
+
+
+def as_of(t_ns, values, at_ns, max_gap_ns: int, valid=None) -> Resampled:
+    """The last sample at or before each time, if it is valid and not older than the gap."""
+    values = np.asarray(values)
+    t, at = np.asarray(t_ns, dtype=np.int64), np.asarray(at_ns, dtype=np.int64)
+    i, ok = _last_at_or_before(t, at)
+    ok = ok & (at - t[i] <= max_gap_ns)
+    if valid is not None:
+        ok &= np.asarray(valid, bool)[i]
+    out = np.full((len(i), *values.shape[1:]), np.nan if values.dtype.kind == "f" else 0)
+    out = out.astype(values.dtype)
+    out[ok] = values[i][ok]
+    return Resampled(out, ok)
+
+
+def resample(
+    rec: Recording, label: str, column: str, at_ns, max_gap_ns: int | None = None
+) -> Resampled:
+    """A stream's column at other times: `resample(rec, "eye_gaze", ..., rec.times_ns("rgb_cv"))`.
+
+    Quaternions are interpolated by `slerp`, other floats by `linear` (directions keep unit length)
+    and the rest by `as_of`. Uses the column's own times, which for the pupils, for example, are
+    not those of the gaze, and its own valid flags. `max_gap_ns` defaults to 1.5 median periods.
+    """
+    table = rec.samples(label)
+    values = np.asarray(table[column])
+    t, valid = column_times_ns(rec, label, column), column_valid(rec, label, column)
+    order = np.argsort(t, kind="stable")  # a pupil sample read twice has slightly earlier times
+    t, values, valid = t[order], values[order], valid[order]
+    if max_gap_ns is None:
+        max_gap_ns = round(DEFAULT_GAP_PERIODS * float(np.median(np.diff(t)))) if len(t) > 1 else 0
+    if values.dtype.kind != "f":
+        return as_of(t, values, at_ns, max_gap_ns, valid)
+    if "qxyzw" in column:
+        return slerp(t, values, at_ns, max_gap_ns, valid)
+    out = linear(t, values, at_ns, max_gap_ns, valid)
+    if "direction_in_" in column:
+        return Resampled(out.values / np.linalg.norm(out.values, axis=1, keepdims=True), out.valid)
+    return out
+
+
+# Columns that have their own time or valid flag: stream, column, time column, flag.
+_COLUMNS = [
+    ("eye_gaze", r"(left/|right/)(openness|eye_in_skull_xy)", r"\1geometric_timestamp_ns",
+     r"\1geometric_valid"),
+    ("eye_gaze", r"(left/|right/)pupil_diameter", r"\1pupil_timestamp_ns", r"\1pupil_valid"),
+    ("eye_gaze", r"(left/|right/)(confidence|.*_in_head.*)", r"\1pose_timestamp_ns",
+     r"\1pose_valid"),
+    ("eye_gaze", r"fixation_.*", None, "fixation_valid"),
+    ("eye_gaze", r"gaze_.*_in_world.*", None, "gaze_in_world_valid"),
+    ("eye_gaze", r"gaze_(confidence|.*_in_head.*)", None, "gaze_valid"),
+    ("gaze_behavior", r"amplitude|direction|velocity", None, "meta_valid"),
+    ("gaze_behavior", r"behavior_type|onset_timestamp_ns|duration_s", None, "valid"),
+    ("rendered_pose", r"T_world_.*", None, "in_app_space"),
+    ("rgb_.*", r"T_mlworld_camera_.*", None, "pose_valid"),
+    ("rgb_.*", r"intrinsics_image_size_px|focal_length_px|principal_point_px|field_of_view_deg"
+     r"|distortion_.*", None, "intrinsics_valid"),
+]  # fmt: skip
+
+
+def _find(label: str, column: str) -> tuple[str | None, str | None]:
+    for stream, pattern, time, flag in _COLUMNS:
+        m = re.fullmatch(pattern, column)
+        if m and re.fullmatch(stream, label):
+            return m.expand(time) if time else None, m.expand(flag)
+    return None, None
+
+
+def column_times_ns(rec: Recording, label: str, column: str) -> np.ndarray:
+    """The times a column's values belong to."""
+    time, _ = _find(label, column)
+    return rec.samples(label)[time] if time else rec.times_ns(label)
+
+
+def column_valid(rec: Recording, label: str, column: str) -> np.ndarray:
+    """Which of a column's values the headset marked valid."""
+    table = rec.samples(label)
+    if label == "head_pose":
+        if column.startswith("T_world_head"):
+            return head_tracked(table)
+        if "velocity_in_world" in column:
+            # XrSpaceVelocityFlags: linear, angular.
+            flag = 1 if "linear" in column else 2
+            return (table["xr_result"] >= 0) & ((table["xr_velocity_flags"] & flag) != 0)
+    _, flag = _find(label, column)
+    return np.asarray(table[flag], bool) if flag else np.ones(len(rec.times_ns(label)), bool)
+
+
+def head_tracked(table: dict) -> np.ndarray:
+    """Which head poses are valid and tracked."""
+    tracked = (table["xr_location_flags"] & HEAD_VALID_AND_TRACKED) == HEAD_VALID_AND_TRACKED
+    return tracked & (table["xr_result"] >= 0)
+
+
+def _last_at_or_before(t: np.ndarray, at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    if len(t) == 0:
+        raise ValueError("no samples")
+    if np.any(np.diff(t) < 0):
+        raise ValueError("the samples are not in time order")
+    i = np.searchsorted(t, at, side="right") - 1
+    return np.maximum(i, 0), i >= 0
+
+
+def _bracket(t_ns, at_ns, max_gap_ns: int, valid):
+    """The samples around each time, how far between them it lies, and whether both can be used."""
+    t, at = np.asarray(t_ns, dtype=np.int64), np.asarray(at_ns, dtype=np.int64)
+    ok = np.ones(len(t), bool) if valid is None else np.asarray(valid, bool)
+    i, inside = _last_at_or_before(t, at)
+    j = np.minimum(i + 1, len(t) - 1)
+    exact = t[i] == at
+    gap = t[j] - t[i]
+    between = (j > i) & ok[j] & (gap <= max_gap_ns)
+    f = np.where(exact, 0.0, (at - t[i]) / np.maximum(gap, 1))
+    j = np.where(exact, i, j)
+    return i, j, f, inside & ok[i] & (exact | between)
