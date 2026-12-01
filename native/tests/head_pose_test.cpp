@@ -44,13 +44,14 @@ TEST_F(HeadPose, IsEvenlySpacedAndInThePast) {
     start(rateHz);
     clock_.advanceMs(10000);
     EXPECT_EQ(stats().frames_dropped, 0u) << rateHz;
+    const int64_t stopped = ml2rec_clock_monotonic_ns();
     const Poses p = stopAndRead();
     const double rate = rateHz != 0 ? rateHz : 60;
     EXPECT_EQ(p.nominalRateHz, rate);
-    ASSERT_NEAR(static_cast<double>(p.times.size()), 9.9 * rate, 1 + 0.003 * rate);
+    ASSERT_NEAR(static_cast<double>(p.times.size()), 10 * rate, 1 + 0.003 * rate);
     for (size_t i = 0; i < p.times.size(); ++i) {
       if (i > 0) EXPECT_NEAR(p.times[i] - p.times[i - 1], 1e9 / rate, 1);
-      EXPECT_GE(p.queries[i] - p.times[i], 100000000);
+      if (p.queries[i] < stopped) EXPECT_GE(p.queries[i] - p.times[i], 100000000);
       EXPECT_LE(p.queries[i] - p.times[i], 112000000) << rate;
       EXPECT_EQ(p.xrTimes[i] - p.times[i], fake_xr::gXrOffsetNs);
       // The pose of the time asked for.
@@ -60,13 +61,23 @@ TEST_F(HeadPose, IsEvenlySpacedAndInThePast) {
   }
 }
 
-TEST_F(HeadPose, StartsWithTheRecording) {
+TEST_F(HeadPose, CoversTheRecordingFromStartToStop) {
   const int64_t started = ml2rec_clock_monotonic_ns();
   start(60);
   clock_.advanceMs(1000);
+  const int64_t stopped = ml2rec_clock_monotonic_ns();
   const Poses p = stopAndRead();
   ASSERT_FALSE(p.times.empty());
   EXPECT_LT(p.times.front() - started, 16700000);
+  EXPECT_LT(stopped - p.times.back(), 16700000);
+  EXPECT_LE(p.times.back(), stopped);
+}
+
+TEST_F(HeadPose, StopsWithoutASession) {
+  start(60);
+  clock_.advanceMs(1000);
+  fake_xr::setHandles(0);
+  EXPECT_LE(stopAndRead().times.size(), 60u);
 }
 
 TEST_F(HeadPose, SaysItIsRunningAtTheLowestRate) {

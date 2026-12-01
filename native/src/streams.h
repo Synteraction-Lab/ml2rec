@@ -52,6 +52,7 @@ class HeadPoseStream : public StreamBase, public Sampled {
  public:
   explicit HeadPoseStream(double rateHz);
   int start() override;
+  void stopSource() override;
   int64_t sample(const SampleTime& now) override;
 
  protected:
@@ -60,6 +61,8 @@ class HeadPoseStream : public StreamBase, public Sampled {
  private:
   // The first pose is the one of this moment.
   void startGrid(const SampleTime& now);
+  // Reads the poses up to a time, or some of them: then it returns true.
+  bool readUntil(const SampleTime& now, int64_t lastTNs);
   int64_t timeOf(int64_t index) const;
   void write(const XrHeadSample& sample, int64_t tNs, int64_t queryTNs);
 

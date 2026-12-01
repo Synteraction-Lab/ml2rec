@@ -168,7 +168,7 @@ their `label`.
 | Field | Type | Notes |
 |---|---|---|
 | `nominal_rate_hz` | float64 | The poses are this far apart exactly. |
-| `query_delay_s` | float64 | Each pose is asked for at least this long after its time. |
+| `query_delay_s` | float64 | Each pose is asked for at least this long after its time, except those of this long before a stop. |
 
 ### HeadPose (version 2)
 

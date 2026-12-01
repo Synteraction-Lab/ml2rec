@@ -195,10 +195,10 @@ TEST(Session, WritesEveryStreamAndReadsBack) {
     }
   }
   EXPECT_GE(count(vrs::RecordableTypeId::GazeRecordableClass, "magicleap2/gaze_behavior"), 1);
-  // Evenly spaced, up to 100 ms before the stop.
+  // Evenly spaced, up to the stop.
   const int headRecords = count(vrs::RecordableTypeId::PoseRecordableClass, "magicleap2/head");
-  EXPECT_GE(headRecords, 60 * (seconds - 0.1) - 4);
-  EXPECT_LE(headRecords, 60 * (seconds - 0.1) + 1);
+  EXPECT_GE(headRecords, 60 * seconds - 4);
+  EXPECT_LE(headRecords, 60 * seconds + 1);
   EXPECT_EQ(count(vrs::RecordableTypeId::RgbCameraRecordableClass, "magicleap2/rgb_cv"), 30);
   EXPECT_EQ(count(vrs::RecordableTypeId::EventRecordableClass, "ml2rec/unity_frame"), 30);
   EXPECT_GE(count(vrs::RecordableTypeId::TimeRecordableClass, "magicleap2/time"), 4);

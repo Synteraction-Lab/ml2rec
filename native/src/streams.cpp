@@ -195,12 +195,26 @@ void HeadPoseStream::startGrid(const SampleTime& now) {
   next_ = 0;
 }
 
+// The sampler has ended. The last poses are asked for now, younger than the others: later, after a
+// camera has closed, they would be too old.
+void HeadPoseStream::stopSource() {
+  const SampleTime now = SampleTime::now();
+  if (now.xrTime > 0 && now.generation == generation_) {
+    while (readUntil(now, now.tNs)) {
+    }
+  }
+}
+
 int64_t HeadPoseStream::sample(const SampleTime& now) {
   if (now.generation != generation_) {
     startGrid(now);  // the new session knows no times from before it
   }
+  return readUntil(now, now.tNs - kHeadPoseDelayNs) ? now.tNs : kWithAnyWake;
+}
+
+bool HeadPoseStream::readUntil(const SampleTime& now, int64_t lastTNs) {
   int reads = 0;
-  for (; timeOf(next_) <= now.tNs - kHeadPoseDelayNs; ++next_) {
+  for (; timeOf(next_) <= lastTNs; ++next_) {
     const int64_t tNs = timeOf(next_);
     const int64_t ageNs = now.tNs - tNs;
     if (ageNs > kHeadPoseMaxAgeNs) {
@@ -209,7 +223,7 @@ int64_t HeadPoseStream::sample(const SampleTime& now) {
       continue;
     }
     if (reads++ == kHeadPoseReads) {
-      return now.tNs;
+      return true;
     }
     XrReader& xr = XrReader::get();
     const int64_t queryTNs = monotonicNs();
@@ -222,7 +236,7 @@ int64_t HeadPoseStream::sample(const SampleTime& now) {
     counters_.framesIn++;
     write(sample, tNs, queryTNs);
   }
-  return kWithAnyWake;
+  return false;
 }
 
 void HeadPoseStream::write(const XrHeadSample& s, int64_t tNs, int64_t queryTNs) {
