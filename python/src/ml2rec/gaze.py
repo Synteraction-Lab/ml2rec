@@ -113,6 +113,49 @@ def gaze_in_video(
         "principal_point_px",
         "distortion_k1_k2_p1_p2_k3",
     )
+    T_world_camera = _camera_in_world(rec, label, output, T_world_head, T_mlworld_head)
+    t = rec.times_ns(label)
+    rays = gaze_in_world(rec, min_confidence, max_gap_ns)
+    gap = default_gap_ns(rays.t_ns) if max_gap_ns is None else max_gap_ns
+    origin = linear(rays.t_ns, rays.origin_m, t, gap, rays.valid).values
+    toward = direction(rays.t_ns, rays.direction, t, gap, rays.valid).values
+    if distance_m is None:
+        distance = _vergence_distance_m(rec, t, gap)
+        reliable = distance <= RELIABLE_VERGENCE_M
+    else:
+        distance = np.broadcast_to(np.asarray(distance_m, dtype=np.float64), len(t)).copy()
+        reliable = np.isfinite(distance)
+    point_in_world = origin + toward * distance[:, None]
+
+    point = T_world_camera.inverse().points(point_in_world)
+    point[~column_valid(rec, label, "focal_length_px")] = np.nan
+    pixel, flag = _project_by_frame(rec, label, point)
+    return GazePoints(t, pixel, flag, distance, reliable)
+
+
+def camera_in_world(
+    rec: Recording,
+    label: str,
+    T_world_head: Pose | None = None,
+    T_mlworld_head: Pose | None = None,
+) -> Pose:
+    """The camera's pose in `world` at each frame of `rgb_cv` or `rgb_mr`; NaN where it is unknown.
+
+    It is recorded in `mlworld`. What links that to `world` is the head's pose in both at the
+    exposure, one per frame; by default they are read from the recording.
+    """
+    output = f"the camera of {label} in world"
+    _require(rec, output, label, "T_mlworld_camera_txyz_m", "T_mlworld_camera_qxyzw")
+    return _camera_in_world(rec, label, output, T_world_head, T_mlworld_head)
+
+
+def _camera_in_world(
+    rec: Recording,
+    label: str,
+    output: str,
+    T_world_head: Pose | None,
+    T_mlworld_head: Pose | None,
+) -> Pose:
     video = rec.table(label)
     links = []
     for name, given in (("T_world_head", T_world_head), ("T_mlworld_head", T_mlworld_head)):
@@ -127,27 +170,10 @@ def gaze_in_video(
         if len(links[-1].qxyzw) != len(video["capture_timestamp_ns"]):
             raise ValueError(f"{name} must have one pose per frame of {label}")
     T_world_head, T_mlworld_head = links
-
-    t = rec.times_ns(label)
-    rays = gaze_in_world(rec, min_confidence, max_gap_ns)
-    gap = default_gap_ns(rays.t_ns) if max_gap_ns is None else max_gap_ns
-    origin = linear(rays.t_ns, rays.origin_m, t, gap, rays.valid).values
-    toward = direction(rays.t_ns, rays.direction, t, gap, rays.valid).values
-    if distance_m is None:
-        distance = _vergence_distance_m(rec, t, gap)
-        reliable = distance <= RELIABLE_VERGENCE_M
-    else:
-        distance = np.broadcast_to(np.asarray(distance_m, dtype=np.float64), len(t)).copy()
-        reliable = np.isfinite(distance)
-    point_in_world = origin + toward * distance[:, None]
-
     T_mlworld_camera = Pose.from_columns(video, "T_mlworld_camera")
-    T_world_camera = T_world_head @ T_mlworld_head.inverse() @ T_mlworld_camera
-    point = T_world_camera.inverse().points(point_in_world)
-    has_camera = column_valid(rec, label, "T_mlworld_camera_qxyzw")
-    point[~(has_camera & column_valid(rec, label, "focal_length_px"))] = np.nan
-    pixel, flag = _project_by_frame(rec, label, point)
-    return GazePoints(t, pixel, flag, distance, reliable)
+    known = column_valid(rec, label, "T_mlworld_camera_qxyzw")
+    T_mlworld_camera.txyz_m[~known], T_mlworld_camera.qxyzw[~known] = np.nan, np.nan
+    return T_world_head @ T_mlworld_head.inverse() @ T_mlworld_camera
 
 
 def camera_model(rec: Recording, label: str, frame: int) -> CameraModel:

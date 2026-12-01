@@ -4,15 +4,23 @@ import numpy as np
 import pytest
 from synthetic_gaze import (
     FIXATION_M,
+    HEAD_CAMERA,
     about_y,
     expected_pixel,
     projecting_head,
     record_link,
+    repeated,
     turning_head,
 )
 
 from ml2rec import Recording
-from ml2rec.gaze import UnsupportedError, camera_model, gaze_in_video, gaze_in_world
+from ml2rec.gaze import (
+    UnsupportedError,
+    camera_in_world,
+    camera_model,
+    gaze_in_video,
+    gaze_in_world,
+)
 from ml2rec.geometry import Pose, ProjectionFlag, multiply
 
 
@@ -213,3 +221,19 @@ def test_gaze_in_video_names_what_is_missing(rec):
     del v["T_mlworld_camera_txyz_m"]
     with pytest.raises(UnsupportedError, match="T_mlworld_camera_txyz_m in the stream rgb_cv"):
         gaze_in_video(rec, "rgb_cv", world_head, mlworld_head)
+
+
+def test_the_camera_in_world(rec):
+    world_head, mlworld_head = projecting_head(rec)
+    record_link(rec, world_head, mlworld_head)
+    rec.table("rgb_cv")["pose_valid"][30] = False
+    camera = camera_in_world(rec, "rgb_cv")
+    expected = world_head @ repeated(HEAD_CAMERA, 90)
+    others = np.arange(90) != 30
+    np.testing.assert_allclose(camera.txyz_m[others], expected.txyz_m[others], atol=1e-9)
+    np.testing.assert_allclose(camera.qxyzw[others], expected.qxyzw[others], atol=1e-9)
+    assert np.isnan(camera.txyz_m[30]).all() and np.isnan(camera.qxyzw[30]).all()
+    with pytest.raises(
+        UnsupportedError, match="camera of rgb_mr in world needs .* no T_world_head"
+    ):
+        camera_in_world(rec, "rgb_mr")
