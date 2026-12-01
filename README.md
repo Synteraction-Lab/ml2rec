@@ -21,7 +21,7 @@ Made for HCI research: eye-tracking studies, mixed reality interaction, usabilit
 - **Hardware-encoded video.** H.265 on the AMD encoder, up to 40 Mb/s per stream. Going from 4.7 to 40 Mb/s added no measurable CPU load.
 - **The real world and the mixed reality view, together.** Record the clean camera image and what the wearer actually saw, with virtual content, at the same time.
 - **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. Projecting gaze onto the video: 🚧 v0.1.
-- **Customizable.** Choose streams, resolution, frame rate, bitrate and mixed reality mode, and add your own tags. Presets, an Inspector config and custom event streams: 🚧 v0.1.
+- **Customizable.** Start from a preset, choose streams, resolution, frame rate, bitrate and mixed reality mode, and add your own tags. An Inspector config and custom event streams: 🚧 v0.1.
 - **A toolchain, not just a recorder.** Read recordings as NumPy arrays, query by time, decode exact frames, check data quality with `ml2rec check` and replay in [Rerun](https://rerun.io) with `ml2rec view`.
 
 ## Sensors
@@ -39,14 +39,10 @@ Build the native library once with `unity/build_native.sh`, then use the package
 ```csharp
 using System.IO;
 using Ml2Rec;
-using Ml2Rec.Native;
 using UnityEngine;
 
 var recorder = new Recorder();
-recorder.EnableXrStreams(XrStreams.All); // gaze, gaze behavior, head pose
-recorder.EnableImu(); // accelerometers and gyroscopes
-recorder.AddVideo(VideoOptions.Cv());    // real world
-recorder.AddVideo(VideoOptions.Mr());    // mixed reality
+recorder.Configure(RecordingConfig.FromPreset("cv_mr")); // gaze, head pose, IMU, both videos
 recorder.Start(Path.Combine(Application.persistentDataPath, "recording.vrs"));
 gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
 // ...
@@ -75,7 +71,8 @@ image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
 **v0.1**
 - [ ] Gaze projected onto video
 - [ ] Stream resampling and sync in Python
-- [ ] Presets and Inspector configuration
+- [x] Presets
+- [ ] Inspector configuration
 - [ ] Event API and live data access for your app
 - [ ] Full Rerun viewer and MP4 export
 
