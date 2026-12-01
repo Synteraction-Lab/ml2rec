@@ -7,6 +7,7 @@
 //     streams=cv,mr              which RGB streams (default cv,mr)
 //     width, height, fps, bitrate, duration (s), target (0/1)
 //     rendered=1                 the rendered pose stream
+//     imu=0                      no headset IMU (default on)
 //     headrate                   head poses per second (default 60)
 //     text=0                     no text while recording, unless something fails
 //     repeat=N                   N recordings in a row, in recording_00.vrs and so on
@@ -177,6 +178,7 @@ namespace Ml2Rec.DeviceTest
             XrStreams streams = XrStreams.All;
             if (ArgI("rendered", 0) != 0) streams |= XrStreams.RenderedPose;
             recorder.EnableXrStreams(streams);
+            if (ArgI("imu", 1) != 0) recorder.EnableImu();
             recorder.SetHeadPoseRate(ArgF("headrate", 60));
             string rgb = Arg("rgb", "camera2");
             if (rgb != "none")
@@ -378,7 +380,7 @@ namespace Ml2Rec.DeviceTest
         static readonly string[] Keys =
         {
             "mode", "rgb", "streams", "width", "height", "fps", "bitrate",
-            "duration", "repeat", "phase", "rendered", "headrate", "target", "text", "cues", "quit",
+            "duration", "repeat", "phase", "rendered", "imu", "headrate", "target", "text", "cues", "quit",
         };
 
         // adb shell am start ... -e key value passes string extras.

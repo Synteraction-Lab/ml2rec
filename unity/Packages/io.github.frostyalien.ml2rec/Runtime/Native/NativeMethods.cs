@@ -30,6 +30,7 @@ namespace Ml2Rec.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_set_tag(IntPtr session, [MarshalAs(UnmanagedType.LPStr)] string key, [MarshalAs(UnmanagedType.LPStr)] string value);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_enable_xr_streams(IntPtr session, uint flags);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_set_head_pose_rate(IntPtr session, double rateHz);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_enable_imu(IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_add_video(IntPtr session, ref VideoConfig config, out int stream);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_start(IntPtr session, [MarshalAs(UnmanagedType.LPStr)] string path);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_stop(IntPtr session);

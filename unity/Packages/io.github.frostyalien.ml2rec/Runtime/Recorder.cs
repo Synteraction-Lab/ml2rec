@@ -70,6 +70,9 @@ namespace Ml2Rec
         /// <summary>Head poses per second, 1 to 1000. 60 by default.</summary>
         public void SetHeadPoseRate(double hz) => Check(NativeMethods.ml2rec_session_set_head_pose_rate(session, hz), "set_head_pose_rate");
 
+        /// <summary>The headset's accelerometers and gyroscopes, left and right, at 1024 Hz.</summary>
+        public void EnableImu() => Check(NativeMethods.ml2rec_session_enable_imu(session), "enable_imu");
+
         public int AddVideo(in VideoOptions o)
         {
             if (o.BitrateBps < 0) throw new ArgumentOutOfRangeException(nameof(o), o.BitrateBps, "BitrateBps must not be negative");
