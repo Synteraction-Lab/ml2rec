@@ -1,4 +1,4 @@
-"""Time queries with projectaria_tools' semantics."""
+"""Time queries with projectaria_tools' semantics, and the clocks times can be given in."""
 
 from __future__ import annotations
 
@@ -7,7 +7,19 @@ import enum
 import numpy as np
 
 
+class TimeDomain(enum.Enum):
+    """A clock. The value names the stream that links it to the recording's own clock."""
+
+    MONOTONIC = "MONOTONIC"  # CLOCK_MONOTONIC on the headset, the recording's own clock
+    BOOTTIME = "BOOTTIME"
+    UTC = "REALTIME"
+    XR = "XR_TIME"
+    UNITY = "UNITY_REALTIME"  # Time.realtimeSinceStartupAsDouble
+
+
 class TimeQuery(enum.Enum):
+    """Which sample a time asks for."""
+
     BEFORE = "before"  # the last sample at or before t
     AFTER = "after"  # the first sample at or after t
     CLOSEST = "closest"
@@ -37,15 +49,11 @@ def interpolate_pairs(src_ns: np.ndarray, dst_ns: np.ndarray, t_ns: np.ndarray) 
 
     Interpolates between bracketing pairs and extrapolates with the nearest pair's offset.
     """
-    src = np.asarray(src_ns, dtype=np.float64)
-    dst = np.asarray(dst_ns, dtype=np.float64)
-    t = np.asarray(t_ns, dtype=np.float64)
+    src = np.asarray(src_ns, dtype=np.int64)
+    t = np.asarray(t_ns, dtype=np.int64)
     if len(src) == 0:
         raise ValueError("no time pairs")
-    if len(src) == 1:
-        return (t + (dst[0] - src[0])).astype(np.int64)
-    out = np.interp(t, src, dst)
-    lo, hi = t < src[0], t > src[-1]
-    out[lo] = t[lo] + (dst[0] - src[0])
-    out[hi] = t[hi] + (dst[-1] - src[-1])
-    return np.rint(out).astype(np.int64)
+    # A float holds UTC in nanoseconds only to 256 ns, so it only ever holds differences.
+    offset = np.asarray(dst_ns, dtype=np.int64) - src
+    change = np.interp(t - src[0], src - src[0], offset - offset[0])
+    return t + offset[0] + np.rint(change).astype(np.int64)

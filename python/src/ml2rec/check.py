@@ -188,8 +188,8 @@ def _check_lag(rec: Recording, label: str, r: StreamResult, thresholds: dict) ->
 
 def _check_clock(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
     """A clock that steps (UTC set by the network) makes conversions wrong around the step."""
-    mono, other = rec.time_pairs(label.removeprefix("time_"))
-    steps = np.abs(np.diff(np.asarray(other) - np.asarray(mono))) * 1e-6
+    t = rec.table(label)
+    steps = np.abs(np.diff(t["domain_timestamp_ns"] - t["monotonic_timestamp_ns"])) * 1e-6
     count = int(np.sum(steps > thresholds["clock_step_ms"]))
     if count:
         r.flag("WARN", f"the clock stepped {count} times, by up to {steps.max():.0f} ms")

@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pyvrs
 
-from .timequery import TimeQuery, index_at, interpolate_pairs
+from .timequery import TimeDomain, TimeQuery, index_at, interpolate_pairs
 from .video import VideoDecoder
 
 
@@ -56,6 +56,7 @@ class Recording:
         self._reader = pyvrs.SyncVRSReader(str(self.path))
         self._tables: dict[str, dict] = {}
         self._samples: dict[str, dict] = {}
+        self._pairs: dict[TimeDomain, tuple[np.ndarray, np.ndarray]] = {}
 
     @cached_property
     def file_tags(self) -> dict:
@@ -147,20 +148,30 @@ class Recording:
 
     # ---- Time -------------------------------------------------------------------------------
 
-    def time_pairs(self, domain: str) -> tuple[np.ndarray, np.ndarray]:
-        t = self.table(f"time_{domain}")
+    def time_pairs(self, domain: TimeDomain) -> tuple[np.ndarray, np.ndarray]:
+        """The recorded (monotonic, domain) times of a clock."""
+        t = self.table(f"time_{domain.value}")
         return t["monotonic_timestamp_ns"], t["domain_timestamp_ns"]
 
-    def to_monotonic(self, domain: str, t_ns) -> np.ndarray:
+    def to_monotonic(self, domain: TimeDomain, t_ns) -> np.ndarray:
+        """Times of another clock on the recording's own."""
         mono, other = self._conversion_pairs(domain)
         return interpolate_pairs(other, mono, np.atleast_1d(t_ns))
 
-    def from_monotonic(self, domain: str, t_ns) -> np.ndarray:
+    def from_monotonic(self, domain: TimeDomain, t_ns) -> np.ndarray:
+        """Times of the recording on another clock."""
         mono, other = self._conversion_pairs(domain)
         return interpolate_pairs(mono, other, np.atleast_1d(t_ns))
 
-    def _conversion_pairs(self, domain: str) -> tuple[np.ndarray, np.ndarray]:
-        if domain != "UNITY_REALTIME" or not self.has("unity_frame"):
+    def _conversion_pairs(self, domain: TimeDomain) -> tuple[np.ndarray, np.ndarray]:
+        if domain not in self._pairs:
+            self._pairs[domain] = self._find_conversion_pairs(domain)
+        return self._pairs[domain]
+
+    def _find_conversion_pairs(self, domain: TimeDomain) -> tuple[np.ndarray, np.ndarray]:
+        if domain is TimeDomain.MONOTONIC:
+            return np.zeros(1, np.int64), np.zeros(1, np.int64)
+        if domain is not TimeDomain.UNITY or not self.has("unity_frame"):
             return self.time_pairs(domain)
         t = self.table("unity_frame")
         mono = t.get("capture_timestamp_ns")

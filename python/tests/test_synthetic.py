@@ -6,6 +6,7 @@ from synthetic_clips import read_code
 
 from ml2rec.check import check
 from ml2rec.reader import Recording
+from ml2rec.timequery import TimeDomain
 
 
 def test_streams_and_tags(synthetic):
@@ -66,7 +67,7 @@ def test_the_index_counts_every_record(synthetic):
 def test_xr_time_pairs_convert_back(synthetic):
     rec = Recording(synthetic)
     g = rec.table("eye_gaze")
-    mono = rec.to_monotonic("XR_TIME", g["tracker_xr_time_ns"])
+    mono = rec.to_monotonic(TimeDomain.XR, g["tracker_xr_time_ns"])
     np.testing.assert_allclose(mono, g["tracker_timestamp_ns"], atol=1e4)
 
 
