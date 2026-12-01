@@ -68,8 +68,8 @@ class CheckResult:
         return json.dumps(asdict(self), indent=2)
 
 
-# Streams with as many samples, and as late, as something happens.
-IRREGULAR = ("calibration", "events")
+# Streams that say nothing for seconds: something has to happen, or they are slow.
+IRREGULAR = ("calibration", "device_status", "events")
 IMU_MEASUREMENTS = ("acceleration_m_per_s2", "angular_velocity_rad_per_s")
 
 

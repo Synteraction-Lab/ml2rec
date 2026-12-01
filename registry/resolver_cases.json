@@ -16,6 +16,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -26,6 +27,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -44,6 +46,7 @@
           "time_BOOTTIME": {},
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -52,6 +55,7 @@
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -93,6 +97,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -103,6 +108,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -132,6 +138,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -142,6 +149,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -183,6 +191,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -193,6 +202,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -230,6 +240,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -240,6 +251,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -258,6 +270,7 @@
           "time_BOOTTIME": {},
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -266,6 +279,7 @@
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -292,6 +306,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -303,6 +318,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -325,6 +341,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -335,6 +352,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.eye_gaze"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],
@@ -425,6 +443,7 @@
           "time_REALTIME": {},
           "time_UNITY_REALTIME": {},
           "time_XR_TIME": {},
+          "device_status": {},
           "events": {},
           "stats": {}
         },
@@ -434,6 +453,7 @@
           {"stream": "time_REALTIME", "reason": "in every recording"},
           {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
           {"stream": "time_XR_TIME", "reason": "streams.head_pose"},
+          {"stream": "device_status", "reason": "in every recording"},
           {"stream": "events", "reason": "in every recording"},
           {"stream": "stats", "reason": "in every recording"}
         ],

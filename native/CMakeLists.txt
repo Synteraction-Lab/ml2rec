@@ -41,6 +41,7 @@ set(ML2REC_SYSTEM_SOURCES
 )
 set(ML2REC_SOURCES
   src/capi.cpp
+  src/device_status.cpp
   src/config.cpp
   src/sampler.cpp
   src/session.cpp
@@ -59,6 +60,7 @@ set(ML2REC_SOURCES
 if(ANDROID)
   set(ML2REC_PLATFORM_SOURCES
     src/android/media_codec_encoder.cpp
+    src/android/android_status.cpp
     src/android/camera2_source.cpp
     src/android/ml_perception.cpp
     src/android/sensor_queues.cpp
@@ -88,7 +90,7 @@ if(ML2REC_BUILD_TESTS)
   include(GoogleTest)
   # The core with a clock that tests can drive, and a fake camera and encoder.
   add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} tests/manual_clock.cpp
-    tests/fake_file.cpp tests/fake_video.cpp tests/fake_sensors.cpp)
+    tests/fake_device_status.cpp tests/fake_file.cpp tests/fake_video.cpp tests/fake_sensors.cpp)
   target_include_directories(ml2rec_test_core PUBLIC include src tests)
   target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC)
   target_compile_options(ml2rec_test_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -104,6 +106,7 @@ if(ML2REC_BUILD_TESTS)
     tests/config_test.cpp
     tests/writer_backlog_test.cpp
     tests/monotonic_condition_test.cpp
+    tests/device_status_test.cpp
     tests/events_test.cpp
     tests/eye_sampling_test.cpp
     tests/file_sync_test.cpp

@@ -167,6 +167,23 @@ class CalibrationStream : public StreamBase, public Ticked {
   layout::Calibration data_;
 };
 
+// The battery, the thermal status, the dimmer and the free storage, every few seconds.
+class DeviceStatusStream : public StreamBase, public Ticked {
+ public:
+  static constexpr int kInterval = 5;  // ticks: seconds
+
+  DeviceStatusStream();
+  void join(StreamHost& host) override;
+  void updateHealth(int64_t) override {}  // slower than what it looks for
+  void tick(When when) override;
+  void tickFailed() override { fail(); }
+
+ private:
+  std::string path_;
+  int ticks_ = 0;
+  layout::DeviceStatus data_;
+};
+
 // What the app marks, and what happens to it.
 class EventStream : public StreamBase {
  public:

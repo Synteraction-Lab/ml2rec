@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "ml2rec/ml2rec.h"
@@ -52,6 +53,7 @@ struct StreamHost {
   std::vector<FrameDriven*>& frameDriven;
   const std::vector<std::unique_ptr<StreamBase>>& streams;
   std::function<uint64_t()> writerQueueBytes;
+  std::string path;  // of the file
   EventStream* events = nullptr;  // the stream that takes the app's events sets it
 };
 

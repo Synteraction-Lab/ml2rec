@@ -106,7 +106,7 @@ int Session::start(const std::string& path) {
 int Session::startStreams(const std::string& path) {
   const int64_t t0 = monotonicNs();
   StreamHost host{sampler_, sensors_, ticked_, frameDriven_, streams_,
-                  [this] { return writer_.getBackgroundThreadQueueByteSize(); }};
+                  [this] { return writer_.getBackgroundThreadQueueByteSize(); }, path};
   for (auto& s : streams_) {
     s->setConfigTime(t0);
     s->setBacklog(&backlog_);

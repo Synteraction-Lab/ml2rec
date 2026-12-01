@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "clock.h"
+#include "device_status.h"
 
 namespace ml2rec {
 
@@ -409,6 +410,37 @@ void CalibrationStream::write(const XrUserState& state) {
   data_.headsetFit.set(state.headsetFit);
   data_.eyeCalibration.set(state.eyeCalibration);
   writeData(state.tNs, data_);
+}
+
+// ---- Device status ----------------------------------------------------------------------------
+
+DeviceStatusStream::DeviceStatusStream()
+    : StreamBase(RecordableTypeId::EventRecordableClass, "magicleap2/device_status", "device_status", kMonotonic) {
+  addLayout(Record::Type::DATA, data_);
+}
+
+void DeviceStatusStream::join(StreamHost& host) {
+  host.ticked.push_back(this);
+  path_ = host.path;
+}
+
+void DeviceStatusStream::tick(When) {
+  if (ticks_++ % kInterval != 0) {
+    return;
+  }
+  const int64_t tNs = monotonicNs();
+  const DeviceStatus s = readDeviceStatus();
+  counters_.framesIn++;
+  data_.captureTimestampNs.set(tNs);
+  data_.batteryPercent.set(s.batteryPercent);
+  data_.batteryTemperatureDegC.set(s.batteryTemperatureDegC);
+  data_.batteryVoltageV.set(s.batteryVoltageV);
+  data_.batteryCurrentA.set(s.batteryCurrentA);
+  data_.plugged.set(s.plugged);
+  data_.thermalStatus.set(s.thermalStatus);
+  data_.dimmerLevel.set(s.dimmerLevel);
+  data_.freeStorageBytes.set(freeStorageBytes(path_.c_str()));
+  writeData(tNs, data_);
 }
 
 // ---- Events -----------------------------------------------------------------------------------

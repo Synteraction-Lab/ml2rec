@@ -47,6 +47,7 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `calibration` | 320-n | `magicleap2/calibration` | none | `Calibration` (one when the recording starts, then one for each change) |
+| `device_status` | 320-n | `magicleap2/device_status` | none | `DeviceStatus` (every 5 s) |
 | `events` | 320-n | `ml2rec/events` | none | `Event` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
 
@@ -326,3 +327,19 @@ As `ImuAccelerometer`.
 | `capture_timestamp_ns` | int64 | When the app polled the change, so up to a frame late; OpenXR's own event time is not usable. |
 | `headset_fit` | uint8 | 0 unknown, 1 not worn, 2 good, 3 bad (`XrHeadsetFitStatusML`) |
 | `eye_calibration` | uint8 | 0 unknown, 1 none, 2 coarse, 3 fine (`XrEyeCalibrationStatusML`) |
+
+### DeviceStatus (version 1)
+
+NaN or -1 for what the device does not say.
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 |  |
+| `battery_percent` | float32 |  |
+| `battery_temperature_deg_c` | float32 |  |
+| `battery_voltage_v` | float32 |  |
+| `battery_current_a` | float32 | Into the battery: negative while it is used. |
+| `plugged` | int32 | Android's: 0 no, 1 charger, 2 USB |
+| `thermal_status` | int32 | Android's: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown |
+| `dimmer_level` | int32 | The global dimmer, 0 to 255, as the system setting `global_dimmer_level` says. Whether it follows a dimmer that an app sets is not known. |
+| `free_storage_bytes` | int64 | Where the recording is written. |

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "clock.h"
+#include "device_status.h"
 #include "ml2rec/ml2rec.h"
 #include "session.h"
 #include "xr_reader.h"
@@ -115,6 +116,13 @@ ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* outXr, int64_t* out
     ml2rec::XrReader::get().predictedDisplayTime(&xrTime, &tNs);
     if (outXr) *outXr = xrTime;
     if (outTNs) *outTNs = tNs;
+    return ML2REC_OK;
+  });
+}
+
+ML2REC_API int32_t ml2rec_android_set_context(void* javaVm, void* context) {
+  return guarded("android_set_context", [&] {
+    ml2rec::setAndroidContext(javaVm, context);
     return ML2REC_OK;
   });
 }

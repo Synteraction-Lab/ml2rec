@@ -38,6 +38,10 @@ namespace Ml2Rec
             if (!NativeMethods.Available) throw new PlatformNotSupportedException("ml2rec runs on Magic Leap 2 only");
             string abi = NativeMethods.CheckAbi();
             if (abi != null) throw new InvalidOperationException("ml2rec ABI mismatch: " + abi);
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using (AndroidJavaObject context = UnityEngine.Android.AndroidApplication.currentContext.Call<AndroidJavaObject>("getApplicationContext"))
+                NativeMethods.ml2rec_android_set_context(AndroidJNI.GetJavaVM(), context.GetRawObject());
+#endif
             Check(NativeMethods.ml2rec_session_create(out session), "create");
         }
 

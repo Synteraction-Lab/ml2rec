@@ -154,6 +154,14 @@
       "rate_hz": 1,
       "bytes_per_sample": 16
     },
+    "device_status": {
+      "vrs_class": 320,
+      "flavor": "magicleap2/device_status",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "rate_hz": 0.2,
+      "bytes_per_sample": 48
+    },
     "events": {
       "vrs_class": 320,
       "flavor": "ml2rec/events",

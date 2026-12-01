@@ -292,4 +292,18 @@ struct Calibration : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
+struct DeviceStatus : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceValue<float> batteryPercent{"battery_percent"};
+  vrs::DataPieceValue<float> batteryTemperatureDegC{"battery_temperature_deg_c"};
+  vrs::DataPieceValue<float> batteryVoltageV{"battery_voltage_v"};
+  vrs::DataPieceValue<float> batteryCurrentA{"battery_current_a"};
+  vrs::DataPieceValue<int32_t> plugged{"plugged"};
+  vrs::DataPieceValue<int32_t> thermalStatus{"thermal_status"};
+  vrs::DataPieceValue<int32_t> dimmerLevel{"dimmer_level"};
+  vrs::DataPieceValue<int64_t> freeStorageBytes{"free_storage_bytes"};
+  vrs::AutoDataLayoutEnd end;
+};
+
 }  // namespace ml2rec::layout

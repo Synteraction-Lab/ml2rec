@@ -1,9 +1,13 @@
 // Host builds have no encoder, camera or sensors; only frames the caller encoded are accepted.
 #include "ml_time.h"
 #include "sensor_platform.h"
+#include "device_status.h"
 #include "video_platform.h"
 
 namespace ml2rec {
+
+DeviceStatus readDeviceStatus() { return {}; }
+void setAndroidContext(void*, void*) {}
 
 std::unique_ptr<Encoder> createEncoder() { return nullptr; }
 std::unique_ptr<Camera> createCamera(CameraListener&, const VideoConfig&) { return nullptr; }

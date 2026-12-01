@@ -73,6 +73,9 @@ ML2REC_API int32_t ml2rec_xr_set_handles(const ml2rec_xr_handles* handles);
 /* Latest predicted display time seen by the hook, as XrTime and as t_ns (0 if unknown). */
 ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* out_xr_time, int64_t* out_t_ns);
 
+/* The Java VM and an android.content.Context, for the device status. Once, on a thread that the VM knows. */
+ML2REC_API int32_t ml2rec_android_set_context(void* java_vm, void* context);
+
 /* ---- Session ------------------------------------------------------------------------------ */
 
 ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out_session);

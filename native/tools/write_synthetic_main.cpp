@@ -73,6 +73,7 @@ int main(int argc, char** argv) {
           test_config::kCalibration)
       .imu()
       .stream("events")
+      .stream("device_status")
       .video(test_config::kCv, "encoded", 640, 480, fps);
   if (!mr.empty()) config.video(test_config::kMr, "encoded", 640, 480, fps);
   check(config.apply(s), "configure");
