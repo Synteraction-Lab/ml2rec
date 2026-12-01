@@ -19,6 +19,7 @@ std::optional<Options> gOptions;  // set while the fakes are installed
 std::vector<std::string> gEvents;
 std::atomic<int> gViolations{0};
 std::atomic<int> gEncodersWithInput{0};
+std::atomic<int> gDequeues{0};
 
 Options options() {
   std::lock_guard<std::mutex> lock(gMutex);
@@ -88,6 +89,7 @@ class FakeEncoder : public ml2rec::Encoder {
   }
 
   ml2rec::EncoderOutput dequeue(int64_t timeoutUs) override {
+    ++gDequeues;
     if (timeoutUs < 0) ++gViolations;  // Android waits for ever
     const Options opt = options();
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -219,6 +221,7 @@ Install::Install(const Options& options) {
   gEvents.clear();
   gViolations = 0;
   gEncodersWithInput = 0;
+  gDequeues = 0;
 }
 
 Install::~Install() {
@@ -232,6 +235,7 @@ std::vector<std::string> events() {
 }
 
 int violations() { return gViolations; }
+int dequeues() { return gDequeues; }
 
 bool installed() {
   std::lock_guard<std::mutex> lock(gMutex);

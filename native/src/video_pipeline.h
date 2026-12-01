@@ -53,6 +53,7 @@ class VideoPipeline : private CameraListener {
   };
   std::atomic<State> state_{State::kNew};
   std::atomic<bool> encoderFailed_{false};
+  std::atomic<int64_t> giveUpNs_{0};  // set once the input has ended: stop waiting for end-of-stream
   std::thread drainThread_;
   std::thread cameraStart_;
 };

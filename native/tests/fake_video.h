@@ -33,5 +33,7 @@ class Install {
 // What the cameras and encoders were told to do, in order, such as "rgb_cv camera closed".
 std::vector<std::string> events();
 int violations();
+// How often encoders were asked for output.
+int dequeues();
 
 }  // namespace fake_video

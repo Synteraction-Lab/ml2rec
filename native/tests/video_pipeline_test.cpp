@@ -130,6 +130,33 @@ TEST_F(VideoPipeline, RecordsTwoCameras) {
   }
 }
 
+// Waking for nothing costs the main app.
+TEST_F(VideoPipeline, AsksForOutputOncePerFrame) {
+  fake_video::Install fakes;
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(2000);
+  EXPECT_GE(stats(0).frames_written, 58u);
+  EXPECT_LE(fake_video::dequeues(), 63);
+  stopWhileTimeGoesOn(clock);
+}
+
+TEST_F(VideoPipeline, WritesAFrameWhenItComes) {
+  fake_video::Install fakes;
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  for (int i = 0; i < 30; ++i) {
+    clock.advanceMs(34);
+    EXPECT_EQ(stats(0).frames_in, stats(0).frames_written);
+  }
+  EXPECT_GE(stats(0).frames_written, 28u);
+  stopWhileTimeGoesOn(clock);
+}
+
 TEST_F(VideoPipeline, StopsWhileACameraIsOpening) {
   fake_video::Options options;
   options.cameraOpenNs = 800000000;
@@ -406,7 +433,7 @@ TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {
   clock.advanceMs(500);
   const int ms = stopWhileTimeGoesOn(clock);
   EXPECT_GE(ms, 1900);
-  EXPECT_LE(ms, 6000);  // the file closes in real time, while simulated time goes on
+  EXPECT_LE(ms, 2300);  // the file closes in real time, while simulated time goes on
 }
 
 }  // namespace

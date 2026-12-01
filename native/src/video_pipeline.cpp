@@ -1,5 +1,6 @@
 #include "video_pipeline.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 
@@ -14,7 +15,8 @@ namespace {
 
 // A Camera2 capture result can arrive after its encoded frame; wait this long for it.
 constexpr std::chrono::milliseconds kCaptureResultWait{200};
-constexpr int64_t kOutputWaitUs = 10000;
+// AMediaCodec_dequeueOutputBuffer returns as soon as there is output.
+constexpr int64_t kOutputWaitUs = 100000;
 // How long the last output may take once the input has ended.
 constexpr int64_t kEndOfStreamWaitNs = 2000000000LL;
 
@@ -85,6 +87,7 @@ void VideoPipeline::stopInput() {
   if (state_ == State::kRunning) {
     // The drain thread then writes everything up to end-of-stream.
     encoder_->endInput();
+    giveUpNs_ = monotonicNs() + kEndOfStreamWaitNs;
     state_ = State::kInputEnded;
   }
 }
@@ -165,16 +168,17 @@ void VideoPipeline::drainLoop() {
   prepareMlPerception();
   const auto metaWait = stream_.source() == ML2REC_SOURCE_CAMERA2 ? kCaptureResultWait
                                                                 : std::chrono::milliseconds(0);
-  int64_t giveUpNs = 0;  // set once the input has ended: stop waiting for end-of-stream then
   while (true) {
-    const EncoderOutput out = encoder_->dequeue(kOutputWaitUs);
-    if (state_ == State::kInputEnded && giveUpNs == 0) {
-      giveUpNs = monotonicNs() + kEndOfStreamWaitNs;
+    int64_t waitUs = kOutputWaitUs;
+    if (const int64_t giveUpNs = giveUpNs_; giveUpNs != 0) {
+      const int64_t leftNs = giveUpNs - monotonicNs();
+      if (leftNs <= 0) {  // a negative wait would never end
+        LOGW("%s: no end-of-stream from the encoder", stream_.label().c_str());
+        break;
+      }
+      waitUs = std::min(waitUs, leftNs / 1000 + 1);
     }
-    if (giveUpNs != 0 && monotonicNs() > giveUpNs) {
-      LOGW("%s: no end-of-stream from the encoder", stream_.label().c_str());
-      break;
-    }
+    const EncoderOutput out = encoder_->dequeue(waitUs);
     if (out.kind == EncoderOutput::Kind::kNone) {
       continue;
     }
