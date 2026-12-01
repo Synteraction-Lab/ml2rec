@@ -12,6 +12,7 @@
 namespace ml2rec {
 
 class EventStream;
+class GazeRing;
 class Sampler;
 class SensorThread;
 class StreamBase;
@@ -54,7 +55,9 @@ struct StreamHost {
   const std::vector<std::unique_ptr<StreamBase>>& streams;
   std::function<uint64_t()> writerQueueBytes;
   std::string path;  // of the file
-  EventStream* events = nullptr;  // the stream that takes the app's events sets it
+  // The stream that has one sets it.
+  EventStream* events = nullptr;
+  GazeRing* gaze = nullptr;
 };
 
 }  // namespace ml2rec

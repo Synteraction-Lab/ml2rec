@@ -591,6 +591,45 @@ TEST(Session, AFailedStartLeavesRoomForAnother) {
   std::remove(path.c_str());
 }
 
+TEST(Session, TellsTheRateAndTheGapsOfAStream) {
+  ml2rec::ManualClock clock;
+  const std::string path = tempPath("ml2rec_health");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(kEncodedCv.apply(s), ML2REC_OK);
+  ml2rec_health health{};
+  EXPECT_EQ(ml2rec_session_get_health(s, &health), ML2REC_ERR_STATE);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(1);
+  const auto frames = [&](int n, double periodMs) {
+    for (int i = 0; i < n; ++i) {
+      writeEncoded(s, 0, 1000);
+      clock.advanceNs(static_cast<int64_t>(periodMs * 1e6));
+    }
+  };
+  const auto stats = [&] {
+    ml2rec_stream_stats st{};
+    ml2rec_session_get_stats(s, 0, &st);
+    return st;
+  };
+  frames(90, 1000.0 / 30);
+  EXPECT_NEAR(stats().rate_hz, 30, 1.1);
+  EXPECT_EQ(stats().gaps, 0u);
+  frames(1, 1000.0 / 30 * 1.6);
+  frames(1, 1000.0 / 30 * 1.4);
+  frames(1, 500);
+  frames(30, 1000.0 / 30);
+  EXPECT_EQ(stats().gaps, 2u);  // after the frames that were 1.6 periods and 500 ms apart
+  clock.advanceMs(2100);
+  EXPECT_EQ(stats().rate_hz, 0);
+  EXPECT_EQ(ml2rec_session_get_health(s, &health), ML2REC_OK);
+  EXPECT_EQ(health.writer_limit_bytes, 256ull << 20);
+  EXPECT_EQ(health.file_failed, 0u);
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
+}
+
 TEST(Session, IsConfiguredOnceBeforeTheStart) {
   const std::string path = tempPath("ml2rec_state");
   ml2rec_session* s = nullptr;

@@ -194,6 +194,30 @@ namespace Ml2Rec
             return s;
         }
 
+        /// <summary>How far the file's writer is behind. False when not recording.</summary>
+        public bool TryGetHealth(out Health health) => NativeMethods.ml2rec_session_get_health(session, out health) == (int)Status.Ok;
+
+        /// <summary>The newest gaze sample, about 20 ms old. False if there is none. Any thread; allocates nothing.</summary>
+        public bool TryGetLatestGaze(out GazeSample sample)
+        {
+            NativeGazeSample n;
+            bool ok = NativeMethods.ml2rec_session_latest_gaze(session, &n) == (int)Status.Ok;
+            sample = ok ? GazeSample.From(n) : default;
+            return ok;
+        }
+
+        /// <summary>
+        /// The gaze at a time in the last two seconds, such as a frame's, between the samples around it.
+        /// False if they are missing, invalid or too far apart: nothing is guessed.
+        /// </summary>
+        public bool TryGetGazeAt(long tNs, out GazeSample sample)
+        {
+            NativeGazeSample n;
+            bool ok = NativeMethods.ml2rec_session_gaze_at(session, tNs, &n) == (int)Status.Ok;
+            sample = ok ? GazeSample.From(n) : default;
+            return ok;
+        }
+
         /// <summary>
         /// Stops capture and closes the file, blocking for most of a second when cameras run.
         /// </summary>
@@ -274,7 +298,43 @@ namespace Ml2Rec
     {
         public Recorder Recorder;
 
-        void Update() => Recorder?.WriteFrame();
+        /// <summary>A new gaze sample, at most once per frame: the newest.</summary>
+        public event Action<GazeSample> GazeArrived;
+
+        /// <summary>A stream's state changed: its label, the state before and the state now. Checked once a second.</summary>
+        public event Action<string, StreamState, StreamState> StreamChanged;
+
+        long lastGazeNs;
+        double nextCheck;
+        StreamState[] states = Array.Empty<StreamState>();
+
+        void Update()
+        {
+            if (Recorder == null) return;
+            Recorder.WriteFrame();
+            if (GazeArrived != null && Recorder.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
+            {
+                lastGazeNs = gaze.TNs;
+                GazeArrived(gaze);
+            }
+            if (StreamChanged != null && Recorder.IsRunning && Time.realtimeSinceStartupAsDouble >= nextCheck)
+            {
+                nextCheck = Time.realtimeSinceStartupAsDouble + 1;
+                CheckStreams();
+            }
+        }
+
+        void CheckStreams()
+        {
+            int count = Recorder.StreamCount;
+            if (states.Length != count) states = new StreamState[count];
+            for (int i = 0; i < count; ++i)
+            {
+                StreamState before = states[i], now = Recorder.GetStats(i).State;
+                states[i] = now;
+                if (now != before) StreamChanged(Recorder.GetLabel(i), before, now);
+            }
+        }
 
         void OnApplicationPause(bool paused) => Recorder?.NoteState(paused ? "pause" : "resume");
 

@@ -27,6 +27,8 @@ struct StreamCounters {
   std::atomic<uint64_t> framesDropped{0};
   std::atomic<uint64_t> bytesWritten{0};
   std::atomic<int64_t> lastTNs{0};
+  std::atomic<uint64_t> gaps{0};
+  std::atomic<float> rateHz{0};
   std::atomic<uint32_t> state{0};
 
   void fill(ml2rec_stream_stats* out) const {
@@ -35,8 +37,9 @@ struct StreamCounters {
     out->frames_dropped = framesDropped.load();
     out->bytes_written = bytesWritten.load();
     out->last_t_ns = lastTNs.load();
+    out->gaps = gaps.load();
+    out->rate_hz = rateHz.load();
     out->state = state.load();
-    out->reserved0 = 0;
   }
 };
 
@@ -73,6 +76,15 @@ class StreamBase : public vrs::Recordable {
   void fail() { counters_.state = ML2REC_STREAM_FAILED; }
 
   // Called about once a second while recording, by one thread. Finds a stream that stopped writing.
+  void updateRate(int64_t nowNs) {
+    const uint64_t written = counters_.framesWritten.load();
+    if (rateNs_ != 0 && nowNs > rateNs_) {
+      counters_.rateHz = static_cast<float>(static_cast<double>(written - rateWritten_) * 1e9 /
+                                            static_cast<double>(nowNs - rateNs_));
+    }
+    rateWritten_ = written;
+    rateNs_ = nowNs;
+  }
   virtual void updateHealth(int64_t nowNs) {
     const uint64_t written = counters_.framesWritten.load();
     if (written != healthWritten_) {
@@ -139,6 +151,9 @@ class StreamBase : public vrs::Recordable {
     const vrs::DataSource source(layout, chunks...);
     createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
     backlog_->added(source.getDataSize());
+    if (periodNs_ > 0 && counters_.lastTNs > 0 && tNs - counters_.lastTNs > periodNs_ * 3 / 2) {
+      ++counters_.gaps;
+    }
     counters_.framesWritten += samples;  // before the state: see updateHealth()
     changeState(ML2REC_STREAM_WAITING, ML2REC_STREAM_RUNNING);
     changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
@@ -155,7 +170,13 @@ class StreamBase : public vrs::Recordable {
     if (counters_.state.load() == from) counters_.state.compare_exchange_strong(from, to);
   }
 
+  // Of a stream whose records are evenly spaced; a record half a period late is a gap.
+  void setPeriodNs(int64_t ns) { periodNs_ = ns; }
+
   WriterBacklog* backlog_ = nullptr;
+  int64_t periodNs_ = 0;
+  int64_t rateNs_ = 0;
+  uint64_t rateWritten_ = 0;
   int64_t configTNs_ = 0;
   double configTimeS_ = 0;
   uint64_t healthWritten_ = 0;

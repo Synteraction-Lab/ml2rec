@@ -51,8 +51,36 @@ namespace Ml2Rec.Native
         public ulong FramesDropped;
         public ulong BytesWritten;
         public long LastTNs;
+        /// <summary>Times that a sample came much later than the stream's rate says.</summary>
+        public ulong Gaps;
+        /// <summary>Samples written per second, over the last second.</summary>
+        public float RateHz;
         public StreamState State;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Health
+    {
+        /// <summary>Bytes due to be written and not written yet.</summary>
+        public ulong WriterBacklogBytes;
+        /// <summary>From here on video is dropped.</summary>
+        public ulong WriterLimitBytes;
+        public uint FileFailed;
         public uint Reserved0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct NativeGazeSample
+    {
+        public long TNs;
+        public fixed float OriginInHeadM[3];
+        public fixed float DirectionInHead[3];
+        public fixed float OriginInWorldM[3];
+        public fixed float DirectionInWorld[3];
+        public fixed float Openness[2];
+        public fixed float PupilDiameter[2];
+        public uint Flags;
+        public uint Confidence;
     }
 
     [StructLayout(LayoutKind.Sequential)]

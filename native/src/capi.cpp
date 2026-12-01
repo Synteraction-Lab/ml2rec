@@ -86,6 +86,10 @@ ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
       return sizeof(ml2rec_stream_stats);
     case ML2REC_STRUCT_XR_HANDLES:
       return sizeof(ml2rec_xr_handles);
+    case ML2REC_STRUCT_HEALTH:
+      return sizeof(ml2rec_health);
+    case ML2REC_STRUCT_GAZE_SAMPLE:
+      return sizeof(ml2rec_gaze_sample);
     default:
       return 0;
   }
@@ -230,6 +234,21 @@ ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out) {
   if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_get_stats", s, [&] { return s->impl.stats(stream, out); });
+}
+
+ML2REC_API int32_t ml2rec_session_get_health(ml2rec_session* s, ml2rec_health* out) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_get_health", s, [&] { return s->impl.health(out); });
+}
+
+ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sample* out) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_latest_gaze", s, [&] { return s->impl.latestGaze(out); });
+}
+
+ML2REC_API int32_t ml2rec_session_gaze_at(ml2rec_session* s, int64_t tNs, ml2rec_gaze_sample* out) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_gaze_at", s, [&] { return s->impl.gazeAt(tNs, out); });
 }
 
 }  // extern "C"

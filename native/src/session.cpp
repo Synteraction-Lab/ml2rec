@@ -114,6 +114,7 @@ int Session::startStreams(const std::string& path) {
     writer_.addRecordable(s.get());
   }
   events_ = host.events;
+  gaze_ = host.gaze;
   for (const auto& [key, value] : tags_) {
     writer_.setTag(key, value);
   }
@@ -237,6 +238,7 @@ void Session::housekeeping() {
   while (!stopHousekeeping_.waitForNs(1000000000LL)) {
     if (state_ == State::kRunning) {  // streams that are stopping give no data, rightly
       for (auto& s : streams_) {
+        s->updateRate(monotonicNs());
         s->updateHealth(monotonicNs());
       }
     }
@@ -331,6 +333,40 @@ int Session::stats(int32_t stream, ml2rec_stream_stats* out) {
   }
   streams_[stream]->counters().fill(out);
   return ML2REC_OK;
+}
+
+int Session::health(ml2rec_health* out) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return ML2REC_ERR_STATE;
+  }
+  *out = {};
+  out->writer_backlog_bytes = backlog_.bytes();
+  out->writer_limit_bytes = backlog_.videoLimitBytes();
+  out->file_failed = fileFailed_ ? 1 : 0;
+  return ML2REC_OK;
+}
+
+int Session::latestGaze(ml2rec_gaze_sample* out) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return ML2REC_ERR_STATE;
+  }
+  if (gaze_ == nullptr) {
+    return ML2REC_ERR_UNSUPPORTED;
+  }
+  return gaze_->latest(out) ? ML2REC_OK : ML2REC_ERR_STATE;
+}
+
+int Session::gazeAt(int64_t tNs, ml2rec_gaze_sample* out) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return ML2REC_ERR_STATE;
+  }
+  if (gaze_ == nullptr) {
+    return ML2REC_ERR_UNSUPPORTED;
+  }
+  return gaze_->at(tNs, out) ? ML2REC_OK : ML2REC_ERR_STATE;
 }
 
 }  // namespace ml2rec

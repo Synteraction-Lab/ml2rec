@@ -114,6 +114,8 @@ namespace Ml2Rec.DeviceTest
             // them. The control allocates on purpose, to show that the measure sees it.
             report.Append(CallBytes("WriteFrame", 2000, () => recorder.WriteFrame()));
             report.Append(CallBytes("GetStats", 2000, () => recorder.GetStats(0)));
+            report.Append(CallBytes("TryGetLatestGaze", 2000, () => recorder.TryGetLatestGaze(out _)));
+            report.Append(CallBytes("TryGetGazeAt", 2000, () => recorder.TryGetGazeAt(Clock.NowNs - 100000000, out _)));
             report.Append(CallBytes("Mark", 2000, () => recorder.Mark("heap", "{\"n\": 1}")));
             report.Append(CallBytes("a span", 2000, () => recorder.EndSpan(recorder.BeginSpan("heap"))));
             report.Append(CallBytes("control: new byte[100]", 2000, () => { allocated = new byte[100]; }));
@@ -211,6 +213,7 @@ namespace Ml2Rec.DeviceTest
             Log($"start: {startStatus} {NativeMethods.LastError()} took {startMs:F0} ms");
             var driver = gameObject.AddComponent<RecorderDriver>();
             driver.Recorder = recorder;
+            driver.StreamChanged += (label, before, now) => Log($"{label}: {before} -> {now}");
             startedAt = Time.realtimeSinceStartupAsDouble;
             long span = recorder.BeginSpan("test", "{\"file\": \"" + file + "\"}");
             var sb = new StringBuilder(256);
@@ -242,6 +245,8 @@ namespace Ml2Rec.DeviceTest
                 Show(problem || ArgI("text", 1) != 0 ? sb.ToString() : "");
                 yield return new WaitForSeconds(0.5f);
             }
+            Log($"gaze {recorder.TryGetLatestGaze(out GazeSample gaze)}, {(Clock.NowNs - gaze.TNs) * 1e-6:F1} ms old; 100 ms back {recorder.TryGetGazeAt(Clock.NowNs - 100000000, out _)}; " +
+                $"writer {recorder.TryGetHealth(out Health health)}, {health.WriterBacklogBytes} bytes behind; clock to display {(Clock.PredictedDisplayTimeNs - Clock.NowNs) * 1e-6:F1} ms");
             recorder.Mark("stopping", null, Clock.PredictedDisplayTimeNs);
             recorder.EndSpan(span);
             string problems = FinalStats();
@@ -294,7 +299,7 @@ namespace Ml2Rec.DeviceTest
             {
                 string label = recorder.GetLabel(i);
                 StreamStats st = recorder.GetStats(i);
-                sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} bytes {st.BytesWritten} state {st.State}\n");
+                sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} gaps {st.Gaps} rate {st.RateHz:F1} bytes {st.BytesWritten} state {st.State}\n");
                 if (st.State == StreamState.Failed || st.State == StreamState.Lost || st.FramesWritten == 0) problems.Add(label);
             }
             Log("final stats\n" + sb);

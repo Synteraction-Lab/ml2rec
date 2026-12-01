@@ -48,6 +48,7 @@ VideoStream::VideoStream(const VideoConfig& config)
                  config.kind == VideoKind::kRgbMr ? "rgb_mr" : "rgb_cv",
                  config.source == VideoSource::kCamera2 ? "MLTIME" : "CALLER"),
       cfg_(config) {
+  setPeriodNs(static_cast<int64_t>(1e9 / cfg_.fps));
   setCompression(vrs::CompressionPreset::None);  // already compressed
   setTag("capture_source", sourceName(cfg_.source));
   setTag("timestamp_meaning", "CLOCK_MONOTONIC; capture_time_source says what moment");

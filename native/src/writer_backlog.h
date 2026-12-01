@@ -31,6 +31,7 @@ class WriterBacklog {
   bool videoMayWrite() const { return bytes_.load() <= limits_.videoBytes; }
   bool smallMayWrite() const { return bytes_.load() <= limits_.smallBytes; }
   uint64_t bytes() const { return bytes_.load(); }
+  uint64_t videoLimitBytes() const { return limits_.videoBytes; }
   // A record was handed to the writer. Any thread; never waits.
   void added(uint64_t bytes) { added_.fetch_add(bytes); }
 

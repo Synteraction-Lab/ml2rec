@@ -23,6 +23,7 @@ constexpr char kMonotonic[] = "MONOTONIC";
 // The eye tracker keeps only its latest sample, and when that sample becomes available jitters by several
 // milliseconds. Polling at the tracker's own 60 Hz reads some samples twice and misses the next.
 constexpr int64_t kEyePollNs = 2000000;
+constexpr int64_t kTrackerPeriodNs = 1000000000LL / 60;
 
 // A head pose is asked for this long after its time, when it is no longer a prediction...
 constexpr int64_t kHeadPoseDelayNs = 100000000;
@@ -43,6 +44,7 @@ EyeGazeStream::EyeGazeStream()
   setTag("units_unverified", "pupil_diameter, openness, eye_in_skull_xy");
   addLayout(Record::Type::CONFIGURATION, config_);
   addLayout(Record::Type::DATA, data_);
+  setPeriodNs(kTrackerPeriodNs);
   config_.eyeWidthMax.set(layout::kNaNf);
   config_.eyeHeightMax.set(layout::kNaNf);
 }
@@ -124,6 +126,21 @@ void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
   data_.geometricXrResult.set(s.geometricResult);
   data_.pupilXrResult.set(s.pupilResult);
   writeData(tNs, data_);
+
+  ml2rec_gaze_sample live{};
+  live.t_ns = tNs;
+  const auto copy = [](const Vec3f& v, float* out) { out[0] = v.x, out[1] = v.y, out[2] = v.z; };
+  copy(s.gaze.position, live.origin_in_head_m);
+  copy(forward(s.gaze.orientation), live.direction_in_head);
+  copy(s.worldOrigin, live.origin_in_world_m);
+  copy(s.worldDirection, live.direction_in_world);
+  for (int i = 0; i < 2; ++i) {
+    live.openness[i] = s.openness[i];
+    live.pupil_diameter[i] = s.pupilDiameter[i];
+  }
+  live.flags = (s.gaze.valid ? ML2REC_GAZE_VALID : 0u) | (s.worldValid ? ML2REC_GAZE_IN_WORLD_VALID : 0u);
+  live.confidence = s.gaze.confidence;
+  ring_.add(live);
 }
 
 // ---- Gaze behaviour ---------------------------------------------------------------------------
@@ -133,6 +150,7 @@ GazeBehaviorStream::GazeBehaviorStream()
                  "gaze_behavior", kXrTime) {
   setTag("units_unverified", "amplitude, direction, velocity");
   addLayout(Record::Type::DATA, data_);
+  setPeriodNs(kTrackerPeriodNs);
 }
 
 int64_t GazeBehaviorStream::sample(const SampleTime& now) {
@@ -172,6 +190,7 @@ HeadPoseStream::HeadPoseStream(double rateHz)
       rateHz_(rateHz) {
   setTag("pose", "T_world_head: OpenXR VIEW space located in the app space, right-handed, metres");
   setTag("timestamp_meaning", "the time the pose was located at, which had passed by then");
+  setPeriodNs(static_cast<int64_t>(1e9 / rateHz_));
   addLayout(Record::Type::CONFIGURATION, config_);
   addLayout(Record::Type::DATA, data_);
 }

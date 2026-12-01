@@ -48,6 +48,8 @@ enum ml2rec_struct_id {
   ML2REC_STRUCT_FRAME_INPUT = 4,
   ML2REC_STRUCT_STREAM_STATS = 5,
   ML2REC_STRUCT_XR_HANDLES = 6,
+  ML2REC_STRUCT_HEALTH = 7,
+  ML2REC_STRUCT_GAZE_SAMPLE = 8,
 };
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t struct_id);
 
@@ -204,9 +206,17 @@ typedef struct ml2rec_stream_stats {
   uint64_t frames_dropped;    /* dropped anywhere (no input buffer, unmatched output, backlog) */
   uint64_t bytes_written;     /* the records' contents, before compression */
   int64_t last_t_ns;
+  uint64_t gaps;              /* times that a sample came much later than the stream's rate says */
+  float rate_hz;              /* samples written per second, over the last second */
   uint32_t state;             /* ml2rec_stream_state */
-  uint32_t reserved0;
 } ml2rec_stream_stats;
+
+typedef struct ml2rec_health {
+  uint64_t writer_backlog_bytes; /* due to be written and not written yet, about once a second */
+  uint64_t writer_limit_bytes; /* video is dropped from here on */
+  uint32_t file_failed;        /* 1 once a write has failed */
+  uint32_t reserved0;
+} ml2rec_health;
 
 /* Every stream of the session, indexed 0 to count - 1, once it is configured. */
 ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s);
@@ -215,6 +225,35 @@ ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream
                                                uint32_t capacity);
 ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out_stats);
+
+/* ERR_STATE when not recording. */
+ML2REC_API int32_t ml2rec_session_get_health(ml2rec_session* s, ml2rec_health* out_health);
+
+/* ---- Live samples --------------------------------------------------------------------------
+ * Any thread; copies and never waits for a sensor. Directions and positions have OpenXR's axes. */
+
+enum ml2rec_gaze_flags {
+  ML2REC_GAZE_VALID = 1u << 0,
+  ML2REC_GAZE_IN_WORLD_VALID = 1u << 1,
+};
+
+typedef struct ml2rec_gaze_sample {
+  int64_t t_ns;                  /* the tracker's sample time */
+  float origin_in_head_m[3];
+  float direction_in_head[3];
+  float origin_in_world_m[3];    /* in the app space */
+  float direction_in_world[3];
+  float openness[2];             /* left, right */
+  float pupil_diameter[2];
+  uint32_t flags;                /* ml2rec_gaze_flags */
+  uint32_t confidence;           /* 0 low, 1 medium, 2 high */
+} ml2rec_gaze_sample;
+
+/* The newest sample. ERR_STATE if there is none yet, ERR_UNSUPPORTED if the gaze is not recorded. */
+ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sample* out);
+/* The gaze at a time in the last two seconds, between the samples around it. ERR_STATE if one of them is
+ * missing or not valid: nothing is guessed. */
+ML2REC_API int32_t ml2rec_session_gaze_at(ml2rec_session* s, int64_t t_ns, ml2rec_gaze_sample* out);
 
 #ifdef __cplusplus
 }

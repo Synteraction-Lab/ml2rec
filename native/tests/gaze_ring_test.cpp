@@ -1,0 +1,116 @@
+#include "gaze_ring.h"
+
+#include <cmath>
+#include <cstring>
+#include <thread>
+
+#include "xr_recording.h"
+
+namespace {
+
+using ml2rec::GazeRing;
+
+constexpr int64_t kMs = 1000000;
+
+ml2rec_gaze_sample sample(int64_t tNs, float x, uint32_t flags = 3) {
+  ml2rec_gaze_sample s{};
+  s.t_ns = tNs;
+  s.origin_in_head_m[0] = x;
+  s.direction_in_head[0] = std::sin(x);
+  s.direction_in_head[2] = -std::cos(x);
+  s.openness[1] = x;
+  s.flags = flags;
+  s.confidence = 2;
+  return s;
+}
+
+TEST(GazeRing, GivesTheLatest) {
+  GazeRing ring;
+  ml2rec_gaze_sample out;
+  EXPECT_FALSE(ring.latest(&out));
+  for (int i = 0; i < 300; ++i) ring.add(sample(i, 0));
+  ASSERT_TRUE(ring.latest(&out));
+  EXPECT_EQ(out.t_ns, 299);
+  ring.clear();
+  EXPECT_FALSE(ring.latest(&out));
+}
+
+TEST(GazeRing, InterpolatesBetweenTheSamplesAround) {
+  GazeRing ring;
+  for (int i = 0; i < 300; ++i) ring.add(sample(i * 16 * kMs, 0.01f * static_cast<float>(i)));
+  ml2rec_gaze_sample out;
+  ASSERT_TRUE(ring.at(290 * 16 * kMs, &out));
+  EXPECT_FLOAT_EQ(out.origin_in_head_m[0], 2.9f);
+  ASSERT_TRUE(ring.at(290 * 16 * kMs + 4 * kMs, &out));
+  EXPECT_EQ(out.t_ns, 290 * 16 * kMs + 4 * kMs);
+  EXPECT_NEAR(out.origin_in_head_m[0], 2.9025f, 1e-5);
+  EXPECT_NEAR(out.openness[1], 2.9025f, 1e-5);
+  EXPECT_NEAR(out.direction_in_head[0], std::sin(2.9025f), 1e-4);
+  EXPECT_NEAR(std::hypot(out.direction_in_head[0], out.direction_in_head[2]), 1, 1e-6);
+  EXPECT_FALSE(ring.at(299 * 16 * kMs + 1, &out)) << "the future";
+  ASSERT_TRUE(ring.at((300 - 128) * 16 * kMs, &out)) << "the oldest";
+  EXPECT_FALSE(ring.at((300 - 128) * 16 * kMs - 1, &out)) << "older than all";
+}
+
+TEST(GazeRing, BridgesNoGapAndNothingInvalid) {
+  GazeRing ring;
+  ml2rec_gaze_sample out;
+  ring.add(sample(0, 0));
+  ring.add(sample(50 * kMs, 1));
+  ring.add(sample(101 * kMs, 2));
+  ring.add(sample(117 * kMs, 3, ML2REC_GAZE_VALID));
+  ring.add(sample(125 * kMs, 3));
+  ring.add(sample(133 * kMs, 4, 0));
+  EXPECT_TRUE(ring.at(25 * kMs, &out));
+  EXPECT_FALSE(ring.at(75 * kMs, &out)) << "51 ms apart";
+  ASSERT_TRUE(ring.at(110 * kMs, &out));
+  EXPECT_EQ(out.flags, static_cast<uint32_t>(ML2REC_GAZE_VALID)) << "valid in the world only if both are";
+  ASSERT_TRUE(ring.at(121 * kMs, &out));
+  EXPECT_EQ(out.flags, static_cast<uint32_t>(ML2REC_GAZE_VALID));
+  EXPECT_FALSE(ring.at(129 * kMs, &out));
+  EXPECT_FALSE(ring.at(133 * kMs, &out));
+}
+
+class LiveGaze : public XrRecording {};
+
+TEST_F(LiveGaze, IsWhatIsRecorded) {
+  struct Gaze : vrs::RecordFormatStreamPlayer {
+    std::vector<int64_t> times;
+    vrs::Point3Df direction;
+    bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+      if (r.recordType == vrs::Record::Type::DATA) {
+        times.push_back(dl.findDataPieceValue<int64_t>("tracker_timestamp_ns")->get());
+        direction = dl.findDataPieceValue<vrs::Point3Df>("gaze_direction_in_head")->get();
+      }
+      return true;
+    }
+  };
+  create(test_config::Config().xr(test_config::kEyeGaze));
+  ml2rec_gaze_sample live{}, between{};
+  EXPECT_EQ(ml2rec_session_latest_gaze(s_, &live), ML2REC_ERR_STATE);
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(2);
+  EXPECT_EQ(ml2rec_session_latest_gaze(s_, &live), ML2REC_ERR_STATE) << "none yet";
+  clock_.advanceMs(1000);
+  ASSERT_EQ(ml2rec_session_latest_gaze(s_, &live), ML2REC_OK);
+  EXPECT_EQ(live.flags, static_cast<uint32_t>(ML2REC_GAZE_VALID | ML2REC_GAZE_IN_WORLD_VALID));
+  EXPECT_EQ(live.confidence, 2u);
+  EXPECT_FLOAT_EQ(live.openness[0], 0.9f);
+  EXPECT_FLOAT_EQ(live.pupil_diameter[1], 0.004f);
+  EXPECT_EQ(ml2rec_session_gaze_at(s_, live.t_ns - 8 * kMs, &between), ML2REC_OK);
+  stop();
+  const Gaze g = read<Gaze>("eye_gaze");
+  EXPECT_EQ(g.times.back(), live.t_ns);
+  EXPECT_EQ(g.direction.x(), live.direction_in_head[0]);
+  EXPECT_EQ(g.direction.z(), live.direction_in_head[2]);
+}
+
+TEST_F(LiveGaze, NeedsTheGaze) {
+  create(test_config::Config());
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  ml2rec_gaze_sample live{};
+  EXPECT_EQ(ml2rec_session_latest_gaze(s_, &live), ML2REC_ERR_UNSUPPORTED);
+  EXPECT_EQ(ml2rec_session_gaze_at(s_, 1, &live), ML2REC_ERR_UNSUPPORTED);
+}
+
+}  // namespace

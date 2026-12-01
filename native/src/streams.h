@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "gaze_ring.h"
 #include "layouts.h"
 #include "recordable.h"
 #include "sampler.h"
@@ -18,7 +19,10 @@ namespace ml2rec {
 class EyeGazeStream : public StreamBase, public Sampled {
  public:
   EyeGazeStream();
-  void join(StreamHost& host) override { host.sampler.add(this); }
+  void join(StreamHost& host) override {
+    host.sampler.add(this);
+    host.gaze = &ring_;
+  }
   int64_t sample(const SampleTime& now) override;
   void sampleFailed() override { fail(); }
 
@@ -32,6 +36,7 @@ class EyeGazeStream : public StreamBase, public Sampled {
 
   layout::EyeGazeConfig config_;
   layout::EyeGaze data_;
+  GazeRing ring_;
   bool staticDataWritten_ = false;
   int64_t lastXrTime_ = 0;
 };

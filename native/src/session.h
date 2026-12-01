@@ -57,6 +57,9 @@ class Session {
   int32_t streamCount() const { return static_cast<int32_t>(streams_.size()); }
   int streamLabel(int32_t stream, char* out, uint32_t capacity) const;
   int stats(int32_t stream, ml2rec_stream_stats* out);
+  int health(ml2rec_health* out);
+  int latestGaze(ml2rec_gaze_sample* out);
+  int gazeAt(int64_t tNs, ml2rec_gaze_sample* out);
 
  private:
   enum class State { kNew, kConfigured, kRunning, kStopped };
@@ -86,6 +89,7 @@ class Session {
   std::vector<Ticked*> ticked_;
   std::vector<FrameDriven*> frameDriven_;
   EventStream* events_ = nullptr;
+  const GazeRing* gaze_ = nullptr;
   float lastWriteFrameMs_ = layout::kNaNf;
 
   vrs::RecordFileWriter writer_;
