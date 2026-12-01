@@ -13,6 +13,8 @@ namespace ml2rec {
 // The moment of a wake. A stream reads OpenXR for this generation only, so it cannot mix the times of
 // two OpenXR sessions.
 struct SampleTime {
+  static SampleTime now();
+
   int64_t tNs = 0;
   int64_t xrTime = 0;
   uint64_t generation = 0;

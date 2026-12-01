@@ -13,6 +13,15 @@ constexpr int64_t kMinSleepNs = 500000;
 
 }  // namespace
 
+SampleTime SampleTime::now() {
+  XrReader& xr = XrReader::get();
+  SampleTime now;
+  now.generation = xr.generation();
+  now.tNs = monotonicNs();
+  now.xrTime = xr.monotonicNsToXrTime(now.tNs);
+  return now;
+}
+
 void Sampler::start() {
   if (!streams_.empty()) {
     stop_.reset();
@@ -30,13 +39,9 @@ void Sampler::stop() {
 
 void Sampler::run() {
   nameThread("ml2rec-sampler");
-  XrReader& xr = XrReader::get();
   int64_t sleepNs = 0;
   do {
-    SampleTime now;
-    now.generation = xr.generation();
-    now.tNs = monotonicNs();
-    now.xrTime = xr.monotonicNsToXrTime(now.tNs);
+    const SampleTime now = SampleTime::now();
     int64_t nextNs = now.tNs + kMaxSleepNs;
     if (now.xrTime > 0) {  // OpenXR is ready
       for (Entry& entry : streams_) {

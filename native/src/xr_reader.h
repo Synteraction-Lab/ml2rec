@@ -72,7 +72,6 @@ struct XrGazeBehaviorSample {
 struct XrHeadSample {
   int32_t result = 0;
   int64_t xrTime = 0;
-  int64_t tNs = 0;
   uint64_t locationFlags = 0;
   uint64_t velocityFlags = 0;
   Vec3f position;

@@ -51,17 +51,21 @@ class GazeBehaviorStream : public StreamBase, public Sampled {
 class HeadPoseStream : public StreamBase, public Sampled {
  public:
   explicit HeadPoseStream(double rateHz);
+  int start() override;
   int64_t sample(const SampleTime& now) override;
 
  protected:
   const vrs::Record* createConfigurationRecord() override;
 
  private:
+  // The first pose is the one of this moment.
+  void startGrid(const SampleTime& now);
   int64_t timeOf(int64_t index) const;
-  void write(const XrHeadSample& sample, int64_t queryTNs);
+  void write(const XrHeadSample& sample, int64_t tNs, int64_t queryTNs);
 
   const double rateHz_;
-  int64_t firstTNs_ = 0;  // of the first pose; 0 until one was read
+  uint64_t generation_ = 0;
+  int64_t firstTNs_ = 0;  // of the grid
   int64_t next_ = 0;      // index of the next pose
   layout::HeadPoseConfig config_;
   layout::HeadPose data_;

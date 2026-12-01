@@ -1,18 +1,14 @@
 // The head pose stream against the fake runtime.
 #include <gtest/gtest.h>
 
-#include <map>
-#include <string>
-#include <unistd.h>
+#include <cmath>
 #include <vector>
 
 #include <vrs/DataLayout.h>
-#include <vrs/RecordFileReader.h>
-#include <vrs/RecordFormatStreamPlayer.h>
 
-#include "fake_openxr.h"
-#include "manual_clock.h"
-#include "ml2rec/ml2rec.h"
+#include "streams.h"
+#include "writer_backlog.h"
+#include "xr_recording.h"
 
 namespace {
 
@@ -33,54 +29,29 @@ struct Poses : vrs::RecordFormatStreamPlayer {
   }
 };
 
-class HeadPose : public ::testing::Test {
+class HeadPose : public XrRecording {
  protected:
-  void start(double rateHz) {
-    fake_xr::install();
-    path_ = ::testing::TempDir() + "ml2rec_head" + std::to_string(getpid()) + ".vrs";
-    ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
-    ASSERT_EQ(ml2rec_session_enable_xr_streams(s_, ML2REC_XR_HEAD_POSE), ML2REC_OK);
-    if (rateHz != 0) {
-      ASSERT_EQ(ml2rec_session_set_head_pose_rate(s_, rateHz), ML2REC_OK);
-    }
-    ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
-    clock_.waitForSleepers(2);
-  }
-  ml2rec_stream_stats stats() {
-    ml2rec_stream_stats st{};
-    ml2rec_session_get_stats(s_, 0, &st);
-    return st;
-  }
+  void start(double rateHz) { XrRecording::start(ML2REC_XR_HEAD_POSE, rateHz); }
+  ml2rec_stream_stats stats() { return XrRecording::stats("head_pose"); }
   Poses stopAndRead() {
-    EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
-    ml2rec_session_destroy(s_);
-    Poses out;
-    vrs::RecordFileReader reader;
-    EXPECT_EQ(reader.openFile(path_), 0);
-    for (auto id : reader.getStreams()) {
-      if (reader.getTag(id, "label") == "head_pose") reader.setStreamPlayer(id, &out);
-    }
-    reader.readAllRecords();
-    std::remove(path_.c_str());
-    return out;
+    stop();
+    return read<Poses>("head_pose");
   }
-  ml2rec::ManualClock clock_;
-  ml2rec_session* s_ = nullptr;
-  std::string path_;
 };
 
 TEST_F(HeadPose, IsEvenlySpacedAndInThePast) {
-  for (double rateHz : {0.0, 30.0, 200.0}) {
+  for (double rateHz : {0.0, 1.0, 2.0, 5.0, 30.0, 200.0, 1000.0}) {
     start(rateHz);
-    clock_.advanceMs(1000);
+    clock_.advanceMs(10000);
+    EXPECT_EQ(stats().frames_dropped, 0u) << rateHz;
     const Poses p = stopAndRead();
     const double rate = rateHz != 0 ? rateHz : 60;
     EXPECT_EQ(p.nominalRateHz, rate);
-    ASSERT_NEAR(static_cast<double>(p.times.size()), 0.9 * rate, 0.06 * rate + 1);
+    ASSERT_NEAR(static_cast<double>(p.times.size()), 9.9 * rate, 1 + 0.003 * rate);
     for (size_t i = 0; i < p.times.size(); ++i) {
       if (i > 0) EXPECT_NEAR(p.times[i] - p.times[i - 1], 1e9 / rate, 1);
       EXPECT_GE(p.queries[i] - p.times[i], 100000000);
-      EXPECT_LE(p.queries[i] - p.times[i], 200000000);
+      EXPECT_LE(p.queries[i] - p.times[i], 112000000) << rate;
       EXPECT_EQ(p.xrTimes[i] - p.times[i], fake_xr::gXrOffsetNs);
       // The pose of the time asked for.
       const float yaw = fake_xr::headYaw(p.xrTimes[i]);
@@ -89,43 +60,103 @@ TEST_F(HeadPose, IsEvenlySpacedAndInThePast) {
   }
 }
 
-TEST_F(HeadPose, AsksSeveralTimesPerWake) {
+TEST_F(HeadPose, StartsWithTheRecording) {
+  const int64_t started = ml2rec_clock_monotonic_ns();
   start(60);
-  clock_.advanceMs(300);
-  const int before = fake_xr::gLocateCalls;
   clock_.advanceMs(1000);
-  EXPECT_NEAR(fake_xr::gLocateCalls - before, 60, 3);
   const Poses p = stopAndRead();
-  std::map<int64_t, int> perQuery;
-  for (int64_t q : p.queries) perQuery[q]++;
-  EXPECT_LE(perQuery.size(), p.times.size() / 2);
+  ASSERT_FALSE(p.times.empty());
+  EXPECT_LT(p.times.front() - started, 16700000);
 }
 
-// The runtime keeps half a second: what is older when the session comes back is lost, and counted.
-TEST_F(HeadPose, CountsWhatItCouldNotAsk) {
+TEST_F(HeadPose, SaysItIsRunningAtTheLowestRate) {
+  start(1);
+  clock_.advanceMs(2500);
+  for (int i = 0; i < 80; ++i) {
+    clock_.advanceMs(100);
+    ASSERT_EQ(stats().state, ML2REC_STREAM_RUNNING) << i;
+  }
+  stopAndRead();
+}
+
+TEST_F(HeadPose, StartsAgainWithANewSession) {
   start(60);
   clock_.advanceMs(1000);
   fake_xr::setHandles(0);
   clock_.advanceMs(2000);
+  const int64_t opened = ml2rec_clock_monotonic_ns();
   fake_xr::setHandles(0x66);
   clock_.advanceMs(1000);
-  const ml2rec_stream_stats st = stats();
-  EXPECT_EQ(st.frames_in, st.frames_written + st.frames_dropped);
-  EXPECT_NEAR(static_cast<double>(st.frames_dropped), 60 * (2.0 - 0.35), 6);
+  EXPECT_EQ(stats().frames_dropped, 0u);
   const Poses p = stopAndRead();
-  for (size_t i = 1; i < p.times.size(); ++i) ASSERT_GT(p.times[i], p.times[i - 1]);
+  size_t after = 0;
+  for (size_t i = 0; i < p.times.size(); ++i) {
+    if (i > 0) ASSERT_GT(p.times[i], p.times[i - 1]);
+    if (p.queries[i] < opened) continue;
+    ++after;
+    EXPECT_GE(p.times[i], opened) << "the new session does not know it";
+  }
+  EXPECT_NEAR(static_cast<double>(after), 60, 8);
 }
 
-TEST_F(HeadPose, WaitsForASessionWithoutCountingDrops) {
-  start(60);
-  fake_xr::setHandles(0);
-  clock_.advanceMs(300);
-  EXPECT_EQ(stats().frames_dropped, 0u);
-  fake_xr::setHandles(0x77);
-  clock_.advanceMs(300);
-  EXPECT_EQ(stats().frames_dropped, 0u);
-  EXPECT_GT(stats().frames_written, 5u);
-  stopAndRead();
+// What the sampler does, without its thread: it was held up, or the stream was stopped for a while.
+class HeadPoseAlone : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    fake_xr::install();
+    stream_.setBacklog(&backlog_);
+    stream_.setConfigTime(ml2rec_clock_monotonic_ns());
+    stream_.start();
+  }
+  // Returns the calls made in one wake.
+  int wake(int64_t* next = nullptr) {
+    const int before = fake_xr::gLocateCalls;
+    const int64_t due = stream_.sample(ml2rec::SampleTime::now());
+    if (next != nullptr) *next = due;
+    return fake_xr::gLocateCalls - before;
+  }
+  ml2rec::ManualClock clock_;
+  ml2rec::WriterBacklog backlog_{{}, 0, [] { return uint64_t{0}; }};
+  ml2rec::HeadPoseStream stream_{1000};
+};
+
+TEST_F(HeadPoseAlone, CatchesUpInSmallSteps) {
+  wake();
+  clock_.advanceMs(400);
+  int64_t next = 0;
+  int calls = 0, wakes = 0;
+  do {
+    const int step = wake(&next);
+    EXPECT_LE(step, 16);
+    calls += step;
+  } while (next <= ml2rec_clock_monotonic_ns() && ++wakes < 1000);
+  EXPECT_NEAR(calls, 300, 2) << "every pose that is due by now";
+}
+
+// The runtime keeps half a second: what is older is lost, and counted.
+TEST_F(HeadPoseAlone, CountsWhatItWasTooLateFor) {
+  wake();
+  clock_.advanceMs(2000);
+  int64_t next = 0;
+  do wake(&next);
+  while (next <= ml2rec_clock_monotonic_ns());
+  const auto& c = stream_.counters();
+  EXPECT_EQ(c.framesIn, c.framesWritten + c.framesDropped);
+  EXPECT_NEAR(static_cast<double>(c.framesDropped), 1550, 2);
+  EXPECT_NEAR(static_cast<double>(c.framesWritten), 350, 2);
+}
+
+TEST_F(HeadPoseAlone, ASecondStartDoesNotCountThePause) {
+  wake();
+  clock_.advanceMs(200);
+  wake();
+  stream_.stopSource();
+  stream_.drain();
+  clock_.advanceMs(5000);
+  EXPECT_EQ(stream_.start(), ML2REC_OK);
+  clock_.advanceMs(50);
+  EXPECT_EQ(wake(), 0);
+  EXPECT_EQ(stream_.counters().framesDropped, 0u);
 }
 
 TEST_F(HeadPose, DoesNotKeepTheSamplerBusyWithoutASession) {
@@ -135,6 +166,7 @@ TEST_F(HeadPose, DoesNotKeepTheSamplerBusyWithoutASession) {
   const int before = fake_xr::gTimespecToTimeCalls;
   clock_.advanceMs(1000);
   EXPECT_LE(fake_xr::gTimespecToTimeCalls - before, 110);
+  EXPECT_EQ(stats().frames_dropped, 0u);
   stopAndRead();
 }
 

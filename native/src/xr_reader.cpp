@@ -423,7 +423,6 @@ bool XrReader::readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out) 
   location.next = &velocity;
   *out = XrHeadSample{};
   out->xrTime = xrTime;
-  out->tNs = toMonotonicNs(xrTime);
   out->result = x.locateSpace(x.viewSpace, x.appSpace, xrTime, &location);
   if (XR_SUCCEEDED(out->result)) {
     out->locationFlags = location.locationFlags;

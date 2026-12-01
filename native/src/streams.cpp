@@ -24,8 +24,8 @@ constexpr int64_t kEyePollPeriodNs = GazePredictor::kPollNs;
 constexpr int64_t kHeadPoseDelayNs = 100000000;
 // ...and this long at most: the runtime keeps 500 ms.
 constexpr int64_t kHeadPoseMaxAgeNs = 450000000;
-// Poses asked for in one wake.
-constexpr int64_t kHeadPoseBatch = 3;
+// Poses asked for in one wake, so that catching up does not keep the eye tracker waiting.
+constexpr int kHeadPoseReads = 16;
 
 }  // namespace
 
@@ -184,33 +184,49 @@ int64_t HeadPoseStream::timeOf(int64_t index) const {
   return firstTNs_ + std::llround(static_cast<double>(index) * 1e9 / rateHz_);
 }
 
-int64_t HeadPoseStream::sample(const SampleTime& now) {
-  XrReader& xr = XrReader::get();
-  if (next_ == 0) {
-    firstTNs_ = std::max(now.tNs - kHeadPoseDelayNs, configTNs_);
-  }
-  for (; timeOf(next_) <= now.tNs - kHeadPoseDelayNs; ++next_) {
-    const int64_t ageNs = now.tNs - timeOf(next_);
-    XrHeadSample sample;
-    if (ageNs <= kHeadPoseMaxAgeNs) {
-      if (!xr.readHead(now.generation, now.xrTime - ageNs, &sample) ||
-          now.generation != xr.generation()) {
-        return now.tNs + Sampler::kMaxSleepNs;  // no session now
-      }
-      sample.tNs = timeOf(next_);
-    }
-    counters_.framesIn++;
-    if (ageNs > kHeadPoseMaxAgeNs) {
-      counters_.framesDropped++;
-    } else {
-      write(sample, now.tNs);
-    }
-  }
-  return timeOf(next_ + kHeadPoseBatch - 1) + kHeadPoseDelayNs;
+int HeadPoseStream::start() {
+  startGrid({monotonicNs(), 0, XrReader::get().generation()});
+  return StreamBase::start();
 }
 
-void HeadPoseStream::write(const XrHeadSample& s, int64_t queryTNs) {
-  data_.captureTimestampNs.set(s.tNs);
+void HeadPoseStream::startGrid(const SampleTime& now) {
+  generation_ = now.generation;
+  firstTNs_ = now.tNs;
+  next_ = 0;
+}
+
+int64_t HeadPoseStream::sample(const SampleTime& now) {
+  if (now.generation != generation_) {
+    startGrid(now);  // the new session knows no times from before it
+  }
+  int reads = 0;
+  for (; timeOf(next_) <= now.tNs - kHeadPoseDelayNs; ++next_) {
+    const int64_t tNs = timeOf(next_);
+    const int64_t ageNs = now.tNs - tNs;
+    if (ageNs > kHeadPoseMaxAgeNs) {
+      counters_.framesIn++;
+      counters_.framesDropped++;
+      continue;
+    }
+    if (reads++ == kHeadPoseReads) {
+      return now.tNs;
+    }
+    XrReader& xr = XrReader::get();
+    const int64_t queryTNs = monotonicNs();
+    XrHeadSample sample;
+    if (!xr.readHead(now.generation, now.xrTime - ageNs, &sample) ||
+        now.generation != xr.generation()) {
+      startGrid(now);  // no session now
+      break;
+    }
+    counters_.framesIn++;
+    write(sample, tNs, queryTNs);
+  }
+  return kWithAnyWake;
+}
+
+void HeadPoseStream::write(const XrHeadSample& s, int64_t tNs, int64_t queryTNs) {
+  data_.captureTimestampNs.set(tNs);
   data_.xrTimeNs.set(s.xrTime);
   data_.queryTimestampNs.set(queryTNs);
   data_.locationFlags.set(s.locationFlags);
@@ -220,7 +236,7 @@ void HeadPoseStream::write(const XrHeadSample& s, int64_t queryTNs) {
   data_.linearVelocityInWorld.set(p3(s.linearVelocity));
   data_.angularVelocityInWorld.set(p3(s.angularVelocity));
   data_.xrResult.set(s.result);
-  writeData(s.tNs, data_);
+  writeData(tNs, data_);
 }
 
 // ---- Rendered pose ----------------------------------------------------------------------------
