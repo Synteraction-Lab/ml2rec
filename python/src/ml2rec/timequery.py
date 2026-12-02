@@ -47,13 +47,39 @@ def index_at(times_ns: np.ndarray, t_ns: int, query: TimeQuery = TimeQuery.CLOSE
 def interpolate_pairs(src_ns: np.ndarray, dst_ns: np.ndarray, t_ns: np.ndarray) -> np.ndarray:
     """Maps times from one clock to another through recorded time pairs.
 
-    Interpolates between bracketing pairs and extrapolates with the nearest pair's offset.
+    Interpolates between bracketing pairs and extrapolates with the nearest pair's offset. If the
+    source clock was set back during the recording (UTC can be), a time it showed twice, or skipped,
+    has no single answer: that raises ValueError.
     """
     src = np.asarray(src_ns, dtype=np.int64)
+    dst = np.asarray(dst_ns, dtype=np.int64)
     t = np.asarray(t_ns, dtype=np.int64)
     if len(src) == 0:
         raise ValueError("no time pairs")
+    if np.all(np.diff(src) > 0):
+        return _interpolate(src, dst, t)
+    runs = np.split(np.arange(len(src)), np.flatnonzero(np.diff(src) <= 0) + 1)
+    run_of_pair = np.repeat(np.arange(len(runs)), [len(run) for run in runs])
+    which, count = np.full(len(t), -1), np.zeros(len(t), int)
+    for k, run in enumerate(runs):
+        inside = (t >= src[run[0]]) & (t <= src[run[-1]])
+        which[inside], count = k, count + inside
+    which[t < src.min()] = run_of_pair[np.argmin(src)]
+    which[t > src.max()] = run_of_pair[np.argmax(src)]
+    bad = (which < 0) | (count > 1)
+    if np.any(bad):
+        raise ValueError(
+            f"{np.sum(bad)} times, the first {t[bad][0]} ns, cannot be converted: the clock they "
+            "are on was set back during the recording, and showed them twice or never"
+        )
+    out = np.empty(len(t), np.int64)
+    for k, run in enumerate(runs):
+        out[which == k] = _interpolate(src[run], dst[run], t[which == k])
+    return out
+
+
+def _interpolate(src: np.ndarray, dst: np.ndarray, t: np.ndarray) -> np.ndarray:
     # A float holds UTC in nanoseconds only to 256 ns, so it only ever holds differences.
-    offset = np.asarray(dst_ns, dtype=np.int64) - src
+    offset = dst - src
     change = np.interp(t - src[0], src - src[0], offset - offset[0])
     return t + offset[0] + np.rint(change).astype(np.int64)

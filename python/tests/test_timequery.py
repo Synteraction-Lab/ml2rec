@@ -42,6 +42,24 @@ def test_utc_converts_to_the_nanosecond():
         assert interpolate_pairs(src + utc, src, src[:1] + t + utc)[0] == src[0] + t
 
 
+def test_a_clock_set_back_converts_only_where_it_is_unambiguous():
+    utc = np.array([100, 200, 300, 150, 250, 350])  # set back by 150 after the third pair
+    mono = np.array([0, 100, 200, 300, 400, 500])
+    out = interpolate_pairs(utc, mono, [50, 120, 320, 400])
+    assert list(out) == [-50, 20, 470, 550]
+    for t in (150, 180, 300):
+        with pytest.raises(ValueError, match="set back"):
+            interpolate_pairs(utc, mono, [120, t])
+
+
+def test_a_clock_set_back_past_its_start():
+    utc = np.array([1000, 1100, 0, 100])
+    mono = np.array([0, 100, 200, 300])
+    assert list(interpolate_pairs(utc, mono, [-10, 50, 1050, 1200])) == [190, 250, 50, 200]
+    with pytest.raises(ValueError, match="never"):
+        interpolate_pairs(utc, mono, [500])
+
+
 @pytest.mark.parametrize("domain", list(TimeDomain))
 def test_every_clock_converts_there_and_back(synthetic, domain):
     rec = Recording(synthetic)
