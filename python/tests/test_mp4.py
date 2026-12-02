@@ -201,6 +201,18 @@ def test_the_gaze_point_is_drawn(rec, tmp_path, reliable):
         assert difference[~drawn].mean() < 3  # the colours are kept
 
 
+def test_frames_without_an_mltime_are_counted(rec, tmp_path, capsys):
+    record_link(rec, *projecting_head(rec))
+    v = rec.table("rgb_cv")
+    v["capture_time_source"][[3, 4]] = 2
+    v["T_world_head_qxyzw"][[3, 4]] = np.nan
+    export_mp4(rec, tmp_path, ["rgb_cv"], gaze=True)
+    said = capsys.readouterr().err
+    assert said.count("rgb_cv: 2 of 90 frames have no MLTime, so no gaze is drawn in them") == 1
+    export_mp4(rec, tmp_path, ["rgb_cv"])
+    assert "MLTime" not in capsys.readouterr().err
+
+
 def test_the_command(synthetic, tmp_path, capsys):
     args = ["export-mp4", str(synthetic), str(tmp_path), "--streams", "rgb_cv"]
     assert main(args) == 0

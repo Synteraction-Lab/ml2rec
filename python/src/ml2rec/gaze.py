@@ -14,6 +14,8 @@ from .sync import column_valid, default_gap_ns, direction, linear, resample
 DEFAULT_MIN_CONFIDENCE = 1
 # Farther than this the eyes are almost parallel, so where the gaze rays meet says little.
 RELIABLE_VERGENCE_M = 1.0
+# capture_time_source of a frame with only Camera2's sensor timestamp (docs/format.md).
+TIME_FROM_SENSOR = 2
 
 
 class UnsupportedError(ValueError):
@@ -174,6 +176,15 @@ def _camera_in_world(
     known = column_valid(rec, label, "T_mlworld_camera_qxyzw")
     T_mlworld_camera.txyz_m[~known], T_mlworld_camera.qxyzw[~known] = np.nan, np.nan
     return T_world_head @ T_mlworld_head.inverse() @ T_mlworld_camera
+
+
+def without_mltime(rec: Recording, label: str) -> np.ndarray:
+    """Which frames of a video stream have only the sensor's timestamp. Without an MLTime they have
+    no head pose, so no camera pose in `world` and no gaze point."""
+    source = rec.table(label).get("capture_time_source")
+    if source is None:
+        return np.zeros(len(rec.times_ns(label)), bool)
+    return np.asarray(source) == TIME_FROM_SENSOR
 
 
 def camera_model(rec: Recording, label: str, frame: int) -> CameraModel:

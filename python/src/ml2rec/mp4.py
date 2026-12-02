@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import itertools
+import sys
 from collections.abc import Iterator, Sequence
 from fractions import Fraction
 from pathlib import Path
@@ -14,7 +15,7 @@ import numpy as np
 from av.bitstream import BitStreamFilterContext
 from av.video.reformatter import ColorRange, Colorspace
 
-from .gaze import GazePoints, UnsupportedError, gaze_in_video
+from .gaze import GazePoints, UnsupportedError, gaze_in_video, without_mltime
 from .reader import Recording, VideoStream
 from .timequery import TimeDomain
 
@@ -37,7 +38,8 @@ def export_mp4(
 
     With `gaze`, the gaze point is drawn into the pictures, which encodes them again, and the files
     are `<label>_gaze.mp4` and `<label>_gaze_frames.csv`. Raises UnsupportedError, before anything
-    is written, if the recording lacks what that needs.
+    is written, if the recording lacks what that needs. Frames without an MLTime get no gaze, and
+    how many there are is said on stderr.
     """
     if streams is None:
         streams = [s.label for s in rec.streams if s.is_video]
@@ -51,6 +53,13 @@ def export_mp4(
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for video, point in zip(videos, points, strict=True):
+        missing = int(np.sum(without_mltime(rec, video.label))) if gaze else 0
+        if missing:
+            print(
+                f"ml2rec export-mp4: {video.label}: {missing} of {len(video)} frames have no "
+                "MLTime, so no gaze is drawn in them",
+                file=sys.stderr,
+            )
         pts = _pts_us(video)
         last = pts[-1] - pts[-2] if len(pts) > 1 else round(1e6 / video.config["nominal_rate_hz"])
         duration = np.append(np.diff(pts), last)

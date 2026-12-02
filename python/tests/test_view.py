@@ -231,6 +231,17 @@ def test_with_the_link_the_camera_and_the_gaze_point_are_shown(rec, show, capsys
     assert "/world/rgb_mr" not in out and "/mlworld/rgb_mr" in out
 
 
+def test_frames_without_an_mltime_are_counted_once(rec, show, capsys):
+    record_link(rec, *projecting_head(rec))
+    v = rec.table("rgb_cv")
+    v["capture_time_source"][[3, 4, 50]] = 2
+    v["T_world_head_qxyzw"][[3, 4, 50]] = np.nan
+    show()
+    said = capsys.readouterr().err
+    assert said.count("rgb_cv: 3 of 90 frames have no MLTime") == 1
+    assert "the gaze in them and their camera are not shown" in said
+
+
 def test_calibration_and_events(rec, show):
     out = show()
     c = rec.table("calibration")

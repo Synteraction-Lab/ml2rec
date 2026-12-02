@@ -20,7 +20,13 @@ import numpy as np
 
 from . import events
 from .check import CALIBRATIONS, FITS, state_name
-from .gaze import UnsupportedError, camera_in_world, gaze_in_video, gaze_in_world
+from .gaze import (
+    UnsupportedError,
+    camera_in_world,
+    gaze_in_video,
+    gaze_in_world,
+    without_mltime,
+)
 from .geometry import Pose
 from .reader import Recording
 from .sync import column_times_ns, column_valid
@@ -301,8 +307,17 @@ class _View:
                 "the gaze in it and its camera in world are" if gaze else "its camera in world is"
             )
             print(f"ml2rec view: {label}: {what} not shown: {unlinked}", file=sys.stderr)
-        elif gaze:
+            return
+        if gaze:
             self._gaze_points(label, f"{root}/{label}/gaze", frames)
+        missing = int(np.sum(without_mltime(rec, label)[frames]))
+        if missing:
+            what = "the gaze in them and their camera are" if gaze else "their camera is"
+            print(
+                f"ml2rec view: {label}: {missing} of {len(frames)} frames have no MLTime, so "
+                f"{what} not shown",
+                file=sys.stderr,
+            )
 
     def _camera(self, label: str, frames: np.ndarray) -> tuple[str, UnsupportedError | None]:
         """Sends the camera's pose and intrinsics; returns the space it is in, and if that is not
