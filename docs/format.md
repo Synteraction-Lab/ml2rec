@@ -25,8 +25,10 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 
   The result is in Unity's tracking space, which is `app`: `T_world_app` in `world_space` puts it in
   `world` (`ml2rec.world.unity_to_world` does both steps). Unity world coordinates also need the XR
-  Origin's transform (with its camera offset), which is not recorded. Anything an app logs in Unity
-  coordinates says so in its name, for example `target_position_unity_m`.
+  Origin's transform (with its camera offset), which is not recorded. The Unity package's
+  `WorldSpace.TryFromUnity` does all of it on the headset: apps convert positions before they record
+  them, as the device test does for `target_position_in_world_m`. Anything still in Unity coordinates
+  says so in its name (`_unity_m`).
 - **Names** are snake_case with units (`_ns`, `_s`, `_m`, `_px`, `_deg`, `_m_per_s`, `_rad_per_s`).
   Fields named after VRS's DataLayout conventions (`image_*`) keep VRS's names.
 - **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, `config_json` (the document the session was

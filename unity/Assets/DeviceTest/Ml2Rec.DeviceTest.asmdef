@@ -1,7 +1,7 @@
 {
   "name": "Ml2Rec.DeviceTest",
   "rootNamespace": "Ml2Rec.DeviceTest",
-  "references": ["Ml2Rec.Runtime", "MagicLeap.SDK"],
+  "references": ["Ml2Rec.Runtime", "MagicLeap.SDK", "Unity.XR.CoreUtils"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

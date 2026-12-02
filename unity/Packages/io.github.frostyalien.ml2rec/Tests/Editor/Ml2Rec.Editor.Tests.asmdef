@@ -1,7 +1,7 @@
 {
   "name": "Ml2Rec.Editor.Tests",
   "rootNamespace": "Ml2Rec.Tests",
-  "references": ["Ml2Rec.Runtime", "Ml2Rec.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "references": ["Ml2Rec.Runtime", "Ml2Rec.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner", "Unity.XR.CoreUtils"],
   "includePlatforms": ["Editor"],
   "excludePlatforms": [],
   "allowUnsafeCode": true,

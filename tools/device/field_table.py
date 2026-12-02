@@ -43,12 +43,9 @@ def angle_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.degrees(2 * np.arcsin(np.clip(np.linalg.norm(a - b, axis=1) / 2, 0, 1)))
 
 
-def target_in_app_space(rec: Recording) -> np.ndarray | None:
-    tag = rec.file_tags.get("target_position_unity_m")
-    if tag is None:
-        return None
-    x, y, z = map(float, tag.split(","))
-    return np.array([x, y, -z])  # Unity is left-handed, OpenXR right-handed
+def target_in_world(rec: Recording) -> np.ndarray | None:
+    tag = rec.file_tags.get("target_position_in_world_m")
+    return None if tag is None else np.array([float(v) for v in tag.split(",")])
 
 
 def world_placement(rec: Recording, g: dict) -> None:
@@ -121,7 +118,7 @@ def main() -> None:
     )
     if rec.has("head_pose"):
         world_placement(rec, g)
-    target = target_in_app_space(rec)
+    target = target_in_world(rec)
     if target is not None and rec.has("head_pose"):
         eye_test_parts(rec, g, target)
     if rec.has("gaze_behavior"):

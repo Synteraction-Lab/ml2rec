@@ -1,7 +1,7 @@
 {
   "name": "Ml2Rec.Runtime",
   "rootNamespace": "Ml2Rec",
-  "references": ["Unity.XR.OpenXR"],
+  "references": ["Unity.XR.OpenXR", "Unity.XR.CoreUtils"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": true,

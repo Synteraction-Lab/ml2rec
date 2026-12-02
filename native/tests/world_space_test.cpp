@@ -279,6 +279,17 @@ TEST_F(WorldSpace, ALinkFoundDuringAChangeIsLookedUpAgain) {
   expectNear(link.worldFromApp, fake_xr::appInWorld(), "T_world_app");
 }
 
+// What C# converts Unity's positions with.
+TEST_F(WorldSpace, TheAppGetsTheLink) {
+  float t[3], q[4];
+  ASSERT_EQ(ml2rec_xr_world_from_app(t, q), ML2REC_OK);
+  expectNear({{t[0], t[1], t[2]}, {q[0], q[1], q[2], q[3]}}, kAppInWorld, "T_world_app");
+  fake_xr::gAppNotLocated = true;
+  fake_xr::setHandles(fake_xr::kSession, 0x9);
+  EXPECT_EQ(ml2rec_xr_world_from_app(t, q), ML2REC_ERR_STATE);
+  EXPECT_EQ(ml2rec_xr_world_from_app(nullptr, q), ML2REC_ERR_INVALID_ARG);
+}
+
 TEST_F(WorldSpace, TheHeadPoseIsInWorld) {
   start(test_config::kHeadPose);
   clock_.advanceMs(500);

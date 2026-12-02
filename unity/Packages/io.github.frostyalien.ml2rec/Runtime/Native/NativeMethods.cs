@@ -24,6 +24,7 @@ namespace Ml2Rec.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr ml2rec_xr_hook_get_instance_proc_addr(IntPtr runtimeGetInstanceProcAddr);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_xr_set_handles(ref XrHandles handles);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_xr_predicted_display_time(out long xrTime, out long tNs);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_xr_world_from_app(float* txyzM, float* qxyzw);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_android_set_context(IntPtr javaVm, IntPtr context);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_create(out IntPtr session);

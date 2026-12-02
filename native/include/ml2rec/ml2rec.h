@@ -77,6 +77,11 @@ ML2REC_API void* ml2rec_xr_hook_get_instance_proc_addr(void* runtime_get_instanc
 ML2REC_API int32_t ml2rec_xr_set_handles(const ml2rec_xr_handles* handles);
 /* Latest predicted display time seen by the hook, as XrTime and as t_ns (0 if unknown). */
 ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* out_xr_time, int64_t* out_t_ns);
+/* Where the app's space lies in `world`, the core's own OpenXR space that recordings store poses in:
+ * T_world_app, a position in metres and a quaternion (x, y, z, w), in OpenXR's axes. Any thread but
+ * the app's OpenXR calls; it calls the runtime only after a space changed. ERR_STATE while OpenXR has
+ * no session or cannot locate the app's space, as when tracking is lost. */
+ML2REC_API int32_t ml2rec_xr_world_from_app(float out_txyz_m[3], float out_qxyzw[4]);
 
 /* The Java VM and an android.content.Context, for the device status. Once, on a thread that the VM knows. */
 ML2REC_API int32_t ml2rec_android_set_context(void* java_vm, void* context);

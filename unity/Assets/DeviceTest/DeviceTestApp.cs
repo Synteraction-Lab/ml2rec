@@ -211,8 +211,11 @@ namespace Ml2Rec.DeviceTest
                 Vector3 ahead = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
                 target.position = cam.transform.position + ahead * 1.5f;
                 target.gameObject.SetActive(true);
-                Vector3 p = target.position;
-                recorder.SetTag("target_position_unity_m", string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4}", p.x, p.y, p.z));
+                // The scene has no XR Origin: its world is the tracking space.
+                if (WorldSpace.TryFromUnity(target.position, null, out Vector3 p))
+                    recorder.SetTag("target_position_in_world_m", string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4}", p.x, p.y, p.z));
+                else
+                    Log("the target's position in world is not known: no tag");
             }
             string vrsPath = Path.Combine(runDir, file);
             double startMs = Time.realtimeSinceStartupAsDouble * 1000;

@@ -1,4 +1,5 @@
 // The C ABI. Every entry point catches everything: no exception crosses into C#.
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -115,6 +116,20 @@ ML2REC_API int32_t ml2rec_xr_set_handles(const ml2rec_xr_handles* h) {
   if (h == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("xr_set_handles", [&] {
     return ml2rec::XrReader::get().setHandles(h->instance, h->session, h->app_space);
+  });
+}
+
+ML2REC_API int32_t ml2rec_xr_world_from_app(float* outTxyzM, float* outQxyzw) {
+  if (outTxyzM == nullptr || outQxyzw == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("xr_world_from_app", [&] {
+    ml2rec::XrAppLink link;
+    if (!ml2rec::XrReader::get().appInWorld(&link)) return ML2REC_ERR_STATE;
+    const ml2rec::Pose& p = link.worldFromApp;
+    const float t[3] = {p.position.x, p.position.y, p.position.z};
+    const float q[4] = {p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
+    std::copy(t, t + 3, outTxyzM);
+    std::copy(q, q + 4, outQxyzw);
+    return ML2REC_OK;
   });
 }
 
