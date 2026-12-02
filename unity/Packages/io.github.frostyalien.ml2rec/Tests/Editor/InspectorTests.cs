@@ -1,0 +1,36 @@
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using Inspector = Ml2Rec.Editor.RecordingConfigAssetEditor;
+
+namespace Ml2Rec.Tests
+{
+    // What the RecordingConfig asset's Inspector shows and writes.
+    public sealed class InspectorTests
+    {
+        static JObject Json(string json) => JObject.Parse(json);
+
+        static bool Records(JObject json, string stream) => RecordingConfig.FromJson(json.ToString()).Resolve().Streams.Contains(stream);
+
+        [Test]
+        public void SwitchesAPresetsStreamOffAndOnAgain()
+        {
+            JObject json = Json("{'version': 1, 'preset': 'cv_mr'}");
+            Assert.IsTrue(Inspector.IsEnabled(json, Streams.RgbMr));
+            Inspector.SetEnabled(json, Streams.RgbMr, false);
+            Assert.IsFalse(Inspector.IsEnabled(json, Streams.RgbMr));
+            Assert.IsFalse(Records(json, Streams.RgbMr));
+            Inspector.SetEnabled(json, Streams.RgbMr, true);
+            Assert.IsTrue(JToken.DeepEquals(Json("{'version': 1, 'preset': 'cv_mr', 'streams': {}}"), json), json.ToString());
+        }
+
+        [Test]
+        public void ShowsTheAssetsValueOverThePresetsAndTheRegistrys()
+        {
+            JObject json = Json("{'version': 1, 'streams': {'head_pose': {'rate_hz': 120}}}");
+            Assert.AreEqual(120, (int)Inspector.OptionValue(json, Streams.HeadPose, "rate_hz"));
+            Assert.AreEqual(1440, (int)Inspector.OptionValue(json, Streams.RgbCv, "width"));
+            Assert.AreEqual("library", (string)Inspector.SessionValue(json, "main_camera_owner"));
+        }
+    }
+}

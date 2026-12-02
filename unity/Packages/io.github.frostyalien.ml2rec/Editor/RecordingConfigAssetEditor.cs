@@ -31,9 +31,8 @@ namespace Ml2Rec.Editor
             EditorGUI.BeginChangeCheck();
             DrawPreset(json);
             DrawSession(json);
-            JObject presetStreams = Registry.Presets[(string)json["preset"] ?? ""]?["streams"] as JObject ?? new JObject();
             foreach (JProperty entry in ((JObject)Registry.Document["streams"]).Properties())
-                if ((bool?)entry.Value["always"] != true) DrawStream(json, entry, presetStreams);
+                if ((bool?)entry.Value["always"] != true) DrawStream(json, entry);
             DrawOutputs(json);
             if (EditorGUI.EndChangeCheck())
             {
@@ -47,7 +46,6 @@ namespace Ml2Rec.Editor
             if (showJson) DrawDefaultInspector();
         }
 
-        static JObject Streams(JObject json) => json["streams"] as JObject ?? (JObject)(json["streams"] = new JObject());
 
         static void DrawPreset(JObject json)
         {
@@ -62,37 +60,60 @@ namespace Ml2Rec.Editor
         {
             foreach (JProperty option in ((JObject)Registry.Document["session"]).Properties())
             {
-                JToken value = json[option.Name] ?? option.Value["default"];
+                JToken value = SessionValue(json, option.Name);
                 JToken chosen = OptionField(ObjectNames.NicifyVariableName(option.Name), option.Value, value);
                 if (!JToken.DeepEquals(chosen, value)) json[option.Name] = chosen;
             }
         }
 
-        static void DrawStream(JObject json, JProperty entry, JObject presetStreams)
+        static void DrawStream(JObject json, JProperty entry)
         {
-            JObject streams = Streams(json);
-            var own = streams[entry.Name] as JObject;
-            bool inPreset = presetStreams[entry.Name] != null;
-            bool enabled = own != null ? (bool?)own["enabled"] ?? true : inPreset;
+            bool enabled = IsEnabled(json, entry.Name);
             bool now = EditorGUILayout.ToggleLeft(entry.Name, enabled, EditorStyles.boldLabel);
-            if (now != enabled)
-            {
-                if (own == null) streams[entry.Name] = own = new JObject();
-                if (now == inPreset) own.Remove("enabled");
-                else own["enabled"] = now;
-                if (!own.HasValues) streams.Remove(entry.Name);
-            }
+            if (now != enabled) SetEnabled(json, entry.Name, now);
             if (!now || !(entry.Value["options"] is JObject options)) return;
             EditorGUI.indentLevel++;
             foreach (JProperty option in options.Properties())
             {
-                JToken value = own?[option.Name] ?? presetStreams[entry.Name]?[option.Name] ?? option.Value["default"];
+                JToken value = OptionValue(json, entry.Name, option.Name);
                 JToken chosen = OptionField(option.Name, option.Value, value);
-                if (JToken.DeepEquals(chosen, value)) continue;
-                if (own == null) streams[entry.Name] = own = new JObject();
-                own[option.Name] = chosen;
+                if (!JToken.DeepEquals(chosen, value)) SetOption(json, entry.Name, option.Name, chosen);
             }
             EditorGUI.indentLevel--;
+        }
+
+        // The document as the Inspector reads and changes it: a value is the asset's own, else the preset's, else
+        // the registry's default.
+        static JObject Streams(JObject json) => json["streams"] as JObject ?? (JObject)(json["streams"] = new JObject());
+
+        static JObject PresetStreams(JObject json) => Registry.Presets[(string)json["preset"] ?? ""]?["streams"] as JObject ?? new JObject();
+
+        internal static JToken SessionValue(JObject json, string option) => json[option] ?? Registry.Document["session"][option]["default"];
+
+        internal static bool IsEnabled(JObject json, string stream)
+        {
+            var own = Streams(json)[stream] as JObject;
+            return own != null ? (bool?)own["enabled"] ?? true : PresetStreams(json)[stream] != null;
+        }
+
+        internal static void SetEnabled(JObject json, string stream, bool on)
+        {
+            JObject streams = Streams(json);
+            bool inPreset = PresetStreams(json)[stream] != null;
+            if (!(streams[stream] is JObject own)) streams[stream] = own = new JObject();
+            if (on == inPreset) own.Remove("enabled");
+            else own["enabled"] = on;
+            if (!own.HasValues) streams.Remove(stream);
+        }
+
+        internal static JToken OptionValue(JObject json, string stream, string option) =>
+            (Streams(json)[stream] as JObject)?[option] ?? PresetStreams(json)[stream]?[option] ?? Registry.Document["streams"][stream]["options"][option]["default"];
+
+        internal static void SetOption(JObject json, string stream, string option, JToken value)
+        {
+            JObject streams = Streams(json);
+            if (!(streams[stream] is JObject own)) streams[stream] = own = new JObject();
+            own[option] = value;
         }
 
         static JToken OptionField(string label, JToken option, JToken value)
