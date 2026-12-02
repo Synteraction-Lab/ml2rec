@@ -64,11 +64,40 @@ TEST(Split, DiscardLeavesNothing) {
   EXPECT_EQ(session.discard(), ML2REC_ERR_STATE);
 }
 
-TEST(Split, DiscardKeepsAnEarlierRecording) {
+// What the app does once it has stopped: the recording is not wanted.
+TEST(Split, DiscardAfterTheStopDeletesTheRecording) {
+  Session session({}, nullptr, 2);
+  record(session);
+  EXPECT_EQ(session.stop(), ML2REC_OK);
+  EXPECT_EQ(partPaths(path).size(), 3u);
+  EXPECT_EQ(session.discard(), ML2REC_OK);
+  EXPECT_TRUE(partPaths(path).empty());
+  for (const char* part : {"", "_1", "_2"}) {
+    EXPECT_NE(access((path + part).c_str(), F_OK), 0) << part;
+  }
+  EXPECT_EQ(session.discard(), ML2REC_ERR_STATE);
+}
+
+// Whichever comes first, the stop on another thread ends before anything is deleted.
+TEST(Split, DiscardWaitsForAStopOnAnotherThread) {
+  Session session({}, nullptr, 2);
+  record(session);
+  std::thread stopper([&] { session.stop(); });
+  EXPECT_EQ(session.discard(), ML2REC_OK);
+  stopper.join();
+  EXPECT_TRUE(partPaths(path).empty());
+}
+
+// A session deletes only what it recorded: not what another one records at the same path now.
+TEST(Split, DiscardKeepsAnotherRecording) {
   Session first({}, nullptr, 2);
   record(first);
   EXPECT_EQ(first.stop(), ML2REC_OK);
+  Session second({}, nullptr, 2);
+  record(second);
   EXPECT_EQ(first.discard(), ML2REC_ERR_STATE);
+  EXPECT_EQ(second.stop(), ML2REC_OK);
   EXPECT_EQ(partPaths(path).size(), 3u);
-  for (const std::string& part : partPaths(path)) std::remove(part.c_str());
+  EXPECT_EQ(second.discard(), ML2REC_OK);
+  EXPECT_TRUE(partPaths(path).empty());
 }

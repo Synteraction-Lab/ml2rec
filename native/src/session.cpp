@@ -24,6 +24,9 @@ constexpr int64_t kWriteDelayNs = 2000000000LL;
 
 // Recordings share the eye tracker and the hooks of OpenXR, and one's stop would disturb another.
 std::atomic<bool> gRecording{false};
+// The path of that recording, or empty. A discard holds the mutex while it deletes.
+std::mutex gPathMutex;
+std::string gPath;
 
 }  // namespace
 
@@ -42,6 +45,10 @@ Session::~Session() { stop(); }
 
 Session::EndRecording::~EndRecording() {
   if (state != State::kRunning) {
+    {
+      const std::lock_guard<std::mutex> lock(gPathMutex);
+      gPath.clear();
+    }
     gRecording = false;
   }
 }
@@ -93,6 +100,10 @@ int Session::start(const std::string& path) {
     throw AlreadyRecording();
   }
   const EndRecording end{state_};
+  {
+    const std::lock_guard<std::mutex> paths(gPathMutex);
+    gPath = path;
+  }
   try {
     return startStreams(path);
   } catch (...) {
@@ -193,6 +204,7 @@ void Session::finishStreams() {
 }
 
 int Session::stop() {
+  const std::lock_guard<std::mutex> stopping(stopMutex_);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ != State::kRunning) {
@@ -210,8 +222,14 @@ int Session::stop() {
 }
 
 int Session::discard() {
-  if (stop() == ML2REC_ERR_STATE) {
+  stop();
+  const std::lock_guard<std::mutex> stopping(stopMutex_);  // a stop on another thread has ended
+  if (state_ != State::kStopped || discarded_) {
     return ML2REC_ERR_STATE;
+  }
+  const std::lock_guard<std::mutex> paths(gPathMutex);
+  if (gPath == path_) {
+    return ML2REC_ERR_STATE;  // another session records there now
   }
   // Last to first: after a crash in between, the parts left still start with the first.
   std::vector<std::string> parts = partPaths(path_);
@@ -219,6 +237,7 @@ int Session::discard() {
   for (auto part = parts.rbegin(); part != parts.rend(); ++part) {
     deleted = std::remove(part->c_str()) == 0 && deleted;
   }
+  discarded_ = deleted;
   return deleted ? ML2REC_OK : ML2REC_ERR_IO;
 }
 

@@ -106,7 +106,10 @@ ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path)
  * frames offered from then on are refused with ML2REC_ERR_STATE, and get_stats stays valid until
  * destroy. ERR_IO if a write to the file or a sync of it to the disk failed. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
-/* Like stop, but deletes the recording: every part of its file. ERR_IO if a part cannot be deleted. */
+/* Deletes the recording, every part of its file: stops the session first if it runs, and works
+ * after a stop too (it waits for one on another thread). ERR_STATE if the session never started, if
+ * its recording was deleted already, or if another session records to the same path now. ERR_IO if
+ * a part cannot be deleted. */
 ML2REC_API int32_t ml2rec_session_discard(ml2rec_session* s);
 
 /* ---- Per-frame input (one call per Unity frame) ------------------------------------------ */

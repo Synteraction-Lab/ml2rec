@@ -43,7 +43,8 @@ class Session {
   // Throws AlreadyRecording, and may then be called again later.
   int start(const std::string& path);
   int stop();
-  // Stops, and deletes the file.
+  // Stops if it runs, and deletes the file. After a stop too, unless another session records there
+  // now.
   int discard();
 
   int writeFrame(const ml2rec_frame_input& input);
@@ -80,6 +81,7 @@ class Session {
   void tick(Ticked::When when);
 
   std::mutex mutex_;
+  std::mutex stopMutex_;  // held for a whole stop
   std::atomic<State> state_{State::kNew};  // written under mutex_, read by any thread
   CallGate gate_;  // open while running: frames from the app
   std::map<std::string, std::string> tags_;
@@ -94,6 +96,7 @@ class Session {
 
   vrs::RecordFileWriter writer_;
   std::string path_;
+  bool discarded_ = false;  // under stopMutex_
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
   FileSync fileSync_;
