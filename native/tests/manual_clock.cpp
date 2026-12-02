@@ -32,6 +32,7 @@ struct State {
   std::condition_variable changed;
   bool manual = false;
   int64_t nowNs = kStartNs;
+  int64_t suspendedNs = 0;  // added to the clocks that go on while the device sleeps
   std::set<Sleeper*> sleepers;
   int running = 0;  // threads that have waited before and are not waiting now
   std::string failing;  // the name of a thread whose wait throws
@@ -82,12 +83,13 @@ int64_t monotonicNs() {
 
 int64_t boottimeNs() {
   std::lock_guard<std::mutex> lock(state().mutex);
-  return state().manual ? state().nowNs : readClock(CLOCK_MONOTONIC);
+  return state().manual ? state().nowNs + state().suspendedNs : readClock(CLOCK_MONOTONIC);
 }
 
 int64_t realtimeNs() {
   std::lock_guard<std::mutex> lock(state().mutex);
-  return state().manual ? state().nowNs + kRealtimeOffsetNs : readClock(CLOCK_REALTIME);
+  return state().manual ? state().nowNs + state().suspendedNs + kRealtimeOffsetNs
+                        : readClock(CLOCK_REALTIME);
 }
 
 void StopEvent::set() {
@@ -147,6 +149,7 @@ ManualClock::ManualClock() {
   }
   state().manual = true;
   state().nowNs = kStartNs;
+  state().suspendedNs = 0;
 }
 
 ManualClock::~ManualClock() {
@@ -159,6 +162,11 @@ void ManualClock::waitForSleepers(int count) {
   std::unique_lock<std::mutex> lock(state().mutex);
   waitOrAbort(lock, "threads to wait",
               [count] { return static_cast<int>(state().sleepers.size()) >= count; });
+}
+
+void ManualClock::suspendNs(int64_t ns) {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  state().suspendedNs += ns;
 }
 
 void ManualClock::failThread(const char* name) {

@@ -56,6 +56,10 @@ class Session {
   int beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId);
   int endSpan(int64_t id, const char* payload, int64_t tNs);
   int noteState(const char* name, const char* payload);
+  // Any thread. The device slept if CLOCK_BOOTTIME moved this much more than CLOCK_MONOTONIC.
+  static constexpr int64_t kSleptNs = 100000000LL;
+  int pause();
+  int resume(int64_t* outAsleepNs);
   int submitFrame(int32_t stream, const ml2rec_image_frame& frame);
   int writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame);
   int32_t streamCount() const { return static_cast<int32_t>(streams_.size()); }
@@ -88,6 +92,8 @@ class Session {
   void checkFile();
   void housekeeping();
   void tick(Ticked::When when);
+  // A pair of each clock, now.
+  void tickClocks();
 
   std::mutex mutex_;
   std::mutex stopMutex_;  // held for a whole stop
@@ -113,7 +119,13 @@ class Session {
   FileSync fileSync_;
   Sampler sampler_;
   SensorThread sensors_;
-  StopEvent stopHousekeeping_;
+  // Wakes the housekeeping thread, to stop or for clock pairs: no other thread calls the runtime.
+  StopEvent wakeHousekeeping_;
+  std::atomic<bool> stopHousekeeping_{false};
+  std::atomic<bool> pairsWanted_{false};
+  std::mutex pauseMutex_;
+  bool paused_ = false;               // under pauseMutex_
+  int64_t pausedClockOffsetNs_ = 0;   // CLOCK_BOOTTIME minus CLOCK_MONOTONIC at the pause
 };
 
 }  // namespace ml2rec

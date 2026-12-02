@@ -280,6 +280,46 @@ TEST_F(VideoPipeline, EverySourceStopsBeforeAnyIsDrained) {
   }
 }
 
+// No frame after a pause may depend on one from before it.
+TEST_F(VideoPipeline, AResumeStartsEveryVideoWithAKeyframe) {
+  fake_video::Install fakes;
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(400);
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock.advanceMs(200);
+  const int64_t resumedAt = ml2rec_clock_monotonic_ns();
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  clock.advanceMs(200);
+  stopWhileTimeGoesOn(clock);
+  destroy();
+  for (const char* label : {"rgb_cv", "rgb_mr"}) {
+    struct Keyframes : vrs::RecordFormatStreamPlayer {
+      std::vector<int64_t> times;
+      bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+        if (r.recordType == vrs::Record::Type::DATA &&
+            dl.findDataPieceValue<uint32_t>("image_key_frame_index")->get() == 0) {
+          times.push_back(dl.findDataPieceValue<int64_t>("capture_timestamp_ns")->get());
+        }
+        return true;
+      }
+    } keyframes;
+    vrs::RecordFileReader reader;
+    ASSERT_EQ(reader.openFile(path_), 0);
+    for (auto id : reader.getStreams()) {
+      if (reader.getTag(id, "label") == label) reader.setStreamPlayer(id, &keyframes);
+    }
+    reader.readAllRecords();
+    // The fake camera's frames were exposed 20 ms before they arrived; one comes every 33 ms.
+    EXPECT_TRUE(std::any_of(keyframes.times.begin(), keyframes.times.end(), [&](int64_t t) {
+      return t > resumedAt - 20000000 && t < resumedAt + 50000000;
+    })) << label;
+  }
+}
+
 TEST_F(VideoPipeline, CamerasCloseSideBySide) {
   fake_video::Options options;
   options.cameraCloseNs = 1200000000;

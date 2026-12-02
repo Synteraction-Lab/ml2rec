@@ -224,6 +224,17 @@ ML2REC_API int32_t ml2rec_session_note_state(ml2rec_session* s, const char* name
   return guarded("session_note_state", s, [&] { return s->impl.noteState(name, payload); });
 }
 
+ML2REC_API int32_t ml2rec_session_pause(ml2rec_session* s) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_pause", s, [&] { return s->impl.pause(); });
+}
+
+ML2REC_API int32_t ml2rec_session_resume(ml2rec_session* s, int64_t* out_asleep_ns) {
+  if (s == nullptr || out_asleep_ns == nullptr) return ML2REC_ERR_INVALID_ARG;
+  *out_asleep_ns = 0;
+  return guarded("session_resume", s, [&] { return s->impl.resume(out_asleep_ns); });
+}
+
 ML2REC_API int32_t ml2rec_video_submit_frame(ml2rec_session* s, int32_t stream,
                                              const ml2rec_image_frame* f) {
   if (s == nullptr || f == nullptr) return ML2REC_ERR_INVALID_ARG;

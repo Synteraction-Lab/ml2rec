@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 4
+#define ML2REC_ABI_VERSION 5
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -158,9 +158,20 @@ ML2REC_API int32_t ml2rec_session_begin_span(ml2rec_session* s, const char* name
 /* ERR_INVALID_ARG also if the span is not open. */
 ML2REC_API int32_t ml2rec_session_end_span(ml2rec_session* s, int64_t id, const char* payload_json,
                                            int64_t t_ns);
-/* What happens to the app, such as a pause. For the Unity package. */
+/* What happens to the app, such as a loss of focus. For the Unity package. */
 ML2REC_API int32_t ml2rec_session_note_state(ml2rec_session* s, const char* name,
                                              const char* payload_json);
+
+/* ---- Pauses -------------------------------------------------------------------------------
+ * The app paused, as Unity's OnApplicationPause(true) says: until the resume the recording has a
+ * gap. The event `pause` and a time pair of every clock are written. ERR_STATE when not recording. */
+ML2REC_API int32_t ml2rec_session_pause(ml2rec_session* s);
+/* The app resumed. *out_asleep_ns is how long the device slept since the pause, from the jump of
+ * CLOCK_BOOTTIME against CLOCK_MONOTONIC, or 0 if it did not. The event `resume` (with the payload
+ * {"asleep_s": ...} after a sleep) and a time pair of every clock are written, and every video asks
+ * its encoder for a keyframe. Nothing happens without a pause before. ERR_STATE when not
+ * recording. */
+ML2REC_API int32_t ml2rec_session_resume(ml2rec_session* s, int64_t* out_asleep_ns);
 
 /* ---- Video input ------------------------------------------------------------------------- */
 

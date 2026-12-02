@@ -129,6 +129,7 @@ if(ML2REC_BUILD_TESTS)
     tests/xr_reader_test.cpp
     tests/world_space_test.cpp
     tests/session_test.cpp
+    tests/pause_test.cpp
     tests/split_test.cpp
     tests/abi_test.cpp)
   target_link_libraries(ml2rec_tests PRIVATE ml2rec_test_core GTest::gtest_main)

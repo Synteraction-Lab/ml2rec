@@ -20,6 +20,10 @@ class ManualClock {
   void advanceNs(int64_t ns);
   void advanceMs(int64_t ms) { advanceNs(ms * 1000000); }
 
+  // The device sleeps this long: CLOCK_BOOTTIME and CLOCK_REALTIME move on, CLOCK_MONOTONIC and the
+  // core's waits do not.
+  void suspendNs(int64_t ns);
+
   // The next timed wait of the thread with this name (nameThread) throws once it ends, as if the
   // thread had failed.
   void failThread(const char* name);

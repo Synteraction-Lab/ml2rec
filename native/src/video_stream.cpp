@@ -125,6 +125,12 @@ int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
   return ML2REC_ERR_STATE;
 }
 
+void VideoStream::requestSync() {
+  if (pipeline_) {
+    pipeline_->requestSync();
+  }
+}
+
 void VideoStream::setCodecConfig(const uint8_t* data, size_t size) {
   codecConfig_.assign(data, data + size);
 }

@@ -23,6 +23,9 @@ namespace {
 // encoder's delay) still land in time order.
 constexpr int64_t kWriteDelayNs = 2000000000LL;
 
+// How often the housekeeping thread works.
+constexpr int64_t kTickNs = 1000000000LL;
+
 // Recordings share the eye tracker and the hooks of OpenXR, and one's stop would disturb another.
 std::atomic<bool> gRecording{false};
 // The path of that recording, or empty. A discard holds the mutex while it deletes.
@@ -217,7 +220,8 @@ void Session::stopStreams() {
     s->drain();
   }
   // Last: a camera can take seconds to close, and the clock pairs are due once a second.
-  stopHousekeeping_.set();
+  stopHousekeeping_ = true;
+  wakeHousekeeping_.set();
   if (housekeeping_.joinable()) {
     housekeeping_.join();
   }
@@ -304,7 +308,14 @@ void Session::checkFile() {
 void Session::housekeeping() {
   nameThread("ml2rec-house");
   tick(Ticked::When::kStart);
-  while (!stopHousekeeping_.waitForNs(1000000000LL)) {
+  int64_t dueNs = monotonicNs() + kTickNs;
+  while (true) {
+    const int64_t leftNs = dueNs - monotonicNs();
+    if (leftNs > 0) wakeHousekeeping_.waitForNs(leftNs);
+    wakeHousekeeping_.reset();  // the flags say why: a wake that comes after this is not lost
+    if (stopHousekeeping_) break;
+    if (pairsWanted_.exchange(false)) tickClocks();
+    if (monotonicNs() < dueNs) continue;
     if (state_ == State::kRunning) {  // streams that are stopping give no data, rightly
       for (auto& s : streams_) {
         s->updateRate(monotonicNs());
@@ -314,6 +325,18 @@ void Session::housekeeping() {
     backlog_.update();
     checkFile();
     tick(Ticked::When::kRegular);
+    dueNs = monotonicNs() + kTickNs;
+  }
+}
+
+void Session::tickClocks() {
+  for (Ticked*& t : ticked_) {
+    if (t == nullptr || dynamic_cast<TimeSyncStream*>(t) == nullptr) continue;
+    guardThread("tick", [&] { t->tick(Ticked::When::kRegular); },
+                [&] {
+                  t->tickFailed();
+                  t = nullptr;
+                });
   }
 }
 
@@ -357,6 +380,55 @@ int Session::endSpan(int64_t id, const char* payload, int64_t tNs) {
 
 int Session::noteState(const char* name, const char* payload) {
   return writeEvent([&](EventStream& e) { return e.state(name, payload); });
+}
+
+int Session::pause() {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return ML2REC_ERR_STATE;
+  }
+  {
+    const std::lock_guard<std::mutex> lock(pauseMutex_);
+    if (paused_) return ML2REC_OK;
+    paused_ = true;
+    pausedClockOffsetNs_ = boottimeNs() - monotonicNs();
+  }
+  pairsWanted_ = true;
+  wakeHousekeeping_.set();
+  if (events_ != nullptr) events_->state("pause", nullptr);
+  return ML2REC_OK;
+}
+
+int Session::resume(int64_t* outAsleepNs) {
+  *outAsleepNs = 0;
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return ML2REC_ERR_STATE;
+  }
+  int64_t offsetNs = 0;
+  {
+    const std::lock_guard<std::mutex> lock(pauseMutex_);
+    if (!paused_) return ML2REC_OK;
+    paused_ = false;
+    offsetNs = pausedClockOffsetNs_;
+  }
+  // Only a suspend moves CLOCK_BOOTTIME ahead of CLOCK_MONOTONIC.
+  const int64_t asleepNs = boottimeNs() - monotonicNs() - offsetNs;
+  *outAsleepNs = asleepNs >= kSleptNs ? asleepNs : 0;
+  pairsWanted_ = true;
+  wakeHousekeeping_.set();
+  if (events_ != nullptr) {
+    char payload[64] = "";
+    if (*outAsleepNs > 0) {
+      std::snprintf(payload, sizeof(payload), "{\"asleep_s\": %.3f}", nsToSeconds(*outAsleepNs));
+    }
+    events_->state("resume", payload);
+  }
+  // No frame after the gap may depend on one before it.
+  for (int32_t i = 0; i < streamCount(); ++i) {
+    if (VideoStream* v = video(i)) v->requestSync();
+  }
+  return ML2REC_OK;
 }
 
 int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {

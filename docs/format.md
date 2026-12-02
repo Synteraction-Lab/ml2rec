@@ -67,7 +67,7 @@ them changes nothing measurable.
 | `rendered_pose` | 371-n | `magicleap2/rendered` | none | `RenderedPose` (only if asked for) |
 | `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265, Annex-B; keyframes start with their parameter sets; camera frames are full range BT.601, 0-255, cropped to the picture size, and H.265 streams are labelled so) |
 | `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | 1202-n | `magicleap2/<label>` | `ImuConfig` | `ImuAccelerometer` or `ImuGyroscope`, one record for the samples that arrived together |
-| `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
+| `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` (once a second, and when the app pauses and resumes) |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `calibration` | 320-n | `magicleap2/calibration` | none | `Calibration` (one when the recording starts, then one for each change) |
 | `world_space` | 320-n | `ml2rec/world_space` | none | `WorldSpace` (when the recording starts, then for each change) |
@@ -345,7 +345,7 @@ As `ImuAccelerometer`.
 |---|---|---|
 | `capture_timestamp_ns` | int64 | The event's time, as the app gave it: for something drawn, when it was shown. |
 | `write_timestamp_ns` | int64 | When it was written. |
-| `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`, `resume`, `focus_lost`, `focus_gained`), 4 what the recorder did: `camera_still_closing` (payload `stream` and `waited_s`) when a stop waited that long for a camera to close and closed the file without it |
+| `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`; `resume`, after a sleep with the payload `asleep_s`, how long the device slept; `focus_lost`, `focus_gained`), 4 what the recorder did: `camera_still_closing` (payload `stream` and `waited_s`) when a stop waited that long for a camera to close and closed the file without it |
 | `span_id` | int64 | Of a span, from 1; 0 for the others. A span without an end was open when the recording stopped. |
 | `name` | string | The end of a span has its span's name. |
 | `payload_json` | string | What the app passed: valid JSON (the core refuses anything else), or empty. |
