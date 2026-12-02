@@ -18,6 +18,10 @@ from .reader import Recording
 HEAD_VALID_AND_TRACKED = 0xF
 # Per-eye times closer than this are one sample read twice.
 REPEAT_NS = 1_000_000
+# The default gap of the per-eye pupil and openness columns, in median periods. The tracker gives
+# about one sample in seven again in place of a new one, which leaves two periods between two; this
+# bridges one such repeat and never two missing samples (three periods): 35 ms at 60 Hz.
+PER_EYE_GAP_PERIODS = 2.1
 
 
 class Resampled(NamedTuple):
@@ -78,9 +82,10 @@ def as_of(t_ns, values, at_ns, max_gap_ns: int, valid=None) -> Resampled:
     return Resampled(out, ok)
 
 
-def default_gap_ns(t_ns: np.ndarray) -> int:
-    """One and a half median periods: wider than jitter, narrower than one missing sample."""
-    return round(1.5 * float(np.median(np.diff(t_ns)))) if len(t_ns) > 1 else 0
+def default_gap_ns(t_ns: np.ndarray, periods: float = 1.5) -> int:
+    """By default one and a half median periods: wider than jitter, narrower than one missing
+    sample."""
+    return round(periods * float(np.median(np.diff(t_ns)))) if len(t_ns) > 1 else 0
 
 
 def resample(
@@ -91,7 +96,8 @@ def resample(
     Quaternions are interpolated by `slerp`, unit vectors by `direction`, other floats by `linear`
     and the rest by `as_of`. Uses the column's own times, which for the pupils, for example, are
     not those of the gaze, and its own valid flags; NaN and values that mean "unknown" are invalid
-    too. `max_gap_ns` defaults to 1.5 median periods.
+    too. `max_gap_ns` defaults to 1.5 median periods, and to `PER_EYE_GAP_PERIODS` for the
+    per-eye pupil, openness and eye-in-skull columns.
     """
     table = rec.samples(label)
     values = np.asarray(table[column])
@@ -99,7 +105,8 @@ def resample(
     order = _once_each(t, valid) if _find(label, column)[0] else np.argsort(t, kind="stable")
     t, values, valid = t[order], values[order], valid[order]
     if max_gap_ns is None:
-        max_gap_ns = default_gap_ns(t[valid] if np.sum(valid) > 1 else t)
+        periods = PER_EYE_GAP_PERIODS if _repeats(label, column) else 1.5
+        max_gap_ns = default_gap_ns(t[valid] if np.sum(valid) > 1 else t, periods)
     if values.dtype.kind != "f":
         return as_of(t, values, at_ns, max_gap_ns, valid)
     if "qxyzw" in column:
@@ -132,6 +139,12 @@ _UNKNOWN = [
     ("device_status", r"plugged|thermal_status|dimmer_level|free_storage_bytes", -1),
     ("calibration", r"headset_fit|eye_calibration", 0),
 ]
+
+
+def _repeats(label: str, column: str) -> bool:
+    """A per-eye column whose samples the tracker gives again: the pupil, openness, eye in skull."""
+    time = _find(label, column)[0]
+    return time is not None and time.endswith(("pupil_timestamp_ns", "geometric_timestamp_ns"))
 
 
 def _find(label: str, column: str) -> tuple[str | None, str | None]:

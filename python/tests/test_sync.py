@@ -298,3 +298,28 @@ def test_a_sample_read_again_counts_once(rec, monkeypatch):
     out = resample(rec, "eye_gaze", "left/pupil_diameter", np.r_[first[:-1] + 1000, half_way])
     assert out.valid.all()
     np.testing.assert_allclose(out.values, np.r_[k[::3][:-1], k[::3][:-1] + 0.5], atol=1e-3)
+
+
+@pytest.mark.parametrize("column", ["left/pupil_diameter", "right/openness"])
+def test_a_per_eye_column_bridges_one_repeat_and_not_two(rec, monkeypatch, column):
+    """Samples every 16.7 ms, with one missing (33.3 ms) and then two missing (50 ms)."""
+    time = (
+        "left/pupil_timestamp_ns"
+        if column.startswith("left/pupil")
+        else "right/geometric_timestamp_ns"
+    )
+    t = rec.table("eye_gaze")
+    n = len(t[time])
+    start = int(t["tracker_timestamp_ns"][0])
+    step = 1e9 / 60
+    k = np.arange(n, dtype=float)
+    k[20:] += 1  # one sample missing after the 20th
+    k[40:] += 2  # two after the 40th
+    times = (start + k * step).astype(np.int64)
+    columns = {time: times, column: k.copy()}
+    monkeypatch.setitem(rec._tables, "eye_gaze", {**t, **columns})
+    one = (times[19] + times[20]) // 2
+    two = (times[39] + times[40]) // 2
+    out = resample(rec, "eye_gaze", column, np.array([one, two]))
+    assert list(out.valid) == [True, False]
+    assert resample(rec, "eye_gaze", "gaze_confidence", np.array([one])).valid.all()
