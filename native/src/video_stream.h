@@ -56,6 +56,8 @@ class VideoStream : public StreamBase {
   VideoSource source() const { return cfg_.source; }
   // Asks the encoder for a keyframe, if the stream has one. Any thread; never during drain().
   void requestSync();
+  // Reopens its camera if it was lost; whether it did. Never waits. Not during a stop.
+  bool reopenLostCamera();
   // Raw frames from the caller. Camera thread; never during drain().
   int submitFrame(const ml2rec_image_frame& frame);
   // One encoded frame. Called by one thread at a time (the encoder's drain thread, or the caller).

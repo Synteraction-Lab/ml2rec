@@ -82,8 +82,10 @@ int VideoPipeline::start() {
   requestSync();
   if (fromCamera) {
     // Opening a camera takes most of a second, and the caller is Unity's main thread.
+    starting_ = true;
     cameraStart_ = std::thread([this] {
       guardThread("camera", [this] { startCamera(); }, [this] { stream_.fail(); });
+      starting_ = false;
     });
   }
   return ML2REC_OK;
@@ -104,6 +106,36 @@ void VideoPipeline::startCamera() {
   if (live_ != nullptr) {
     live_->startReader();  // without it the recording goes on, and the app gets no frames
   }
+}
+
+bool VideoPipeline::reopenLostCamera() {
+  if (starting_ || state_ != State::kRunning || encoderFailed_ || !cameraLost_.exchange(false)) {
+    return false;
+  }
+  if (cameraStart_.joinable()) {
+    cameraStart_.join();  // it has ended: it was not starting
+  }
+  stream_.revive();
+  starting_ = true;
+  cameraStart_ = std::thread([this] {
+    guardThread("camera", [this] { restartCamera(); }, [this] { stream_.fail(); });
+    starting_ = false;
+  });
+  return true;
+}
+
+void VideoPipeline::restartCamera() {
+  if (live_ != nullptr) {
+    live_->stopReader();
+  }
+  if (camera_) {
+    listener_->close();
+    // Closes on its own thread; the camera that opens next waits for it.
+    const ClosingCamera closing(std::move(camera_), listener_);
+    CameraListener& self = *this;
+    listener_ = std::make_shared<GatedCameraListener>(self);
+  }
+  startCamera();
 }
 
 void VideoPipeline::requestSync() { encoder_->requestSync(); }
@@ -244,7 +276,10 @@ void VideoPipeline::addPoses(int64_t ptsUs, FrameMeta* meta) {
 
 void VideoPipeline::onCaptureLost() { matcher_.lost(); }
 
-void VideoPipeline::onCameraFailed() { stream_.fail(); }
+void VideoPipeline::onCameraFailed() {
+  cameraLost_ = true;
+  stream_.fail();
+}
 
 // ML2's encoder writes parameter sets that players misread: frames padded to 1472 columns without a
 // crop, and a limited colour range with no standard.

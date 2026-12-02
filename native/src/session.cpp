@@ -426,7 +426,12 @@ int Session::resume(int64_t* outAsleepNs) {
   }
   // No frame after the gap may depend on one before it.
   for (int32_t i = 0; i < streamCount(); ++i) {
-    if (VideoStream* v = video(i)) v->requestSync();
+    VideoStream* v = video(i);
+    if (v == nullptr) continue;
+    if (*outAsleepNs == 0 && v->reopenLostCamera() && events_ != nullptr) {
+      events_->recorder("camera_reopened", "{\"stream\": \"" + v->label() + "\"}");
+    }
+    v->requestSync();
   }
   return ML2REC_OK;
 }

@@ -76,8 +76,10 @@ class StreamBase : public vrs::Recordable {
   // After its last record. A stream that failed, was lost or never gave a sample still says so.
   void finish() { changeState(ML2REC_STREAM_RUNNING, ML2REC_STREAM_IDLE); }
 
-  // Any thread. Final: nothing sets a failed stream running again.
+  // Any thread. Final, but for a camera that a resume reopens (revive()).
   void fail() { counters_.state = ML2REC_STREAM_FAILED; }
+  // A failed stream waits for samples again.
+  void revive() { changeState(ML2REC_STREAM_FAILED, ML2REC_STREAM_WAITING); }
   // What was in flight at the stop was not all written: the stream fails, the stop is not clean.
   void stopIncomplete() {
     incomplete_ = true;

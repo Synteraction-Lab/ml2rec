@@ -131,6 +131,8 @@ void VideoStream::requestSync() {
   }
 }
 
+bool VideoStream::reopenLostCamera() { return pipeline_ ? pipeline_->reopenLostCamera() : false; }
+
 void VideoStream::setCodecConfig(const uint8_t* data, size_t size) {
   codecConfig_.assign(data, data + size);
 }

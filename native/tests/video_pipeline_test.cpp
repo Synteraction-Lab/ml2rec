@@ -522,6 +522,58 @@ TEST_F(VideoPipeline, ACameraThatIsTakenAwayFails) {
   EXPECT_GE(stats(0).frames_written, 13u);
 }
 
+// After about a minute asleep, with the processor awake, ML2's cameras were lost for good.
+TEST_F(VideoPipeline, AResumeReopensACameraThatWasLost) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 500000000;
+  options.failingCameras = 1;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  withEvents_ = true;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(1000);
+  ASSERT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  const uint64_t before = stats(0).frames_written;
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock.advanceMs(300);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  const int64_t resumedAt = ml2rec_clock_monotonic_ns();
+  for (int i = 0; i < 100; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  EXPECT_GE(stats(0).frames_written, before + 20);
+  stopWhileTimeGoesOn(clock);
+  destroy();
+  EXPECT_EQ(events(4), (std::vector<std::pair<std::string, std::string>>{
+                           {"camera_reopened", "{\"stream\": \"rgb_cv\"}"}}));
+  // The first frame after the gap is a keyframe.
+  struct Frames : vrs::RecordFormatStreamPlayer {
+    std::vector<std::pair<int64_t, uint32_t>> all;  // capture time, key frame index
+    bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+      if (r.recordType == vrs::Record::Type::DATA) {
+        all.emplace_back(dl.findDataPieceValue<int64_t>("capture_timestamp_ns")->get(),
+                         dl.findDataPieceValue<uint32_t>("image_key_frame_index")->get());
+      }
+      return true;
+    }
+  } frames;
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path_), 0);
+  for (auto id : reader.getStreams()) {
+    if (reader.getTag(id, "label") == "rgb_cv") reader.setStreamPlayer(id, &frames);
+  }
+  reader.readAllRecords();
+  const auto after = std::find_if(frames.all.begin(), frames.all.end(),
+                                  [&](const auto& f) { return f.first > resumedAt; });
+  ASSERT_NE(after, frames.all.end());
+  EXPECT_EQ(after->second, 0u);
+}
+
 TEST_F(VideoPipeline, AnEncoderThatBreaksDropsTheRest) {
   fake_video::Options options;
   options.encoderFails = true;

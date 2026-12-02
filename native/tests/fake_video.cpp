@@ -30,6 +30,7 @@ std::atomic<int> gDequeues{0};
 std::atomic<int> gHeldOutputs{0};
 std::atomic<int> gPoseLookups{0};
 std::atomic<int> gReaderImages{0};
+std::atomic<int> gCamerasOpened{0};
 class FakeReader;
 FakeReader* gReader = nullptr;  // the reader that is open, under gMutex
 
@@ -293,6 +294,9 @@ class FakeCamera : public ml2rec::Camera {
       return ML2REC_ERR_DEVICE;
     }
     event(config_.kind, "camera opened");
+    const int opened = gCamerasOpened++;
+    fails_ = options_.cameraFailsAfterNs > 0 &&
+             (options_.failingCameras == 0 || opened < options_.failingCameras);
     thread_ = std::thread([this] { run(); });
     return ML2REC_OK;
   }
@@ -316,7 +320,7 @@ class FakeCamera : public ml2rec::Camera {
     uint64_t n = 0;
     while (!stop_.waitForNs(periodNs)) {
       const int64_t now = ml2rec::monotonicNs();
-      if (options_.cameraFailsAfterNs > 0 && now - startNs >= options_.cameraFailsAfterNs) {
+      if (fails_ && now - startNs >= options_.cameraFailsAfterNs) {
         listener_.onCameraFailed();
         return;
       }
@@ -346,6 +350,7 @@ class FakeCamera : public ml2rec::Camera {
   const ml2rec::VideoConfig config_;
   const Options options_;
   std::shared_ptr<Surface> surface_;
+  bool fails_ = false;
   ml2rec::StopEvent stop_;
   std::thread thread_;
 };
@@ -362,6 +367,7 @@ Install::Install(const Options& options) {
   gHeldOutputs = 0;
   gPoseLookups = 0;
   gReaderImages = 0;
+  gCamerasOpened = 0;
 }
 
 Install::~Install() {

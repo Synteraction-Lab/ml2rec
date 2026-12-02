@@ -34,6 +34,9 @@ class VideoPipeline : private CameraListener {
   int submitFrame(const ml2rec_image_frame& frame);
   // Asks the encoder for a keyframe.
   void requestSync();
+  // Reopens the camera if it was lost, as one is after a long sleep, on a thread of its own. Never
+  // waits. Whether it is reopened. Not during stopInput().
+  bool reopenLostCamera();
 
  private:
   void onCaptureResult(int64_t ptsUs, const FrameMeta& meta) override;
@@ -45,6 +48,7 @@ class VideoPipeline : private CameraListener {
   // On the drain thread.
   void addPoses(int64_t ptsUs, FrameMeta* meta);
   void startCamera();
+  void restartCamera();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
   VideoStream& stream_;
@@ -72,6 +76,8 @@ class VideoPipeline : private CameraListener {
   std::atomic<int64_t> giveUpNs_{0};  // set once the input has ended: stop waiting for end-of-stream
   std::thread drainThread_;
   std::thread cameraStart_;
+  std::atomic<bool> starting_{false};    // cameraStart_ runs
+  std::atomic<bool> cameraLost_{false};  // taken away or broken after it opened
 };
 
 }  // namespace ml2rec
