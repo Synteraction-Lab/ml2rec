@@ -1,4 +1,3 @@
-using Ml2Rec.Native;
 using NUnit.Framework;
 
 namespace Ml2Rec.Samples.Tests

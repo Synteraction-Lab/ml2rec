@@ -1,5 +1,4 @@
 using System;
-using Ml2Rec.Native;
 
 namespace Ml2Rec.Samples
 {

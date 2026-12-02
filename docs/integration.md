@@ -30,7 +30,6 @@ recorder's own statistics.
 
 ```csharp
 using Ml2Rec;
-using Ml2Rec.Native;   // Status, StreamStats, StreamState, Health
 
 var config = RecordingConfig.FromPreset("cv_mr")
     .Disable(Streams.RgbMr)                     // no mixed reality view
