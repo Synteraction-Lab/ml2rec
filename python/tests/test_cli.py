@@ -83,3 +83,30 @@ def test_the_drops_are_listed(copy, tmp_path, monkeypatch):
     ]
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert all("gaps" not in s for s in summary["streams"])
+
+
+def test_resolve_says_what_a_configuration_records(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text('{"version": 1, "preset": "cv_mr", "streams": {"rgb_mr": {"enabled": false}}}')
+    assert main(["resolve", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "preset=cv_mr" in out and "resume_after_sleep=false" in out
+    assert "  rgb_cv: " in out and "  rgb_mr" not in out
+    assert "  calibration  (added: streams.eye_gaze)" in out
+    assert "outputs unsupported: gaze_point_in_rgb_mr needs rgb_mr" in out
+
+
+def test_resolve_prints_the_whole_configuration_as_json(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text('{"version": 1, "streams": {"eye_gaze": {}}}')
+    assert main(["resolve", str(path), "--json"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert "eye_gaze" in printed["streams"] and "added" in printed
+
+
+def test_resolve_lists_every_mistake_and_fails(tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text('{"version": 2, "streams": {"lidar": {}}}')
+    assert main(["resolve", str(path)]) == 2
+    err = capsys.readouterr().err.splitlines()
+    assert len(err) >= 2 and any("lidar" in line for line in err)

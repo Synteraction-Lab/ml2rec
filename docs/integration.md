@@ -46,6 +46,10 @@ The same configuration can be JSON (`RecordingConfig.FromJson`), for example fro
 {"version": 1, "preset": "cv_mr", "streams": {"rgb_mr": {"enabled": false}, "head_pose": {"rate_hz": 120}}}
 ```
 
+To check such a file on your computer before you build, run `ml2rec resolve config.json` (with `--json` for
+everything the resolver gives). It lists the streams, what it added and why, and the outputs the
+recording can support. If the configuration cannot be recorded, it lists every mistake and exits with 2.
+
 `registry/registry.json` lists every stream with its options and limits. The resolver adds what a stream or
 a wanted output needs (it says why in `resolved.Added`), but it never switches on a camera or the eye
 tracker by itself: it tells you to.

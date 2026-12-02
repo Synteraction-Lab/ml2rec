@@ -1,8 +1,9 @@
-"""ml2rec command line: info, check, export, view."""
+"""ml2rec command line: info, check, export, view, resolve."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from .export import WRITERS, export_tables, output_dir
 from .gaze import UnsupportedError
 from .mp4 import export_mp4
 from .reader import Recording
+from .resolver import ConfigError, parse, resolve
 from .session import recording_files
 
 
@@ -82,6 +84,40 @@ def cmd_view(args) -> int:
     return 0
 
 
+def cmd_resolve(args) -> int:
+    text = sys.stdin.read() if args.config == "-" else Path(args.config).read_text()
+    try:
+        resolved = resolve(parse(text))
+    except ConfigError as e:
+        for line in e.errors:
+            print(line, file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(resolved, indent=2))
+        return 0
+
+    def show(value) -> str:
+        return value if isinstance(value, str) else json.dumps(value)
+
+    session = {
+        k: v for k, v in resolved.items() if k not in ("streams", "added", "outputs", "warnings")
+    }
+    print("session: " + ", ".join(f"{k}={show(v)}" for k, v in session.items()))
+    added = {a["stream"]: a["reason"] for a in resolved["added"]}
+    print("streams:")
+    for label, options in resolved["streams"].items():
+        given = ", ".join(f"{k}={show(v)}" for k, v in options.items())
+        why = f"  (added: {added[label]})" if label in added else ""
+        print(f"  {label}{': ' + given if given else ''}{why}")
+    outputs = resolved["outputs"]
+    print("outputs supported: " + (", ".join(outputs["supported"]) or "none"))
+    for output, missing in outputs["unsupported"].items():
+        print(f"outputs unsupported: {output} needs {', '.join(missing)}")
+    for warning in resolved["warnings"]:
+        print(f"WARN: {warning}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ml2rec")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -129,6 +165,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--skip-end", type=float, default=0.0, help="seconds cut off the end")
     p.add_argument("--save", help="write an .rrd file instead of opening the viewer")
     p.set_defaults(func=cmd_view)
+    p = sub.add_parser(
+        "resolve", help="check a recording configuration: exit 0 if it can be recorded, else 2"
+    )
+    p.add_argument("config", help="a configuration JSON file, or - for standard input")
+    p.add_argument("--json", action="store_true", help="print the whole resolved configuration")
+    p.set_defaults(func=cmd_resolve)
     args = parser.parse_args(argv)
     return args.func(args)
 
