@@ -130,14 +130,16 @@ bool MlPerception::startTrackers() {
   if (framePose_ == nullptr || headCreate_ == nullptr || cvCreate_ == nullptr) {
     return false;
   }
-  // Trackers can fail to start until permissions are granted; retry once a second.
-  if ((head_ == 0 || cv_ == 0) && monotonicNs() >= nextTrackerAttemptNs_) {
+  // Trackers can fail to start until permissions are granted, and the head's static data right after
+  // its tracker starts; retry once a second.
+  const bool headFrameMissing = !headFrameKnown_ && headStaticData_ != nullptr;
+  if ((head_ == 0 || cv_ == 0 || headFrameMissing) && monotonicNs() >= nextTrackerAttemptNs_) {
     nextTrackerAttemptNs_ = monotonicNs() + 1000000000LL;
     if (head_ == 0) {
       if (reinterpret_cast<CreateFn>(headCreate_)(&head_) != 0) head_ = 0;
     }
     MLHeadTrackingStaticData data{};
-    if (head_ != 0 && !headFrameKnown_ && headStaticData_ != nullptr &&
+    if (head_ != 0 && headFrameMissing &&
         reinterpret_cast<StaticDataFn>(headStaticData_)(head_, &data) == 0) {
       headFrame_ = data.coord_frame_head;
       headFrameKnown_ = true;
