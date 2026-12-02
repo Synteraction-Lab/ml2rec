@@ -133,7 +133,8 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 10. **Survive the device.**
    - VRS's background writer flushes records older than a cutoff about 2 s behind now, so late camera frames still land in order. The file is fsynced every second.
    - File tags are written at start, and a JSON sidecar is finalised at stop.
-   - Pause, focus loss and headset removal are recorded as gaps, not as the end of the session. Headset sleep does end it (decision 16).
+   - A pause or a loss of focus is a gap in the same file, not the end of the session: the time pairs are written at both ends, every video starts again with a keyframe, and a camera lost meanwhile is reopened. Taking the headset off while it stays awake is no gap: every stream goes on, and the calibration stream records the fit. A sleep of the headset ends the file, at once and without waiting for the cameras, and the file and `session.json` say so; with the session option `resume_after_sleep` the recording goes on in the next file of the folder (decision 16).
+   - A stop waits at most 2 s for the cameras to close: after a sleep the mixed reality camera took 7.9 s. One still closing is noted in the events stream, and the next camera to open waits for it.
    - After a crash, VRS rebuilds the missing index by scanning and reports a truncated last record. VRS's auto-chunking splits files every N GB.
    - A `Discard()` call deletes the session in progress. It is the counterpart of Aria's privacy switch.
 
@@ -244,7 +245,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
     - a time error is a sample more than ±10% off its expected time;
     - also the longest run of consecutive drops, and start and end offsets.
   - **Short clips:** looser bands for sessions under 60 s.
-  - **Expected gaps** are counted separately from drops: pause, headset removal, start-up.
+  - **Expected gaps** are counted separately from drops: the app's pauses and losses of focus, the eye tracker's samples while the headset is off the head (where its unusable gaze is not judged either), the sleeps between the files of a session, start-up.
   - **ML2 additions:**
     - gaze duplicates, because the API returns only the latest sample;
     - clock-anchor residuals;
@@ -322,7 +323,7 @@ Tested on the headset (throwaway prototype and sensor tests, one headset, runs o
 | IMU clock | MLTime; drifts 1 to 17 ppm against CLOCK_MONOTONIC |
 | Rendered pose | Unity submits exactly the `xrLocateViews` poses (1,498 frames); a hook on `xrEndFrame` can record them; a head-pose query matches their orientation, with a position difference of 0.24 mm median, 1.9 mm worst |
 
-Open: whether a Unity frame's recorded display time is one frame early; whether past head poses are real samples or interpolated (the head turns too little above 20 Hz to tell); long runs, rare stalls and heat; how much warning ML2 gives before sleep.
+Open: whether a Unity frame's recorded display time is one frame early; whether past head poses are real samples or interpolated (the head turns too little above 20 Hz to tell); long runs, rare stalls and heat. ML2 gives no warning before a sleep: the app hears a pause, as for the home menu, and only the jump of CLOCK_BOOTTIME against CLOCK_MONOTONIC at the resume tells the two apart. What a real suspend does to the cameras and the process is not measured yet.
 
 **Encoding, and whether to use VRS `image/video`.**
 - **Video codecs save a lot of space.** H.264/H.265 code each frame against its neighbours, which typically makes them several times smaller than JPEG at similar quality [to measure on ML2 frames]. Only video brings all seven image streams within the disk budget. Raw world cameras alone are 93 MB/s.
@@ -647,6 +648,7 @@ Open decisions show the current recommendation in brackets.
    - Performance and low resource use come first; quality is never lowered. No numeric CPU budget yet.
    - Every sensor is in the architecture and is built and tested class by class; compute pack sensors stay off.
    - Current choices: head pose off the main thread at 60 Hz by default, IMU at 1024 Hz, rendered pose optional and off by default, headset sleep ends the recording, no collector thread.
+   - **Settled 2026-12-03:** a sleep ends the file; the session option `resume_after_sleep` (off by default) goes on in the next file of the folder. A pause or a loss of focus without a sleep is a gap in the same file. The headset taken off while awake is no gap. The package keeps the headset awake while it records.
 17. **Registry, config and resolver.** **Settled 2026-11-30** (section 4.6).
    - **Registry:** one hand-written JSON file at the repository root is the source of every stream's description and every output's needs. Each package ships a copy, and tests check the copies and the native stream classes against it. Rejected: generating it from the native classes, which adds a build step and still leaves outputs and conflicts in a hand-written file.
    - **Config:** the resolved config reaches the native core as one JSON document in a single call (`ml2rec_session_configure`), and each stream class reads its own part. Rejected: one C struct and function per stream kind, which grows the C interface, the C# mirrors and the size tests with every sensor.
