@@ -169,7 +169,7 @@ namespace Ml2Rec
 
         /// <summary>
         /// Like Mark, for something that lasts. Returns the span, for EndSpan; 0 when not recording or when the
-        /// span is dropped, as Mark returns false.
+        /// span is dropped, as Mark returns false, and also while 4096 spans are open.
         /// </summary>
         public long BeginSpan(string name, string payloadJson = null, long tNs = 0)
         {

@@ -213,6 +213,9 @@ class EventStream : public StreamBase {
   static constexpr size_t kMaxPayload = 65536;
   // An event's time must be this close to now: later and earlier ones would be out of order in the file.
   static constexpr int64_t kMaxOffsetNs = 1000000000LL;
+  // The spans open at once: far more than an app needs. Each keeps its name until it ends, so they
+  // take under 2 MB.
+  static constexpr size_t kMaxOpenSpans = 4096;
 
   EventStream();
   void join(StreamHost& host) override { host.events = this; }
@@ -223,6 +226,7 @@ class EventStream : public StreamBase {
   // Any thread. `payload` is JSON, or null or empty; `tNs` 0 for now. ML2REC_ERR_INVALID_ARG for
   // what is out of limits, ML2REC_ERR_FULL (dropped and counted) for what finds no room.
   int mark(const char* name, const char* payload, int64_t tNs);
+  // ML2REC_ERR_FULL also if kMaxOpenSpans are open.
   int beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId);
   // ML2REC_ERR_INVALID_ARG also if no such span is open.
   int endSpan(int64_t id, const char* payload, int64_t tNs);

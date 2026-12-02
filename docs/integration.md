@@ -101,7 +101,7 @@ recorder.EndSpan(trial, "{\"answer\": 2}");
 Marks and spans take any thread and allocate nothing. An event's time must be within a second of
 `Clock.NowNs`. The driver records the app's pauses and focus changes by itself. Events are written
 even when the storage falls behind, up to 64 MiB of them waiting; past that, `Mark` returns false and
-the event is counted as dropped.
+the event is counted as dropped. So is a span begun while 4096 are open.
 
 ## 6. Use the gaze live
 

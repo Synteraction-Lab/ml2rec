@@ -151,6 +151,25 @@ TEST_F(EventsTest, AreRefusedWhereTheyAreNotRecorded) {
   EXPECT_EQ(ml2rec_session_mark(s_, "a", nullptr, 0), ML2REC_ERR_UNSUPPORTED);
 }
 
+// An app that never ends its spans cannot take all the memory.
+TEST_F(EventsTest, OpenSpansHaveALimit) {
+  constexpr uint64_t kMaxOpen = 4096;
+  start();
+  int64_t first = 0, id = 0;
+  for (uint64_t i = 0; i < kMaxOpen; ++i) {
+    ASSERT_EQ(ml2rec_session_begin_span(s_, "trial", nullptr, 0, &id), ML2REC_OK);
+    if (i == 0) first = id;
+  }
+  EXPECT_EQ(ml2rec_session_begin_span(s_, "trial", nullptr, 0, &id), ML2REC_ERR_FULL);
+  EXPECT_EQ(ml2rec_session_mark(s_, "still", nullptr, 0), ML2REC_OK);
+  const ml2rec_stream_stats st = stats("events");
+  EXPECT_EQ(st.frames_in, kMaxOpen + 2);
+  EXPECT_EQ(st.frames_dropped, 1u);
+  EXPECT_EQ(ml2rec_session_end_span(s_, first, nullptr, 0), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_begin_span(s_, "trial", nullptr, 0, &id), ML2REC_OK);
+  stop();
+}
+
 TEST_F(EventsTest, ComeFromAnyThread) {
   start();
   std::vector<std::thread> threads;

@@ -140,7 +140,8 @@ ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_fr
  * drawn, its frame's predicted display time. It must be within a second of now and not before the
  * start. ERR_INVALID_ARG otherwise, ERR_STATE when not recording, ERR_UNSUPPORTED if the events
  * stream is not recorded. ERR_FULL if 64 MiB of events already wait to be written, as in a storage
- * stall: the event is dropped and counted on the events stream, and an end leaves its span open. */
+ * stall: the event is dropped and counted on the events stream, and an end leaves its span open.
+ * begin_span gives ERR_FULL also while 4096 spans are open. */
 ML2REC_API int32_t ml2rec_session_mark(ml2rec_session* s, const char* name, const char* payload_json,
                                        int64_t t_ns);
 ML2REC_API int32_t ml2rec_session_begin_span(ml2rec_session* s, const char* name,
