@@ -97,4 +97,32 @@ TEST_F(ThreadFailure, OfAVideosThreadsFailsTheVideo) {
   }
 }
 
+// Its streams' last ticks do not run either: the stats do not call the recording cleanly stopped.
+TEST_F(ThreadFailure, OfTheHousekeepingGivesNoCleanStop) {
+  start(test_config::Config().xr(test_config::kTimePairs), 1);
+  clock_.advanceMs(2000);
+  clock_.failThread("ml2rec-house");
+  clock_.advanceMs(1000);
+  EXPECT_EQ(state("stats"), ML2REC_STREAM_FAILED);
+  EXPECT_EQ(state("time_XR_TIME"), ML2REC_STREAM_FAILED);
+  const uint64_t stats = this->stats("stats").frames_written;
+  ASSERT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+  EXPECT_EQ(this->stats("stats").frames_written, stats);
+  ml2rec_session_destroy(s_);
+  s_ = nullptr;
+
+  struct CleanStops : vrs::RecordFormatStreamPlayer {
+    int records = 0, clean = 0;
+    bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+      if (r.recordType != vrs::Record::Type::DATA) return true;
+      ++records;
+      clean += dl.findDataPieceValue<vrs::Bool>("clean_stop")->get() ? 1 : 0;
+      return true;
+    }
+  };
+  const CleanStops stops = read<CleanStops>("stats");
+  EXPECT_GE(stops.records, 1);
+  EXPECT_EQ(stops.clean, 0);
+}
+
 }  // namespace

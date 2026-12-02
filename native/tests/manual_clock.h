@@ -19,6 +19,10 @@ class ManualClock {
   // it waits again or exits, before time moves further.
   void advanceNs(int64_t ns);
   void advanceMs(int64_t ms) { advanceNs(ms * 1000000); }
+
+  // The next timed wait of the thread with this name (nameThread) throws once it ends, as if the
+  // thread had failed.
+  void failThread(const char* name);
 };
 
 }  // namespace ml2rec

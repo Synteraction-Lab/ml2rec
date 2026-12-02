@@ -152,8 +152,10 @@ int Session::startStreams(const std::string& path) {
   housekeeping_ = std::thread([this] {
     guardThread("housekeeping", [this] { housekeeping(); },
                 [this] {
-                  for (Ticked* t : ticked_) {
+                  // Not ticked at the end either: a stop that is not clean must not say it is.
+                  for (Ticked*& t : ticked_) {
                     if (t != nullptr) t->tickFailed();
+                    t = nullptr;
                   }
                 });
   });

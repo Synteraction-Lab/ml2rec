@@ -1,5 +1,6 @@
 #include "manual_clock.h"
 
+#include <pthread.h>
 #include <time.h>
 
 #include <chrono>
@@ -8,6 +9,8 @@
 #include <cstdlib>
 #include <mutex>
 #include <set>
+#include <stdexcept>
+#include <string>
 
 #include "clock.h"
 #include "stop_event.h"
@@ -31,6 +34,7 @@ struct State {
   int64_t nowNs = kStartNs;
   std::set<Sleeper*> sleepers;
   int running = 0;  // threads that have waited before and are not waiting now
+  std::string failing;  // the name of a thread whose wait throws
 };
 
 State& state() {
@@ -126,6 +130,12 @@ bool StopEvent::waitForNs(int64_t ns) {
   } else {
     gThisThread.running = true;  // counted by whoever woke it
   }
+  char name[64] = {};
+  pthread_getname_np(pthread_self(), name, sizeof(name));
+  if (!s.failing.empty() && s.failing == name) {
+    s.failing.clear();
+    throw std::runtime_error("a failure the test asked for");
+  }
   return set_;
 }
 
@@ -149,6 +159,11 @@ void ManualClock::waitForSleepers(int count) {
   std::unique_lock<std::mutex> lock(state().mutex);
   waitOrAbort(lock, "threads to wait",
               [count] { return static_cast<int>(state().sleepers.size()) >= count; });
+}
+
+void ManualClock::failThread(const char* name) {
+  std::lock_guard<std::mutex> lock(state().mutex);
+  state().failing = name;
 }
 
 void ManualClock::advanceNs(int64_t ns) {
