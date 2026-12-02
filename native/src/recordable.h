@@ -67,6 +67,10 @@ class StreamBase : public vrs::Recordable {
   virtual void stopSource() {}
   // Whether stopSource() can take seconds.
   virtual bool slowToStop() const { return false; }
+  // Then of every stream: waits for the source to stop until the time given at most, on
+  // monotonicNs(). False if it was still stopping, as a slow camera does: the stream then goes on
+  // without it.
+  virtual bool awaitSource(int64_t deadlineNs) { return true; }
   // Then of every stream: what is in flight is written, and the stream's threads have ended.
   virtual void drain() {}
   // After its last record. A stream that failed, was lost or never gave a sample still says so.

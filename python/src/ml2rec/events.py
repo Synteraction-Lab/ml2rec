@@ -14,6 +14,7 @@ class EventKind(IntEnum):
     SPAN_BEGIN = 1
     SPAN_END = 2
     STATE = 3
+    RECORDER = 4
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,11 @@ def marks(rec: Recording, name: str | None = None) -> list[Mark]:
 def states(rec: Recording) -> list[Mark]:
     """What happened to the app: `pause`, `resume`, `focus_lost`, `focus_gained`."""
     return _single(rec, EventKind.STATE, None)
+
+
+def recorder_events(rec: Recording) -> list[Mark]:
+    """What the recorder did, such as `camera_still_closing`: a stop did not wait for a camera."""
+    return _single(rec, EventKind.RECORDER, None)
 
 
 def spans(rec: Recording, name: str | None = None) -> list[Span]:

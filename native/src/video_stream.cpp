@@ -107,6 +107,10 @@ void VideoStream::stopSource() {
   }
 }
 
+bool VideoStream::awaitSource(int64_t deadlineNs) {
+  return pipeline_ ? pipeline_->endInput(deadlineNs) : true;
+}
+
 void VideoStream::drain() {
   if (pipeline_) {
     pipeline_->drain();  // its thread uses pipeline_

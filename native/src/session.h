@@ -31,6 +31,9 @@ struct AlreadyRecording : std::runtime_error {
 class Session {
  public:
   static constexpr size_t kMaxPartMb = 4096;
+  // How long a stop waits for the cameras to close. After a sleep ML2's mixed reality camera
+  // took 7.9 s.
+  static constexpr int64_t kCameraCloseBoundNs = 2000000000LL;
   // `file`: what the recording is written through; null for VRS's own.
   // `maxPartMb`: a larger recording is split into files of about this size.
   explicit Session(BacklogLimits limits = {}, std::unique_ptr<vrs::WriteFileHandler> file = nullptr,
@@ -80,6 +83,7 @@ class Session {
   void checkLiveFrames();
   int startStreams(const std::string& path);
   void stopStreams();
+  void noteSlowSource(const StreamBase& stream);
   void finishStreams();
   void checkFile();
   void housekeeping();
@@ -99,6 +103,7 @@ class Session {
   const GazeRing* gaze_ = nullptr;
   VideoStream* liveVideo_ = nullptr;  // the stream with live frames
   float lastWriteFrameMs_ = layout::kNaNf;
+  int64_t closeBoundNs_ = kCameraCloseBoundNs;
 
   vrs::RecordFileWriter writer_;
   std::string path_;

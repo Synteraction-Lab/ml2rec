@@ -27,6 +27,28 @@ def keep(table, mask):
     return keep_rows(table, np.flatnonzero(mask))
 
 
+def with_events(monkeypatch, events):
+    """Adds events, each (t_ns, kind, name, payload_json), to the recording's own."""
+
+    def edit(t):
+        added = {
+            "capture_timestamp_ns": np.array([e[0] for e in events], np.int64),
+            "kind": np.array([e[1] for e in events], np.int64),
+            "name": [e[2] for e in events],
+            "payload_json": [e[3] for e in events],
+        }
+        added["record_timestamp_s"] = added["capture_timestamp_ns"] * 1e-9
+        added["write_timestamp_ns"] = added["capture_timestamp_ns"]
+        added["span_id"] = np.zeros(len(events), np.int64)
+        joined = {
+            k: v + added[k] if isinstance(v, list) else np.concatenate([v, added[k]])
+            for k, v in t.items()
+        }
+        return keep_rows(joined, np.argsort(joined["capture_timestamp_ns"], kind="stable"))
+
+    with_table(monkeypatch, "events", edit)
+
+
 TIME_OF = {
     "head_pose": "capture_timestamp_ns",
     "eye_gaze": "tracker_timestamp_ns",
@@ -877,3 +899,11 @@ def test_frames_without_the_link_between_the_worlds_warn(synthetic, monkeypatch)
     assert any(
         "only 70.0% of the samples have the head's pose in both worlds" in m for m in r.messages
     )
+
+
+def test_tells_a_camera_that_the_file_did_not_wait_for(synthetic, monkeypatch):
+    end = Recording(synthetic).span_ns[1]
+    payload = '{"stream": "rgb_mr", "waited_s": 2.000}'
+    with_events(monkeypatch, [(end, 4, "camera_still_closing", payload)])
+    found = check(synthetic)
+    assert "PASS: the file did not wait for rgb_mr's camera to close (2 s)" in found.messages

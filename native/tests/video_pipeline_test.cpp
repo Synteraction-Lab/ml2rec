@@ -15,6 +15,7 @@
 #include <vrs/RecordFileReader.h>
 #include <vrs/RecordFormatStreamPlayer.h>
 
+#include "camera_closer.h"
 #include "fake_openxr.h"
 #include "fake_video.h"
 #include "manual_clock.h"
@@ -35,6 +36,7 @@ class VideoPipeline : public ::testing::Test {
     ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
     test_config::Config config;
     config.xr(xrStreams);
+    if (withEvents_) config.stream("events");
     for (const char* name : {test_config::kCv, test_config::kMr}) {
       if (videos-- > 0) config.video(name, source);
     }
@@ -98,6 +100,51 @@ class VideoPipeline : public ::testing::Test {
     return gap;
   }
 
+  // The events of a kind, as name and payload, after destroy().
+  std::vector<std::pair<std::string, std::string>> events(int kind) {
+    struct Events : vrs::RecordFormatStreamPlayer {
+      int kind;
+      std::vector<std::pair<std::string, std::string>> all;
+      bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+        if (r.recordType == vrs::Record::Type::DATA &&
+            dl.findDataPieceValue<uint8_t>("kind")->get() == kind) {
+          all.emplace_back(dl.findDataPieceString("name")->get(),
+                           dl.findDataPieceString("payload_json")->get());
+        }
+        return true;
+      }
+    } player;
+    player.kind = kind;
+    vrs::RecordFileReader reader;
+    EXPECT_EQ(reader.openFile(path_), 0);
+    for (auto id : reader.getStreams()) {
+      if (reader.getTag(id, "label") == "events") reader.setStreamPlayer(id, &player);
+    }
+    reader.readAllRecords();
+    return player.all;
+  }
+
+  // Lets the cameras that a stop did not wait for finish closing.
+  static void finishClosing(ml2rec::ManualClock& clock) {
+    ml2rec::StopEvent never;
+    std::thread waiter([&] { ml2rec::waitForClosingCameras(never); });
+    // The waiter counts as running until it waits; give it the time it asks for.
+    for (int i = 0; i < 2000 && !closed(); ++i) {
+      clock.advanceMs(10);
+      std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+    for (int i = 0; i < 10; ++i) clock.advanceMs(10);
+    waiter.join();
+  }
+  static bool closed() {
+    const std::vector<std::string> e = fake_video::events();
+    return std::count_if(e.begin(), e.end(), [](const std::string& x) {
+             return x.find("camera closing") != std::string::npos;
+           }) == std::count_if(e.begin(), e.end(), [](const std::string& x) {
+             return x.find("camera closed") != std::string::npos;
+           });
+  }
+
   void destroy() {
     ml2rec_session_destroy(s_);
     s_ = nullptr;
@@ -110,6 +157,7 @@ class VideoPipeline : public ::testing::Test {
 
   std::string path_;
   ml2rec_session* s_ = nullptr;
+  bool withEvents_ = false;
 };
 
 TEST_F(VideoPipeline, RecordsTwoCameras) {
@@ -221,12 +269,91 @@ TEST_F(VideoPipeline, EverySourceStopsBeforeAnyIsDrained) {
   clock.advanceMs(200);
   stopWhileTimeGoesOn(clock);
   const std::vector<std::string> events = fake_video::events();
-  const std::vector<std::string> expected = {
-      "rgb_cv camera closing", "rgb_cv camera closed", "rgb_cv encoder input ended",
-      "rgb_mr camera closing", "rgb_mr camera closed", "rgb_mr encoder input ended",
-      "rgb_cv encoder freed",  "rgb_mr encoder freed"};
-  ASSERT_GE(events.size(), expected.size());
-  EXPECT_EQ(std::vector<std::string>(events.end() - expected.size(), events.end()), expected);
+  const auto at = [&](const std::string& e) {
+    return std::find(events.begin(), events.end(), e) - events.begin();
+  };
+  const auto freed = std::min(at("rgb_cv encoder freed"), at("rgb_mr encoder freed"));
+  ASSERT_LT(freed, static_cast<long>(events.size()));
+  for (const std::string video : {"rgb_cv", "rgb_mr"}) {
+    EXPECT_LT(at(video + " camera closed"), at(video + " encoder input ended")) << video;
+    EXPECT_LT(at(video + " encoder input ended"), freed) << video;
+  }
+}
+
+TEST_F(VideoPipeline, CamerasCloseSideBySide) {
+  fake_video::Options options;
+  options.cameraCloseNs = 1200000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  withEvents_ = true;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(200);
+  EXPECT_LT(stopWhileTimeGoesOn(clock), 1600);
+  destroy();
+  EXPECT_TRUE(events(4).empty());
+}
+
+// After a sleep ML2's mixed reality camera took 7.9 s to close.
+TEST_F(VideoPipeline, AStopWaitsForASlowCameraOnlySoLong) {
+  fake_video::Options options;
+  options.cameraCloseNs = 8000000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  withEvents_ = true;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(500);
+  const int ms = stopWhileTimeGoesOn(clock);
+  EXPECT_GE(ms, 1900);
+  EXPECT_LE(ms, 2500);
+  for (int32_t i = 0; i < 2; ++i) {
+    const ml2rec_stream_stats st = stats(i);
+    EXPECT_EQ(st.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE)) << i;
+    EXPECT_EQ(st.frames_in, st.frames_written + st.frames_dropped) << i;
+    EXPECT_GE(st.frames_written, 10u) << i;
+  }
+  destroy();
+  const std::vector<std::string> before = fake_video::events();
+  EXPECT_EQ(std::count(before.begin(), before.end(), "rgb_mr camera closed"), 0);
+  EXPECT_EQ(events(4),
+            (std::vector<std::pair<std::string, std::string>>{
+                {"camera_still_closing", "{\"stream\": \"rgb_cv\", \"waited_s\": 2.000}"},
+                {"camera_still_closing", "{\"stream\": \"rgb_mr\", \"waited_s\": 2.000}"}}));
+  finishClosing(clock);
+  const std::vector<std::string> after = fake_video::events();
+  EXPECT_EQ(std::count(after.begin(), after.end(), "rgb_mr camera closed"), 1);
+}
+
+TEST_F(VideoPipeline, ACameraOpensOnceTheOneBeforeHasClosed) {
+  fake_video::Options options;
+  options.cameraCloseNs = 5000000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(300);
+  stopWhileTimeGoesOn(clock);
+  destroy();
+  create(1);
+  start();
+  for (int i = 0; i < 60; ++i) {
+    clock.advanceMs(100);
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+  }
+  stopWhileTimeGoesOn(clock);
+  const std::vector<std::string> e = fake_video::events();
+  const auto closed = std::find(e.begin(), e.end(), "rgb_cv camera closed");
+  const auto second = std::find(std::find(e.begin(), e.end(), "rgb_cv camera opening") + 1, e.end(),
+                                "rgb_cv camera opening");
+  ASSERT_NE(second, e.end());
+  EXPECT_LT(closed, second);
+  EXPECT_GE(stats(0).frames_written, 5u);
+  destroy();
+  finishClosing(clock);
 }
 
 // A drain that is waited for before the last source has stopped would only end when it is given up.
@@ -372,7 +499,7 @@ TEST_F(VideoPipeline, AnEncoderThatBreaksDropsTheRest) {
 
 TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
   fake_video::Options options;
-  options.cameraCloseNs = 2500000000;
+  options.cameraCloseNs = 1900000000;
   fake_video::Install fakes(options);
   ml2rec::ManualClock clock;
   fake_xr::install();
@@ -385,7 +512,7 @@ TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
     EXPECT_EQ(stats(i).state, static_cast<uint32_t>(ML2REC_STREAM_IDLE)) << i;
   }
   destroy();
-  EXPECT_GE(times("time_BOOTTIME").size(), 7u);
+  EXPECT_GE(times("time_BOOTTIME").size(), 5u);
   EXPECT_LE(largestGap("time_BOOTTIME"), 1.1);
   EXPECT_LE(largestGap("stats"), 1.1);
 }

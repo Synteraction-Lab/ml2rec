@@ -646,6 +646,11 @@ int EventStream::state(const char* name, const char* payload) {
   return write(layout::EventKind::kState, 0, name, payload, 0);
 }
 
+int EventStream::recorder(const char* name, const std::string& payload) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return write(layout::EventKind::kRecorder, 0, name, payload.c_str(), 0);
+}
+
 int EventStream::write(layout::EventKind kind, int64_t spanId, const std::string& name,
                        const char* payload, int64_t tNs) {
   const int64_t now = monotonicNs();

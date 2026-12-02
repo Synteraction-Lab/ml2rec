@@ -256,6 +256,8 @@ class EventStream : public StreamBase {
   // ML2REC_ERR_INVALID_ARG also if no such span is open.
   int endSpan(int64_t id, const char* payload, int64_t tNs);
   int state(const char* name, const char* payload);
+  // What the recorder did. Any thread, also while the session stops.
+  int recorder(const char* name, const std::string& payload);
 
  protected:
   // Even in a storage stall: no later record replaces an event, and the app is told whether it was

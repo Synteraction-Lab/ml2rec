@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "camera_closer.h"
 #include "frame_matcher.h"
 #include "live_frames.h"
 #include "ml2rec/ml2rec.h"
@@ -22,8 +23,12 @@ class VideoPipeline : private CameraListener {
   ~VideoPipeline() override;
 
   int start();
-  // Closes the camera, and tells the encoder that no more input comes. May be called twice.
+  // Starts closing the camera. May be called twice.
   void stopInput();
+  // Then: waits for the camera to close until the time given at most, on monotonicNs(), and tells
+  // the encoder that no more input comes. False if the camera was still closing: it goes on closing
+  // on its own thread, and the next camera to open waits for it.
+  bool endInput(int64_t deadlineNs);
   // Then: writes what is in flight and ends the threads. Until it returns the stream must not change.
   void drain();
   int submitFrame(const ml2rec_image_frame& frame);
@@ -45,7 +50,10 @@ class VideoPipeline : private CameraListener {
   VideoStream& stream_;
   VideoConfig cfg_;
   std::unique_ptr<Encoder> encoder_;
+  std::shared_ptr<GatedCameraListener> listener_;  // the camera's, which it keeps while it closes
   std::unique_ptr<Camera> camera_;
+  std::unique_ptr<ClosingCamera> closing_;
+  StopEvent stopping_;  // set when the input stops: a camera that waits to open gives up
   bool fixWarned_ = false;
   std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 

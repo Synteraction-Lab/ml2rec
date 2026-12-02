@@ -26,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .events import recorder_events
 from .reader import Recording
 from .resolver import load_registry
 from .sync import head_tracked
@@ -565,6 +566,12 @@ def check(
     if not clean:
         messages.append("FAIL: the recording was not stopped cleanly, so its end is missing")
         status = "FAIL"
+    for event in recorder_events(rec):
+        if event.name == "camera_still_closing":
+            stream, waited = event.payload["stream"], event.payload["waited_s"]
+            messages.append(
+                f"PASS: the file did not wait for {stream}'s camera to close ({waited:g} s)"
+            )
     if not counts:
         messages.append("WARN: no drop counters")
         status = max(status, "WARN", key=LEVELS.index)

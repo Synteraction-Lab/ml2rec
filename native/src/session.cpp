@@ -203,11 +203,15 @@ void Session::stopStreams() {
   gate_.close();
   sampler_.stop();
   sensors_.stop();
-  // The streams that stop at once go first: all end together.
+  // The streams that stop at once go first: all end together. The cameras close side by side.
+  const int64_t deadlineNs = monotonicNs() + closeBoundNs_;
   for (const bool slow : {false, true}) {
     for (auto& s : streams_) {
       if (s->slowToStop() == slow) s->stopSource();
     }
+  }
+  for (auto& s : streams_) {
+    if (!s->awaitSource(deadlineNs)) noteSlowSource(*s);
   }
   for (auto& s : streams_) {
     s->drain();
@@ -217,6 +221,14 @@ void Session::stopStreams() {
   if (housekeeping_.joinable()) {
     housekeeping_.join();
   }
+}
+
+void Session::noteSlowSource(const StreamBase& stream) {
+  if (events_ == nullptr) return;
+  char payload[128];
+  std::snprintf(payload, sizeof(payload), "{\"stream\": \"%s\", \"waited_s\": %.3f}",
+                stream.label().c_str(), nsToSeconds(closeBoundNs_));
+  events_->recorder("camera_still_closing", payload);
 }
 
 void Session::finishStreams() {

@@ -249,6 +249,7 @@ TEST(PoseThreadStream, CountsTheFramesWrittenWithoutPoses) {
   ASSERT_EQ(stream.start(), ML2REC_OK);
   std::this_thread::sleep_for(1s);
   stream.stopSource();
+  stream.awaitSource(INT64_MAX);
   stream.drain();
   const ml2rec::StreamCounters& c = stream.counters();
   EXPECT_GE(c.framesWritten, 20u);

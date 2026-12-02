@@ -295,7 +295,14 @@ struct WorldSpace : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
-enum class EventKind : uint8_t { kMark = 0, kSpanBegin = 1, kSpanEnd = 2, kState = 3 };
+// kRecorder: what the recorder itself did, such as not waiting for a camera to close.
+enum class EventKind : uint8_t {
+  kMark = 0,
+  kSpanBegin = 1,
+  kSpanEnd = 2,
+  kState = 3,
+  kRecorder = 4
+};
 
 struct Event : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 1;

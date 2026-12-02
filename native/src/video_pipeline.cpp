@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 
 #include "clock.h"
@@ -39,10 +40,14 @@ VideoPipeline::VideoPipeline(VideoStream& stream)
       cfg_(stream.config()),
       matcher_(stream.counters()),
       poses_([this] { stream_.fail(); }),
-      live_(stream.live()) {}
+      live_(stream.live()) {
+  CameraListener& self = *this;
+  listener_ = std::make_shared<GatedCameraListener>(self);
+}
 
 VideoPipeline::~VideoPipeline() {
   stopInput();
+  endInput(INT64_MAX);
   drain();
 }
 
@@ -86,7 +91,10 @@ int VideoPipeline::start() {
 
 void VideoPipeline::startCamera() {
   nameThread("ml2rec-camera");
-  camera_ = createCamera(*this, cfg_);
+  if (!waitForClosingCameras(stopping_)) {
+    return;
+  }
+  camera_ = createCamera(*listener_, cfg_);
   if (camera_->start(encoder_->inputSurface()) != ML2REC_OK) {
     stream_.fail();
     camera_->stop();  // what it opened is free for others now, not at the stop
@@ -101,6 +109,7 @@ void VideoPipeline::startCamera() {
 void VideoPipeline::requestSync() { encoder_->requestSync(); }
 
 void VideoPipeline::stopInput() {
+  stopping_.set();
   if (cameraStart_.joinable()) {
     cameraStart_.join();
   }
@@ -108,9 +117,20 @@ void VideoPipeline::stopInput() {
     live_->stopReader();
   }
   if (camera_) {
-    camera_->stop();
-    camera_.reset();
+    closing_ = std::make_unique<ClosingCamera>(std::move(camera_), listener_);
   }
+}
+
+bool VideoPipeline::endInput(int64_t deadlineNs) {
+  bool closed = true;
+  if (closing_) {
+    closed = closing_->waitUntil(deadlineNs);
+    closing_.reset();
+  }
+  if (!closed) {
+    LOGW("%s: the camera is still closing; the file does not wait for it", stream_.label().c_str());
+  }
+  listener_->close();  // what the camera still says is not heard
   if (live_ != nullptr) {
     live_->stop();  // the CV camera's results have ended
   }
@@ -120,6 +140,7 @@ void VideoPipeline::stopInput() {
     giveUpNs_ = monotonicNs() + kEndOfStreamWaitNs;
     state_ = State::kInputEnded;
   }
+  return closed;
 }
 
 void VideoPipeline::drain() {
