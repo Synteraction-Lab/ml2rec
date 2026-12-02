@@ -91,6 +91,19 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void SameOptionsCompareAnyValue()
+        {
+            var registry = (JObject)Registry.Document.DeepClone();
+            registry["streams"]["rgb_cv"]["options"]["capture_mode"] = registry["streams"]["rgb_mr"]["options"]["capture_mode"].DeepClone();
+            registry["streams"]["rgb_cv"]["same_options"]["rgb_mr"] = new JArray("fps", "capture_mode");
+            JObject Config(string mode) => JObject.Parse(
+                "{'version': 1, 'streams': {'rgb_cv': {'fps': 15, 'capture_mode': '" + mode + "'}, 'rgb_mr': {'fps': 15.0, 'capture_mode': 'camera_only'}}}");
+            Assert.AreEqual(15.0, (double)Resolver.Resolve(Config("camera_only"), registry, Registry.Presets)["streams"]["rgb_mr"]["fps"]);
+            var e = Assert.Throws<ConfigException>(() => Resolver.Resolve(Config("virtual_only"), registry, Registry.Presets));
+            CollectionAssert.AreEqual(new[] { "streams.rgb_cv.capture_mode: must equal streams.rgb_mr.capture_mode" }, e.Errors);
+        }
+
+        [Test]
         public void AnOutputWarnsWithoutWhatImprovesIt()
         {
             var registry = (JObject)Registry.Document.DeepClone();

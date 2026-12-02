@@ -235,13 +235,27 @@ namespace Ml2Rec
             {
                 if (entries[s.Name]["needs_session"] is JObject needs)
                     foreach (JProperty n in needs.Properties())
-                        if (!JToken.DeepEquals(session[n.Name], n.Value)) errors.Add($"streams.{s.Name}: needs {n.Name} to be {n.Value}");
+                        if (!Same(session[n.Name], n.Value)) errors.Add($"streams.{s.Name}: needs {n.Name} to be {n.Value}");
                 if (!(entries[s.Name]["same_options"] is JObject same)) continue;
                 foreach (JProperty other in same.Properties())
                     foreach (string key in Names(other.Value))
-                        if (streams[other.Name] != null && (double)s.Value[key] != (double)streams[other.Name][key])
+                        if (streams[other.Name] != null && !Same(s.Value[key], streams[other.Name][key]))
                             errors.Add($"streams.{s.Name}.{key}: must equal streams.{other.Name}.{key}");
             }
         }
+
+        // Equal as Python's == finds two JSON values: 15 equals 15.0, and objects match in any order.
+        static bool Same(JToken a, JToken b)
+        {
+            if (a == null || b == null) return a == b;
+            if (IsNumber(a) && IsNumber(b) && a.Type != b.Type) return (double)a == (double)b;
+            if (a is JArray x && b is JArray y) return x.Count == y.Count && x.Zip(y, Same).All(same => same);
+            if (a is JObject p && b is JObject q)
+                return p.Count == q.Count && p.Properties().All(r => q.TryGetValue(r.Name, out JToken v) && Same(r.Value, v));
+            return JToken.DeepEquals(a, b);
+        }
+
+        // Python's bool is an int: True == 1.
+        static bool IsNumber(JToken t) => t.Type == JTokenType.Integer || t.Type == JTokenType.Float || t.Type == JTokenType.Boolean;
     }
 }
