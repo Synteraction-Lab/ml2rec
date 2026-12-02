@@ -86,9 +86,12 @@ namespace Ml2Rec.Editor
         // the registry's default.
         static JObject Streams(JObject json) => json["streams"] as JObject ?? (JObject)(json["streams"] = new JObject());
 
-        static JObject PresetStreams(JObject json) => Registry.Presets[(string)json["preset"] ?? ""]?["streams"] as JObject ?? new JObject();
+        static JObject Preset(JObject json) => Registry.Presets[(string)json["preset"] ?? ""] as JObject;
 
-        internal static JToken SessionValue(JObject json, string option) => json[option] ?? Registry.Document["session"][option]["default"];
+        static JObject PresetStreams(JObject json) => Preset(json)?["streams"] as JObject ?? new JObject();
+
+        internal static JToken SessionValue(JObject json, string option) =>
+            json[option] ?? Preset(json)?[option] ?? Registry.Document["session"][option]["default"];
 
         internal static bool IsEnabled(JObject json, string stream)
         {

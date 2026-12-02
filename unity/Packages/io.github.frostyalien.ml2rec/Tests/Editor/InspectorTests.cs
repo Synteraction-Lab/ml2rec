@@ -42,6 +42,14 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void ShowsThePresetsSessionOptions()
+        {
+            Assert.AreEqual("app", (string)Inspector.SessionValue(Json("{'version': 1, 'preset': 'cv_only'}"), "main_camera_owner"));
+            JObject json = Json("{'version': 1, 'preset': 'cv_only', 'main_camera_owner': 'library'}");
+            Assert.AreEqual("library", (string)Inspector.SessionValue(json, "main_camera_owner"));
+        }
+
+        [Test]
         public void ShowsTheAssetsValueOverThePresetsAndTheRegistrys()
         {
             JObject json = Json("{'version': 1, 'streams': {'head_pose': {'rate_hz': 120}}}");
