@@ -1,11 +1,18 @@
 {
   "version": 1,
   "session": {
-    "main_camera_owner": {"type": "choice", "default": "library", "choices": ["library", "app"]},
-    "resume_after_sleep": {"type": "boolean", "default": false}
+    "main_camera_owner": {
+      "type": "choice", "default": "library", "choices": ["library", "app"],
+      "description": "Who opens the main RGB camera. With `library` the recorder may record rgb_mr and hand out live frames; with `app` the app opens the camera itself, and both are refused."
+    },
+    "resume_after_sleep": {
+      "type": "boolean", "default": false,
+      "description": "Whether a recording that a sleep of the headset ended goes on, once the headset wakes, in the next file of its folder: recording_2.vrs, then recording_3.vrs and so on. Off: the recording ends with the sleep."
+    }
   },
   "streams": {
     "rgb_cv": {
+      "description": "The RGB camera's own picture, without virtual content (Camera2's CV stream), encoded as H.265 by the hardware encoder. Each frame has its capture time (the centre of its exposure), exposure, gain, intrinsics and distortion, the camera's pose, and the head's pose at the exposure.",
       "vrs_class": 214,
       "flavor": "magicleap2/rgb_cv",
       "source_clock": "MLTIME",
@@ -15,12 +22,30 @@
       "default_bits_per_pixel": 0.21433,
       "encoder_sessions": 1,
       "options": {
-        "width": {"type": "integer", "default": 1440, "min": 16, "max": 4096},
-        "height": {"type": "integer", "default": 1080, "min": 16, "max": 4096},
-        "fps": {"type": "number", "default": 30, "min": 1, "max": 60},
-        "bitrate_bps": {"type": "integer", "default": 0, "min": 0, "max": 80000000},
-        "keyframe_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 1000},
-        "live_frame_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 60}
+        "width": {
+          "type": "integer", "default": 1440, "min": 16, "max": 4096,
+          "description": "The picture's width, in pixels."
+        },
+        "height": {
+          "type": "integer", "default": 1080, "min": 16, "max": 4096,
+          "description": "The picture's height, in pixels."
+        },
+        "fps": {
+          "type": "number", "default": 30, "min": 1, "max": 60,
+          "description": "Frames per second. rgb_cv and rgb_mr share the camera: recorded together, they must have the same."
+        },
+        "bitrate_bps": {
+          "type": "integer", "default": 0, "min": 0, "max": 80000000,
+          "description": "The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down."
+        },
+        "keyframe_interval_frames": {
+          "type": "integer", "default": 0, "min": 0, "max": 1000,
+          "description": "Frames from one keyframe to the next. 0 for one second."
+        },
+        "live_frame_interval_frames": {
+          "type": "integer", "default": 0, "min": 0, "max": 60,
+          "description": "Copies every that-many-th frame for the app, which takes it with Recorder.TryAcquireLatestFrame. 0 for none: no reader is opened."
+        }
       },
       "same_options": {"rgb_mr": ["fps"]},
       "option_needs": {
@@ -31,6 +56,7 @@
       }
     },
     "rgb_mr": {
+      "description": "What the wearer saw: the RGB camera's picture with the app's virtual content (Magic Leap's mixed reality capture), as H.265, with the same per-frame data as rgb_cv. Its camera pose comes from the same call as rgb_cv's and is not checked against a real target.",
       "vrs_class": 214,
       "flavor": "magicleap2/rgb_mr",
       "source_clock": "MLTIME",
@@ -40,20 +66,37 @@
       "default_bits_per_pixel": 0.21433,
       "encoder_sessions": 1,
       "options": {
-        "width": {"type": "integer", "default": 1440, "min": 16, "max": 4096},
-        "height": {"type": "integer", "default": 1080, "min": 16, "max": 4096},
-        "fps": {"type": "number", "default": 30, "min": 1, "max": 60},
-        "bitrate_bps": {"type": "integer", "default": 0, "min": 0, "max": 80000000},
-        "keyframe_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 1000},
+        "width": {
+          "type": "integer", "default": 1440, "min": 16, "max": 4096,
+          "description": "The picture's width, in pixels."
+        },
+        "height": {
+          "type": "integer", "default": 1080, "min": 16, "max": 4096,
+          "description": "The picture's height, in pixels."
+        },
+        "fps": {
+          "type": "number", "default": 30, "min": 1, "max": 60,
+          "description": "Frames per second. rgb_cv and rgb_mr share the camera: recorded together, they must have the same."
+        },
+        "bitrate_bps": {
+          "type": "integer", "default": 0, "min": 0, "max": 80000000,
+          "description": "The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down."
+        },
+        "keyframe_interval_frames": {
+          "type": "integer", "default": 0, "min": 0, "max": 1000,
+          "description": "Frames from one keyframe to the next. 0 for one second."
+        },
         "capture_mode": {
           "type": "choice",
           "default": "mixed_reality",
-          "choices": ["mixed_reality", "virtual_only", "camera_only"]
+          "choices": ["mixed_reality", "virtual_only", "camera_only"],
+          "description": "What the video shows: the camera with the virtual content (`mixed_reality`), the virtual content alone (`virtual_only`), or the camera alone (`camera_only`)."
         }
       },
       "needs_session": {"main_camera_owner": "library"}
     },
     "eye_gaze": {
+      "description": "Every sample of the eye tracker: the combined gaze, each eye's pose and confidence, the fixation point, and per eye the openness, eye-in-skull position and pupil diameter, which have times of their own. Also the combined gaze in `world`, as the runtime places it.",
       "vrs_class": 373,
       "flavor": "magicleap2/eye_gaze",
       "source_clock": "XR_TIME",
@@ -65,6 +108,7 @@
       "bytes_per_sample": 301
     },
     "gaze_behavior": {
+      "description": "What the eye tracker says the eyes do: fixation, saccade, pursuit, blink or eyes closed, with onset, duration, amplitude, direction and velocity. The SDK does not document the units of the last three.",
       "vrs_class": 373,
       "flavor": "magicleap2/gaze_behavior",
       "source_clock": "XR_TIME",
@@ -76,15 +120,22 @@
       "bytes_per_sample": 51
     },
     "head_pose": {
+      "description": "The head (OpenXR's VIEW space) in `world`, with its linear and angular velocity, located at evenly spaced times that have passed.",
       "vrs_class": 371,
       "flavor": "magicleap2/head",
       "source_clock": "XR_TIME",
       "needs_streams": ["time_XR_TIME"],
       "rate_option": "rate_hz",
       "bytes_per_sample": 96,
-      "options": {"rate_hz": {"type": "number", "default": 60, "min": 1, "max": 1000}}
+      "options": {
+        "rate_hz": {
+          "type": "number", "default": 60, "min": 1, "max": 1000,
+          "description": "Poses per second, on an even grid of times."
+        }
+      }
     },
     "rendered_pose": {
+      "description": "The two views and fields of view the app submitted to `xrEndFrame`, once per frame: a prediction for the display time, not a measured pose.",
       "vrs_class": 371,
       "flavor": "magicleap2/rendered",
       "source_clock": "XR_TIME",
@@ -92,6 +143,7 @@
       "bytes_per_sample": 117
     },
     "calibration": {
+      "description": "The headset's fit (not worn, good or bad) and the eye calibration (none, coarse or fine), when the recording starts and at each change.",
       "vrs_class": 320,
       "flavor": "magicleap2/calibration",
       "source_clock": "MONOTONIC",
@@ -99,6 +151,7 @@
       "bytes_per_sample": 10
     },
     "imu_left_accelerometer": {
+      "description": "The headset's left accelerometer, gravity included, in m/s². A record holds the samples that arrived together, each with its time on CLOCK_MONOTONIC and in MLTime.",
       "vrs_class": 1202,
       "flavor": "magicleap2/imu_left_accelerometer",
       "source_clock": "MLTIME",
@@ -106,6 +159,7 @@
       "bytes_per_sample": 30
     },
     "imu_left_gyroscope": {
+      "description": "The headset's left gyroscope, in rad/s. A record holds the samples that arrived together, each with its time on CLOCK_MONOTONIC and in MLTime.",
       "vrs_class": 1202,
       "flavor": "magicleap2/imu_left_gyroscope",
       "source_clock": "MLTIME",
@@ -113,6 +167,7 @@
       "bytes_per_sample": 30
     },
     "imu_right_accelerometer": {
+      "description": "The headset's right accelerometer, gravity included, in m/s². A record holds the samples that arrived together, each with its time on CLOCK_MONOTONIC and in MLTime.",
       "vrs_class": 1202,
       "flavor": "magicleap2/imu_right_accelerometer",
       "source_clock": "MLTIME",
@@ -120,6 +175,7 @@
       "bytes_per_sample": 30
     },
     "imu_right_gyroscope": {
+      "description": "The headset's right gyroscope, in rad/s. A record holds the samples that arrived together, each with its time on CLOCK_MONOTONIC and in MLTime.",
       "vrs_class": 1202,
       "flavor": "magicleap2/imu_right_gyroscope",
       "source_clock": "MLTIME",
@@ -127,6 +183,7 @@
       "bytes_per_sample": 30
     },
     "world_space": {
+      "description": "Which OpenXR space `world` is (UNBOUNDED or LOCAL), each change of it that the runtime announces (a recentre), and where the app's space lies in it.",
       "vrs_class": 320,
       "flavor": "ml2rec/world_space",
       "source_clock": "MONOTONIC",
@@ -134,6 +191,7 @@
       "bytes_per_sample": 80
     },
     "unity_frame": {
+      "description": "One record per Unity frame: the frame count, Unity's clock beside CLOCK_MONOTONIC, the predicted display time, CPU and GPU frame times, the recorder's own time on the main thread, and the size of the managed heap.",
       "vrs_class": 320,
       "flavor": "ml2rec/unity_frame",
       "source_clock": "MONOTONIC",
@@ -141,6 +199,7 @@
       "bytes_per_sample": 72
     },
     "time_BOOTTIME": {
+      "description": "Pairs of CLOCK_BOOTTIME and CLOCK_MONOTONIC times, once a second and when the app pauses and resumes.",
       "vrs_class": 285,
       "flavor": "magicleap2/time",
       "source_clock": "MONOTONIC",
@@ -149,6 +208,7 @@
       "bytes_per_sample": 16
     },
     "time_REALTIME": {
+      "description": "Pairs of UTC (CLOCK_REALTIME) and CLOCK_MONOTONIC times, once a second and when the app pauses and resumes.",
       "vrs_class": 285,
       "flavor": "magicleap2/time",
       "source_clock": "MONOTONIC",
@@ -157,6 +217,7 @@
       "bytes_per_sample": 16
     },
     "time_UNITY_REALTIME": {
+      "description": "Pairs of Unity's Time.realtimeSinceStartupAsDouble and CLOCK_MONOTONIC times, once a second, from the Unity frames.",
       "vrs_class": 285,
       "flavor": "magicleap2/time",
       "source_clock": "MONOTONIC",
@@ -165,6 +226,7 @@
       "bytes_per_sample": 16
     },
     "time_XR_TIME": {
+      "description": "Pairs of OpenXR's XrTime and CLOCK_MONOTONIC times, once a second and when the app pauses and resumes.",
       "vrs_class": 285,
       "flavor": "magicleap2/time",
       "source_clock": "MONOTONIC",
@@ -172,6 +234,7 @@
       "bytes_per_sample": 16
     },
     "device_status": {
+      "description": "The battery's level, temperature, voltage and current, whether it is plugged in, Android's thermal status, the global dimmer and the free storage, every 5 s.",
       "vrs_class": 320,
       "flavor": "magicleap2/device_status",
       "source_clock": "MONOTONIC",
@@ -180,6 +243,7 @@
       "bytes_per_sample": 48
     },
     "events": {
+      "description": "The app's marks and spans, what happened to the app (pause, resume, focus lost and gained), and what the recorder did (a camera still closing at a stop, a camera reopened, a video not drained).",
       "vrs_class": 320,
       "flavor": "ml2rec/events",
       "source_clock": "MONOTONIC",
@@ -187,6 +251,7 @@
       "bytes_per_sample": 100
     },
     "stats": {
+      "description": "The recorder's counters for every stream once a second (samples in, written and dropped, bytes), the writer's queue, the process's CPU time and peak memory, and, in the last record, how the recording ended.",
       "vrs_class": 320,
       "flavor": "ml2rec/stats",
       "source_clock": "MONOTONIC",
@@ -196,8 +261,17 @@
     }
   },
   "outputs": {
-    "gaze_ray_in_world": {"needs": ["eye_gaze", "head_pose"]},
-    "gaze_point_in_rgb_cv": {"needs": ["eye_gaze", "head_pose", "rgb_cv"]},
-    "gaze_point_in_rgb_mr": {"needs": ["eye_gaze", "head_pose", "rgb_mr"]}
+    "gaze_ray_in_world": {
+      "needs": ["eye_gaze", "head_pose"],
+      "description": "The gaze as rays in `world`, at the eye tracker's sample times (ml2rec.gaze.gaze_in_world)."
+    },
+    "gaze_point_in_rgb_cv": {
+      "needs": ["eye_gaze", "head_pose", "rgb_cv"],
+      "description": "The point looked at in each rgb_cv frame (ml2rec.gaze.gaze_in_video). Not yet verified on the headset."
+    },
+    "gaze_point_in_rgb_mr": {
+      "needs": ["eye_gaze", "head_pose", "rgb_mr"],
+      "description": "The point looked at in each rgb_mr frame (ml2rec.gaze.gaze_in_video). Not yet verified on the headset."
+    }
   }
 }

@@ -453,6 +453,7 @@ The Inspector shows, live:
 
 | Key of a stream | Means |
 |---|---|
+| `description` | what it records; options, session options and outputs have one too |
 | `vrs_class`, `flavor`, `source_clock` | what the native class says too (tested) |
 | `options` | each with its type (`number`, `integer`, `choice` or `boolean`, which the Inspector shows as a checkbox), default and limits or choices (tested against the class) |
 | `always` | in every recording, and cannot be switched off |
@@ -466,7 +467,7 @@ The Inspector shows, live:
 | `bytes_per_sample`, or `default_bits_per_pixel` for a video without a bitrate | for the budget |
 | `encoder_sessions` | for the budget |
 
-An output has `needs` and `improved_by`. The registry lists what can be recorded today. Live frames are the `rgb_cv` option `live_frame_interval_frames`.
+An output has `needs` and `improved_by`. The registry lists what can be recorded today. Live frames are the `rgb_cv` option `live_frame_interval_frames`. `tools/registry_doc.py` writes the configuration reference (`docs/configuration.md`) from the registry and the presets, and a test fails when the page differs from what it writes.
 
 **Three kinds of dependency**, declared in that registry, which both the Unity package and the Python package read, so the two sides can't disagree:
 1. **Stream requirements** (capture time): a stream can't be recorded correctly without something else. RGB frame pose needs Perception Snapshots and the Unbounded tracking origin. Gaze in world coordinates needs head pose. MR composite needs Main owned by the library (decision 7).
