@@ -85,6 +85,15 @@ recorder.Dispose();
 The driver also stops the recording when the app quits. The recorder runs on the headset only: in the
 Editor `new Recorder()` throws `PlatformNotSupportedException`.
 
+When the app pauses, for the home menu for example, the recording goes on: the pause is a gap in the same
+file, and `ml2rec check` counts the samples missing there apart from drops. A sleep of the headset ends
+the recording instead. At the resume the driver closes the file without waiting for the cameras, marks it
+as ended by a sleep (in the file and in `session.json`), and then tells your app:
+
+```csharp
+driver.EndedBySleep += end => Debug.Log($"a sleep of {end.AsleepS:F0} s ended the recording");
+```
+
 One recording at a time. The driver keeps the headset awake while it records (`Screen.sleepTimeout`); a
 sleep forced with the power button still comes.
 

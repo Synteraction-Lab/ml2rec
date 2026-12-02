@@ -58,10 +58,14 @@ namespace Ml2Rec
             return folder;
         }
 
-        /// <summary>`status` is "recording", "complete" or "failed". One left at "recording" was cut off.</summary>
-        public void Write(string status, JArray streams = null)
+        /// <summary>
+        /// `status` is "recording", "complete", "ended_by_sleep" or "failed". One left at "recording" was cut off.
+        /// `asleepS`: after a sleep, how long it lasted.
+        /// </summary>
+        public void Write(string status, JArray streams = null, double? asleepS = null)
         {
             info["status"] = status;
+            if (asleepS.HasValue) info["asleep_s"] = Math.Round(asleepS.Value, 3);
             if (status != "recording") info["stopped_utc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
             if (streams != null) info["streams"] = streams;
             var files = new JArray();

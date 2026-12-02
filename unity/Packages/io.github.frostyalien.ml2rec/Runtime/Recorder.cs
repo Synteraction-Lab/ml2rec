@@ -33,6 +33,7 @@ namespace Ml2Rec
         readonly object leaseLock = new object();
         int leases;
         bool destroyWhenReturned;
+        SleepEnd? sleepEnd;  // under leaseLock
 
         public bool IsRunning => running;
 
@@ -202,6 +203,67 @@ namespace Ml2Rec
             finally
             {
                 Exit();
+            }
+        }
+
+        /// <summary>
+        /// The app paused, as OnApplicationPause(true) says; RecorderDriver calls it. The recording goes on, with a gap
+        /// until the resume.
+        /// </summary>
+        internal void Pause()
+        {
+            if (!Enter()) return;
+            try
+            {
+                native.Pause();
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
+        /// <summary>
+        /// The app resumed. After a sleep of the headset the recording ends: the file is closed on a background thread
+        /// without waiting for the cameras, and TakeSleepEnd tells it once it is.
+        /// </summary>
+        internal void Resume()
+        {
+            if (!Enter()) return;
+            long asleepNs;
+            try
+            {
+                native.Resume(out asleepNs);
+            }
+            finally
+            {
+                Exit();
+            }
+            if (asleepNs > 0 && running) EndAfterSleep(asleepNs * 1e-9);
+        }
+
+        void EndAfterSleep(double asleepS)
+        {
+            running = false;
+            stopping = Task.Run(() =>
+            {
+                int status = native.StopAfterSleep();
+                bool closed = status == (int)Status.Ok && !FileFailed;
+                folder?.Write(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
+                lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, false);
+                Check(status, "stop after a sleep");
+            });
+        }
+
+        /// <summary>How a sleep ended the recording, once its file is closed; once. RecorderDriver raises EndedBySleep with it.</summary>
+        internal bool TakeSleepEnd(out SleepEnd end)
+        {
+            lock (leaseLock)
+            {
+                end = sleepEnd ?? default;
+                bool taken = sleepEnd.HasValue;
+                sleepEnd = null;
+                return taken;
             }
         }
 
@@ -480,6 +542,24 @@ namespace Ml2Rec
         }
     }
 
+    /// <summary>How a sleep of the headset ended a recording.</summary>
+    public readonly struct SleepEnd
+    {
+        /// <summary>How long the headset slept.</summary>
+        public double AsleepS { get; }
+        /// <summary>Whether the file was closed cleanly. It says that a sleep ended it, and so does session.json.</summary>
+        public bool Closed { get; }
+        /// <summary>Whether the recording goes on in the next file of its folder.</summary>
+        public bool Resumed { get; }
+
+        internal SleepEnd(double asleepS, bool closed, bool resumed)
+        {
+            AsleepS = asleepS;
+            Closed = closed;
+            Resumed = resumed;
+        }
+    }
+
     /// <summary>
     /// Calls Recorder.WriteFrame once per frame, records the app's pauses and focus, keeps the headset awake while it
     /// records, and stops the recording when the app quits.
@@ -495,6 +575,12 @@ namespace Ml2Rec
         /// <summary>A stream's state changed: its label, the state before and the state now. Checked once a second.</summary>
         public event Action<string, StreamState, StreamState> StreamChanged;
 
+        /// <summary>
+        /// A sleep of the headset ended the recording: its file is closed, and says so. On the main thread, after the
+        /// resume. A pause without a sleep is a gap in the same file instead.
+        /// </summary>
+        public event Action<SleepEnd> EndedBySleep;
+
         long lastGazeNs;
         double nextCheck;
         StreamState[] states = Array.Empty<StreamState>();
@@ -505,6 +591,7 @@ namespace Ml2Rec
         {
             KeepAwake(Recorder != null && Recorder.IsRunning);
             if (Recorder == null) return;
+            if (Recorder.TakeSleepEnd(out SleepEnd end)) EndedBySleep?.Invoke(end);
             Recorder.WriteFrame();
             if (GazeArrived != null && Recorder.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
             {
@@ -549,7 +636,11 @@ namespace Ml2Rec
 
         void OnDisable() => KeepAwake(false);
 
-        void OnApplicationPause(bool paused) => Recorder?.NoteState(paused ? "pause" : "resume");
+        void OnApplicationPause(bool paused)
+        {
+            if (paused) Recorder?.Pause();
+            else Recorder?.Resume();
+        }
 
         void OnApplicationFocus(bool focused) => Recorder?.NoteState(focused ? "focus_gained" : "focus_lost");
 

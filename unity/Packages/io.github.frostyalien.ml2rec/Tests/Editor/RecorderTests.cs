@@ -98,6 +98,67 @@ namespace Ml2Rec.Tests
             typeof(RecorderDriver).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(driver, args);
 
         [Test]
+        public void APauseWithoutASleepIsAGapInTheSameFile()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                int ended = 0;
+                driver.EndedBySleep += _ => ++ended;
+                Call(driver, "OnApplicationPause", true);
+                Call(driver, "OnApplicationPause", false);
+                Call(driver, "Update");
+                Assert.IsTrue(recorder.IsRunning);
+                Assert.AreEqual(0, ended);
+                CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake.Lifecycle);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
+        public void ASleepEndsTheRecordingAndSaysSo()
+        {
+            var fake = new FakeSession { AsleepNs = 61_250_000_000 };
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                var ends = new List<SleepEnd>();
+                driver.EndedBySleep += ends.Add;
+                Call(driver, "OnApplicationPause", true);
+                Call(driver, "OnApplicationPause", false);
+                Assert.IsFalse(recorder.IsRunning);
+                Assert.IsTrue(recorder.StopAsync().Wait(5000));
+                Call(driver, "Update");
+                Call(driver, "Update");
+                Assert.AreEqual(1, ends.Count);
+                Assert.AreEqual(61.25, ends[0].AsleepS, 1e-9);
+                Assert.IsTrue(ends[0].Closed);
+                Assert.IsFalse(ends[0].Resumed);
+                JObject info = Sidecar(recorder.FolderPath);
+                Assert.AreEqual("ended_by_sleep", (string)info["status"]);
+                Assert.AreEqual(61.25, (double)info["asleep_s"], 1e-9);
+                CollectionAssert.AreEqual(new[] { "start", "pause", "resume", "stop_after_sleep" }, fake.Lifecycle);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+            CollectionAssert.AreEqual(new[] { "start", "pause", "resume", "stop_after_sleep", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
         public void DiscardAfterStopDeletesTheRecording()
         {
             var fake = new FakeSession();
@@ -342,6 +403,29 @@ namespace Ml2Rec.Tests
 
         public int EndSpan(long id, string payloadJson, long tNs) => id == 1 ? Use() : (int)Status.InvalidArg;
         public int NoteState(string name) => Use();
+
+        // What Resume says the device slept.
+        public long AsleepNs;
+
+        public int Pause()
+        {
+            Note("pause");
+            return Use();
+        }
+
+        public int Resume(out long asleepNs)
+        {
+            Note("resume");
+            asleepNs = AsleepNs;
+            return Use();
+        }
+
+        public int StopAfterSleep()
+        {
+            StopGate?.Wait();
+            Note("stop_after_sleep");
+            return StopStatus;
+        }
 
         int Use()
         {
