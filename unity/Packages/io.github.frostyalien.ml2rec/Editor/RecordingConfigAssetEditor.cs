@@ -28,6 +28,13 @@ namespace Ml2Rec.Editor
                 DrawDefaultInspector();
                 return;
             }
+            string unreadable = Unreadable(json);
+            if (unreadable != null)
+            {
+                EditorGUILayout.HelpBox("The fields cannot show this value; fix it in the JSON: " + unreadable, MessageType.Error);
+                DrawDefaultInspector();
+                return;
+            }
             EditorGUI.BeginChangeCheck();
             DrawPreset(json);
             DrawSession(json);
@@ -46,6 +53,44 @@ namespace Ml2Rec.Editor
             if (showJson) DrawDefaultInspector();
         }
 
+        // The first value of a type the fields cannot show, or null. Ranges and names are the resolver's to check.
+        internal static string Unreadable(JObject json)
+        {
+            if (json["preset"] is JToken preset && preset.Type != JTokenType.String) return "preset: must be a string";
+            foreach (JProperty option in ((JObject)Registry.Document["session"]).Properties())
+                if (WrongType(json[option.Name], option.Value) is string problem) return $"{option.Name}: {problem}";
+            JToken streams = json["streams"];
+            if (streams != null && !(streams is JObject)) return "streams: must be an object";
+            foreach (JProperty entry in ((JObject)Registry.Document["streams"]).Properties())
+            {
+                JToken own = streams?[entry.Name];
+                if (own == null) continue;
+                if (!(own is JObject options)) return $"streams.{entry.Name}: must be an object";
+                if (options["enabled"] is JToken enabled && enabled.Type != JTokenType.Boolean) return $"streams.{entry.Name}.enabled: must be true or false";
+                if (!(entry.Value["options"] is JObject known)) continue;
+                foreach (JProperty o in known.Properties())
+                    if (WrongType(options[o.Name], o.Value) is string problem) return $"streams.{entry.Name}.{o.Name}: {problem}";
+            }
+            JToken outputs = json["outputs"];
+            if (outputs != null && !(outputs is JArray list && list.All(o => o.Type == JTokenType.String))) return "outputs: must be a list of strings";
+            return null;
+        }
+
+        // OptionField casts to string, long or double: an integer beyond 64 bits does not fit.
+        static string WrongType(JToken value, JToken option)
+        {
+            if (value == null) return null;
+            bool integer = value is JValue v && v.Value is long;
+            switch ((string)option["type"])
+            {
+                case "choice":
+                    return value.Type == JTokenType.String ? null : "must be a string";
+                case "integer":
+                    return integer ? null : "must be an integer";
+                default:
+                    return integer || value.Type == JTokenType.Float ? null : "must be a number";
+            }
+        }
 
         static void DrawPreset(JObject json)
         {

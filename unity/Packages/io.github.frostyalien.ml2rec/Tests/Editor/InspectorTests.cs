@@ -49,6 +49,28 @@ namespace Ml2Rec.Tests
             Assert.AreEqual("library", (string)Inspector.SessionValue(json, "main_camera_owner"));
         }
 
+        [TestCase("{'version': 1, 'preset': []}", "preset: must be a string")]
+        [TestCase("{'version': 1, 'main_camera_owner': 3}", "main_camera_owner: must be a string")]
+        [TestCase("{'version': 1, 'streams': []}", "streams: must be an object")]
+        [TestCase("{'version': 1, 'streams': {'rgb_cv': 1}}", "streams.rgb_cv: must be an object")]
+        [TestCase("{'version': 1, 'streams': {'rgb_cv': {'enabled': 'yes'}}}", "streams.rgb_cv.enabled: must be true or false")]
+        [TestCase("{'version': 1, 'streams': {'head_pose': {'rate_hz': 'fast'}}}", "streams.head_pose.rate_hz: must be a number")]
+        [TestCase("{'version': 1, 'streams': {'rgb_cv': {'width': 99999999999999999999}}}", "streams.rgb_cv.width: must be an integer")]
+        [TestCase("{'version': 1, 'streams': {'rgb_mr': {'capture_mode': null}}}", "streams.rgb_mr.capture_mode: must be a string")]
+        [TestCase("{'version': 1, 'outputs': [['gaze_ray_in_world']]}", "outputs: must be a list of strings")]
+        public void FallsBackToTheJsonForAValueOfTheWrongType(string json, string problem)
+        {
+            Assert.AreEqual(problem, Inspector.Unreadable(Json(json)));
+        }
+
+        [Test]
+        public void ShowsEveryValueOfTheRightType()
+        {
+            JObject json = Json(@"{'version': 1, 'preset': 'nope', 'main_camera_owner': 'me', 'outputs': ['smell'], 'streams': {
+                'head_pose': {'rate_hz': 59.5}, 'rgb_cv': {'enabled': false, 'width': 5}, 'lidar': 3}}");
+            Assert.IsNull(Inspector.Unreadable(json));
+        }
+
         [Test]
         public void ShowsTheAssetsValueOverThePresetsAndTheRegistrys()
         {
