@@ -817,6 +817,24 @@ def calibration_states(monkeypatch, seconds, values):
     with_table(monkeypatch, "calibration", edit)
 
 
+@pytest.mark.parametrize(
+    ("seconds", "values", "warns"),
+    [
+        ([0, 0.4, 5], [0, 3, 3], False),
+        ([0, 0.2, 0.9], [0, 0, 3], False),
+        ([0, 1.5], [0, 3], True),
+        ([0, 5], [0, 0], True),
+        ([0, 0.4, 5], [0, 3, 0], True),
+    ],
+)
+def test_unknown_before_the_first_state_is_no_warning(
+    synthetic, monkeypatch, seconds, values, warns
+):
+    calibration_states(monkeypatch, seconds, values)
+    r = result(synthetic, "calibration")
+    assert any("calibration was unknown" in m for m in r.messages) == warns
+
+
 def test_a_state_with_no_name_warns_with_its_number(synthetic, monkeypatch):
     calibration_states(monkeypatch, [0, 1], [3, 7])
     messages = result(synthetic, "calibration").messages

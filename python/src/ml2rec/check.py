@@ -200,6 +200,8 @@ def _check_imu_values(rec: Recording, label: str, r: StreamResult, thresholds: d
 
 FITS = ("unknown", "not worn", "good", "bad")
 CALIBRATIONS = ("unknown", "none", "coarse", "fine")
+# A recording can start before the runtime has said the fit and the calibration.
+FIRST_STATE_S = 1.0
 
 
 def state_name(names: tuple[str, ...], value: int) -> str:
@@ -212,8 +214,13 @@ def _check_calibration(rec: Recording, r: StreamResult) -> None:
     if not rec.has("eye_gaze"):
         return
     t = rec.table("calibration")
+    time = t["capture_timestamp_ns"]
     for key, names, good in (("headset_fit", FITS, 2), ("eye_calibration", CALIBRATIONS, 3)):
-        seen = sorted({int(v) for v in t[key]} - {good})
+        values = np.asarray(t[key], np.int64)
+        known = np.flatnonzero(values != 0)
+        if len(known) and (time[known[0]] - time[0]) * 1e-9 <= FIRST_STATE_S:
+            values = values[known[0] :]
+        seen = sorted({int(v) for v in values} - {good})
         if seen:
             what = key.replace("_", " ")
             states = ", ".join(state_name(names, v) for v in seen)
