@@ -16,12 +16,15 @@
 //     session=1                  a session folder, in place of one file
 //     discard=1                  discard the recording at its end
 //     cues=1                     eye test: hold still, turn, nod, a third of the duration each
+//     live=N                     live frames: every Nth CV frame, taken and returned on every Unity frame
+//     raw=N                      with live: every Nth live frame also saved raw, for frame_accuracy.py
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Ml2Rec.Native;
 using UnityEngine;
@@ -40,6 +43,11 @@ namespace Ml2Rec.DeviceTest
         readonly StringBuilder log = new StringBuilder();
         double startedAt;
         bool headTracking = true;
+        bool liveSubscriber;
+        long liveFramesTaken;
+        byte lastLuma;
+        Thread rawSaver;
+        volatile bool rawSaving;
 
         void Awake()
         {
@@ -215,6 +223,8 @@ namespace Ml2Rec.DeviceTest
             driver.Recorder = recorder;
             driver.StreamChanged += (label, before, now) => Log($"{label}: {before} -> {now}");
             startedAt = Time.realtimeSinceStartupAsDouble;
+            liveSubscriber = ArgI("live", 0) > 0;
+            if (liveSubscriber && ArgI("raw", 0) > 0) StartRawSaver(ArgI("raw", 0));
             long span = recorder.BeginSpan("test", "{\"file\": \"" + file + "\"}");
             var sb = new StringBuilder(256);
             while (Time.realtimeSinceStartupAsDouble - startedAt < duration)
@@ -249,6 +259,8 @@ namespace Ml2Rec.DeviceTest
                 $"writer {recorder.TryGetHealth(out Health health)}, {health.WriterBacklogBytes} bytes behind; clock to display {(Clock.PredictedDisplayTimeNs - Clock.NowNs) * 1e-6:F1} ms");
             recorder.Mark("stopping", null, Clock.PredictedDisplayTimeNs);
             recorder.EndSpan(span);
+            liveSubscriber = false;
+            StopRawSaver();
             string problems = FinalStats();
             double began = Time.realtimeSinceStartupAsDouble, longestMs = 0;
             Task stop = ArgI("discard", 0) != 0 ? recorder.DiscardAsync() : recorder.StopAsync();
@@ -274,6 +286,7 @@ namespace Ml2Rec.DeviceTest
             RecordingConfig config = RecordingConfig.FromPreset(Arg("preset", "cv_mr")).Set(Streams.HeadPose, "rate_hz", ArgF("headrate", 60));
             if (ArgI("rendered", 0) != 0) config.Enable(Streams.RenderedPose);
             if (ArgI("imu", 1) == 0) config.Disable(Streams.Imu);
+            if (ArgI("live", 0) > 0) config.Set(Streams.RgbCv, "live_frame_interval_frames", (long)ArgI("live", 0));
             string videos = Arg("rgb", "") == "none" ? "none" : Arg("streams", "");
             foreach ((string name, string stream) in new[] { ("cv", Streams.RgbCv), ("mr", Streams.RgbMr) })
             {
@@ -302,6 +315,8 @@ namespace Ml2Rec.DeviceTest
                 sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} gaps {st.Gaps} rate {st.RateHz:F1} bytes {st.BytesWritten} state {st.State}\n");
                 if (st.State == StreamState.Failed || st.State == StreamState.Lost || st.FramesWritten == 0) problems.Add(label);
             }
+            if (recorder.TryGetLiveFrameStats(out LiveFrameStats live))
+                sb.Append($"live frames: in {live.FramesIn} published {live.FramesPublished} skipped {live.FramesSkipped} unmatched {live.FramesUnmatched} taken by the app {liveFramesTaken}\n");
             Log("final stats\n" + sb);
             return string.Join(", ", problems);
         }
@@ -316,8 +331,58 @@ namespace Ml2Rec.DeviceTest
             return problems;
         }
 
+        // A frame's raw copy is named by its sensor timestamp, which the recorded frame has too. The files are
+        // written on their own thread, off Unity's.
+        void StartRawSaver(int everyN)
+        {
+            string dir = Path.Combine(runDir, "raw_rgb_cv");
+            Directory.CreateDirectory(dir);
+            rawSaving = true;
+            rawSaver = new Thread(() =>
+            {
+                long last = 0, seen = 0, saved = 0;
+                while (rawSaving)
+                {
+                    if (recorder.TryAcquireLatestFrame(out LiveFrame frame))
+                    {
+                        using (frame)
+                        {
+                            if (frame.Native.RawCaptureTimeNs != last && seen++ % everyN == 0)
+                            {
+                                string name = $"{frame.Native.RawCaptureTimeNs}_{frame.Width}x{frame.Height}.nv12";
+                                using (var f = new FileStream(Path.Combine(dir, name), FileMode.Create, FileAccess.Write, FileShare.None, 1))
+                                {
+                                    f.Write(frame.Y.AsReadOnlySpan());
+                                    f.Write(frame.UV.AsReadOnlySpan());
+                                }
+                                ++saved;
+                            }
+                            last = frame.Native.RawCaptureTimeNs;
+                        }
+                    }
+                    Thread.Sleep(5);
+                }
+                Debug.Log($"[ml2rec] raw copies: {saved} of {seen} live frames");
+            }) { Name = "raw copies" };
+            rawSaver.Start();
+        }
+
+        void StopRawSaver()
+        {
+            rawSaving = false;
+            rawSaver?.Join();
+            rawSaver = null;
+        }
+
         void Update()
         {
+            // An app that uses each newest frame and gives it back.
+            if (liveSubscriber && recorder != null && recorder.TryAcquireLatestFrame(out LiveFrame frame))
+            {
+                lastLuma = frame.Y[0];  // touches the pixels, as a user would
+                ++liveFramesTaken;
+                frame.Dispose();
+            }
             if (!headTracking) return;
             // Head pose drives the camera, so the fixation target stays fixed in the world.
             InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
@@ -400,6 +465,7 @@ namespace Ml2Rec.DeviceTest
         {
             "mode", "preset", "rgb", "streams", "width", "height", "fps", "bitrate",
             "duration", "repeat", "session", "discard", "phase", "rendered", "imu", "headrate", "target", "text", "cues", "quit",
+            "live", "raw",
         };
 
         // adb shell am start ... -e key value passes string extras.

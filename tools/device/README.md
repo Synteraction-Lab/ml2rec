@@ -25,7 +25,7 @@ killed as asked, and the results were pulled:
 Granting the permissions up front keeps a prompt from stalling the first runs. The last test
 checks the prompt itself.
 
-## Test plan (about 20 minutes)
+## Test plan (about 35 minutes)
 
 Run the tests in order; each assumes the ones before it passed. `<run>` is the folder `run.sh`
 prints at the end.
@@ -38,7 +38,10 @@ prints at the end.
 | 4 | Eye data (45 s, on head) | `tools/device/run.sh eye mode record rgb none duration 45 cues 1` | follow the instructions on screen, eyes on the white dot; `python tools/device/field_table.py <run>/device/recording.vrs` shows the filled fields, the unique samples per second, and the gaze-to-dot angle for each part |
 | 5 | Full recording (3 min, on head) | `tools/device/run.sh full mode record streams cv,mr duration 180` | `ml2rec check` gives PASS or WARN; temperatures in `metrics.csv` stay stable |
 | 6 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes to within 3 s of the kill (about 35 s of data) |
-| 7 | Permission prompt (1 min) | `adb shell pm revoke io.github.frostyalien.ml2rec.sample <permission>` for each permission in Setup, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
+| 7 | Live frames beside CV (2 min, desk) | `tools/device/run.sh live mode record streams cv live 1 duration 120` | `log.txt`: `live frames` published close to in, none skipped; `rgb_cv` drops as in test 3; `ml2rec check --every-frame` passes |
+| 8 | Frame accuracy (30 s, desk) | open the page of `python tools/device/timecode_page.py artifacts/timecode.html` full screen on a 60 Hz display, point the camera at it, then `tools/device/run.sh accuracy mode record streams cv live 1 raw 10 duration 30` | `python tools/device/frame_accuracy.py <run>` prints PASS |
+| 9 | Live frames, long (10 min, desk) | `tools/device/run.sh live10 mode record streams cv live 1 duration 600` | `rgb_cv` has no drops beyond those of a run without `live`; temperatures and CPU in `metrics.csv` against that run |
+| 10 | Permission prompt (1 min) | `adb shell pm revoke io.github.frostyalien.ml2rec.sample <permission>` for each permission in Setup, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
 
 `ml2rec check` fails the killed recording of test 6 (it was not stopped cleanly) and the eye gaze of
 desk runs (an unworn headset gives only low confidence). Both are expected.
@@ -47,7 +50,7 @@ After a change that should not alter what is recorded, compare a run with one fr
 `python tools/compare_recordings.py before.vrs after.vrs`.
 
 Test 5 is too short to show heat build-up or slow memory growth; before long study sessions, repeat it
-once with `duration 600` (the desk is fine). After test 7, grant the permissions again as in Setup.
+once with `duration 600` (the desk is fine). After test 10, grant the permissions again as in Setup.
 Denying the camera on the headset also blocks it in app-ops, which
 `adb shell appops set --uid io.github.frostyalien.ml2rec.sample CAMERA allow` undoes.
 
@@ -61,6 +64,9 @@ with:
 - `width`, `height`, `fps`, `bitrate` of the videos
 - `rendered 1` (the rendered pose stream), `imu 0` (no headset IMU), `headrate` (head poses per second, default 60)
 - `session 1` (a session folder, in place of one file), `discard 1` (discard the recording at its end)
+- `live N` (live frames: every Nth CV frame, which the app takes and returns on every Unity frame; needs
+  `streams cv`), `raw N` (with `live`: every Nth live frame also saved in `device/raw_rgb_cv/`, named by its
+  sensor timestamp)
 - `duration` in seconds (default 600), `repeat` (that many recordings in a row, default 1; set `LIMIT`
   for the script's time limit, which counts one), `target 0` hides the fixation dot, `text 0` hides the
   text while recording unless something fails, `quit 0` keeps the app open after the run
@@ -68,6 +74,9 @@ with:
 ## What the tests measure
 
 - **Managed allocation:** what the recorder's own calls allocate.
+- **Frame accuracy:** that each encoded frame is the one captured, at its recorded time, by four checks
+  (`tools/device/frame_accuracy.py`). The raw copies come from the live frames, which a reader on the main
+  camera gives beside CV.
 - **Video:** CPU, drops, capture-to-metadata delay, intrinsics and frame pose filled or not, and the
   offset between the raw and converted capture times (`python tools/device/report.py <run>`).
 - **IMU:** its delay against the head pose, its rotation to the head, and how far the head pose follows it
