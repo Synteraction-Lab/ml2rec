@@ -97,6 +97,11 @@ TEST_F(FileSyncTest, SplitsALargeRecordingAndSyncsEveryPart) {
   std::this_thread::sleep_for(std::chrono::milliseconds(4200));
   std::vector<std::string> synced = fake_file::takeSynced();
   EXPECT_GE(count(synced, path_ + "_1"), 1);
+  // Once the second part exists, the first is synced again (its last bytes), then the folder.
+  const auto second = std::find(synced.begin(), synced.end(), path_ + "_1");
+  ASSERT_GE(second - synced.begin(), 2);
+  EXPECT_EQ(*(second - 2), path_);
+  EXPECT_EQ(*(second - 1), folder_);
   write(session, 10);
   EXPECT_EQ(session.stop(), ML2REC_OK);
   synced = fake_file::takeSynced();
@@ -110,6 +115,18 @@ TEST_F(FileSyncTest, SplitsALargeRecordingAndSyncsEveryPart) {
       EXPECT_EQ(reader.getRecordCount(id, vrs::Record::Type::DATA), 60u);
     }
   }
+}
+
+// Records wait 2 s before they are written, so the stop writes these parts.
+TEST_F(FileSyncTest, SyncsTheFolderOfPartsMadeByTheStop) {
+  Session session({}, nullptr, 2);
+  start(session);
+  write(session, 50);
+  fake_file::takeSynced();
+  EXPECT_EQ(session.stop(), ML2REC_OK);
+  const std::vector<std::string> synced = fake_file::takeSynced();
+  EXPECT_GE(count(synced, path_ + "_2"), 1);
+  EXPECT_EQ(synced.back(), folder_);
 }
 
 // What the writer has written is in the file, not in a buffer that a crash would lose.

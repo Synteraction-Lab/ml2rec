@@ -46,8 +46,12 @@ bool FileSync::stop() {
   changed_.notifyAll();
   thread_.join();
   // Closing changes the first part too.
-  for (const std::string& part : partPaths(path_)) {
+  const std::vector<std::string> parts = partPaths(path_);
+  for (const std::string& part : parts) {
     sync(part);
+  }
+  if (parts.size() > static_cast<size_t>(part_) + 1) {
+    sync(folder_);  // it lists parts the thread has not seen
   }
   return !failed_;
 }
@@ -65,10 +69,12 @@ void FileSync::run() {
   std::unique_lock<std::mutex> lock(mutex_);
   while (!changed_.waitForNs(lock, kIntervalNs, [this] { return stopping_; })) {
     lock.unlock();
-    sync(partPath(path_, part_));
+    // A part is complete once the next one exists, and the folder lists a new file.
     while (exists(partPath(path_, part_ + 1))) {
-      sync(partPath(path_, ++part_));
+      sync(partPath(path_, part_++));
+      sync(folder_);
     }
+    sync(partPath(path_, part_));
     lock.lock();
   }
 }
