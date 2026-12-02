@@ -162,6 +162,9 @@ inline XrResult XRAPI_CALL staticData(XrEyeTrackerML, const XrEyeTrackerStaticDa
   return XR_SUCCESS;
 }
 
+// The eyes' openness and pupils are not valid, while the gaze is.
+inline std::atomic<bool> gEyeDataInvalid{false};
+
 inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometricDataGetInfoML*,
                                      uint32_t cap, uint32_t* count, XrEyeTrackerGeometricDataML* d) {
   countCall();
@@ -169,7 +172,7 @@ inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometric
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
     d[i].time = trackerSampleTime();
-    d[i].valid = XR_TRUE;
+    d[i].valid = gEyeDataInvalid ? XR_FALSE : XR_TRUE;
     d[i].eyeOpenness = 0.9f;
     d[i].eyeInSkullPosition = {0.1f, -0.1f};
   }
@@ -183,7 +186,7 @@ inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetI
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
     d[i].time = trackerSampleTime();
-    d[i].valid = XR_TRUE;
+    d[i].valid = gEyeDataInvalid ? XR_FALSE : XR_TRUE;
     d[i].pupilDiameter = 0.004f;
   }
   return XR_SUCCESS;

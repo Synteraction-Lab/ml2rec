@@ -90,7 +90,31 @@ TEST(GazeRing, GivesASampleAtItsOwnTime) {
   EXPECT_FALSE(ring.at(32 * kMs, &out)) << "invalid itself";
 }
 
-class LiveGaze : public XrRecording {};
+// An openness or pupil that is not valid stays so between samples.
+TEST(GazeRing, BlendsNoNaNIntoAValue) {
+  GazeRing ring;
+  ml2rec_gaze_sample a = sample(0, 0), b = sample(16 * kMs, 1);
+  a.openness[0] = std::nanf("");
+  b.pupil_diameter[1] = std::nanf("");
+  ring.add(a);
+  ring.add(b);
+  ml2rec_gaze_sample out;
+  for (const int64_t t : {int64_t{1}, 8 * kMs, 16 * kMs - 1}) {
+    ASSERT_TRUE(ring.at(t, &out)) << t;
+    EXPECT_TRUE(std::isnan(out.openness[0])) << t;
+    EXPECT_TRUE(std::isnan(out.pupil_diameter[1])) << t;
+    EXPECT_FALSE(std::isnan(out.openness[1])) << t;
+    EXPECT_FALSE(std::isnan(out.origin_in_head_m[0])) << t;
+  }
+}
+
+class LiveGaze : public XrRecording {
+ protected:
+  void TearDown() override {
+    fake_xr::gEyeDataInvalid = false;
+    XrRecording::TearDown();
+  }
+};
 
 TEST_F(LiveGaze, IsWhatIsRecorded) {
   struct Gaze : vrs::RecordFormatStreamPlayer {
@@ -122,6 +146,23 @@ TEST_F(LiveGaze, IsWhatIsRecorded) {
   EXPECT_EQ(g.times.back(), live.t_ns);
   EXPECT_EQ(g.direction.x(), live.direction_in_head[0]);
   EXPECT_EQ(g.direction.z(), live.direction_in_head[2]);
+}
+
+// Not 0, which would pass for closed eyes and a pupil of no size.
+TEST_F(LiveGaze, GivesNaNForAnOpennessOrPupilThatIsNotValid) {
+  start(test_config::kEyeGaze);
+  fake_xr::gEyeDataInvalid = true;
+  clock_.advanceMs(500);
+  ml2rec_gaze_sample live{}, between{};
+  ASSERT_EQ(ml2rec_session_latest_gaze(s_, &live), ML2REC_OK);
+  EXPECT_EQ(live.flags & ML2REC_GAZE_VALID, static_cast<uint32_t>(ML2REC_GAZE_VALID));
+  ASSERT_EQ(ml2rec_session_gaze_at(s_, live.t_ns - 8 * kMs, &between), ML2REC_OK);
+  for (const ml2rec_gaze_sample& g : {live, between}) {
+    for (int i = 0; i < 2; ++i) {
+      EXPECT_TRUE(std::isnan(g.openness[i])) << i;
+      EXPECT_TRUE(std::isnan(g.pupil_diameter[i])) << i;
+    }
+  }
 }
 
 TEST_F(LiveGaze, NeedsTheGaze) {

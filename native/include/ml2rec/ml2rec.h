@@ -244,7 +244,9 @@ typedef struct ml2rec_gaze_sample {
   float direction_in_head[3];
   float origin_in_world_m[3];    /* in the app space */
   float direction_in_world[3];
-  float openness[2];             /* left, right */
+  /* Left, right; NaN if not valid. From the tracker's eye data, which is about 80 ms older than the
+   * gaze on ML2; the recording has its own time. */
+  float openness[2];
   float pupil_diameter[2];
   uint32_t flags;                /* ml2rec_gaze_flags */
   uint32_t confidence;           /* 0 low, 1 medium, 2 high */
@@ -253,7 +255,8 @@ typedef struct ml2rec_gaze_sample {
 /* The newest sample. ERR_STATE if there is none yet, ERR_UNSUPPORTED if the gaze is not recorded. */
 ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sample* out);
 /* The gaze at a time in the last two seconds, between the samples around it. ERR_STATE if one of them is
- * missing or not valid: nothing is guessed. */
+ * missing or not valid: nothing is guessed. An openness or pupil diameter that is NaN in either
+ * sample is NaN. */
 ML2REC_API int32_t ml2rec_session_gaze_at(ml2rec_session* s, int64_t t_ns, ml2rec_gaze_sample* out);
 
 #ifdef __cplusplus

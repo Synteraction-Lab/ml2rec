@@ -147,8 +147,8 @@ void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
   copy(s.worldOrigin, live.origin_in_world_m);
   copy(s.worldDirection, live.direction_in_world);
   for (int i = 0; i < 2; ++i) {
-    live.openness[i] = s.openness[i];
-    live.pupil_diameter[i] = s.pupilDiameter[i];
+    live.openness[i] = s.geometricValid[i] ? s.openness[i] : layout::kNaNf;
+    live.pupil_diameter[i] = s.pupilValid[i] ? s.pupilDiameter[i] : layout::kNaNf;
   }
   live.flags = (s.gaze.valid ? ML2REC_GAZE_VALID : 0u) | (s.worldValid ? ML2REC_GAZE_IN_WORLD_VALID : 0u);
   live.confidence = s.gaze.confidence;
