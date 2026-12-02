@@ -91,6 +91,16 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void AnOutputWarnsWithoutWhatImprovesIt()
+        {
+            var registry = (JObject)Registry.Document.DeepClone();
+            registry["outputs"]["gaze_ray_in_world"]["improved_by"] = new JArray("imu_left_gyroscope");
+            JObject config = JObject.Parse("{'version': 1, 'streams': {'eye_gaze': {}, 'head_pose': {}}, 'outputs': ['gaze_ray_in_world']}");
+            JObject resolved = Resolver.Resolve(config, registry, Registry.Presets);
+            CollectionAssert.AreEqual(new[] { "outputs.gaze_ray_in_world: better with imu_left_gyroscope" }, resolved["warnings"].Values<string>());
+        }
+
+        [Test]
         public void AKeyGivenTwiceIsRefused()
         {
             Assert.Catch(() => RecordingConfig.FromJson("{\"version\": 1, \"streams\": {}, \"streams\": {}}"));

@@ -474,7 +474,6 @@ An output has `needs` and `improved_by`. The registry lists what can be recorded
 | Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time; Unbounded origin |
 | Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame; the head pose in `world` and in `mlworld` at the exposure time, which links the camera pose to the frame gaze uses (decision 18) |
 | Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | MR reuses the CV pose call, which returns a valid pose for MR frames; it is not checked against a real target |
-| Fixations and saccades (offline, head-compensated) | eye poses, head pose | IMU (later tier) for fast head motion | — |
 | Live frame leases | RGB CV recorded by the library, MR not recorded (decision 7) | — | — |
 | Health check | whatever was recorded | — | — |
 

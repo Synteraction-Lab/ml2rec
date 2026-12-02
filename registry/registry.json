@@ -181,10 +181,6 @@
   "outputs": {
     "gaze_ray_in_world": {"needs": ["eye_gaze", "head_pose"]},
     "gaze_point_in_rgb_cv": {"needs": ["eye_gaze", "head_pose", "rgb_cv"]},
-    "gaze_point_in_rgb_mr": {"needs": ["eye_gaze", "head_pose", "rgb_mr"]},
-    "fixations": {
-      "needs": ["eye_gaze", "head_pose"],
-      "improved_by": ["imu_left_accelerometer", "imu_left_gyroscope", "imu_right_accelerometer", "imu_right_gyroscope"]
-    }
+    "gaze_point_in_rgb_mr": {"needs": ["eye_gaze", "head_pose", "rgb_mr"]}
   }
 }

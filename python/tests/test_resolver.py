@@ -1,5 +1,6 @@
 """The resolver against the cases it shares with the C# one, and the registry's copies."""
 
+import copy
 import json
 
 import pytest
@@ -60,3 +61,15 @@ def test_does_not_change_what_it_is_given():
     presets = load_presets()
     resolve(config, presets=presets)
     assert (json.dumps(config), json.dumps(presets)) == before
+
+
+def test_an_output_warns_without_what_improves_it():
+    registry = copy.deepcopy(load_registry())
+    registry["outputs"]["gaze_ray_in_world"]["improved_by"] = ["imu_left_gyroscope"]
+    config = {
+        "version": 1,
+        "streams": {"eye_gaze": {}, "head_pose": {}},
+        "outputs": ["gaze_ray_in_world"],
+    }
+    resolved = resolve(config, registry=registry)
+    assert resolved["warnings"] == ["outputs.gaze_ray_in_world: better with imu_left_gyroscope"]
