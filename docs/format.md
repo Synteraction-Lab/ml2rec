@@ -328,7 +328,7 @@ As `ImuAccelerometer`.
 | `process_user_cpu_s` | float64 |  |
 | `process_system_cpu_s` | float64 |  |
 | `process_max_rss_kb` | int64 |  |
-| `clean_stop` | bool | True only in the record written when the recording was stopped. A file without one was cut off (a crash, a kill, a full disk). |
+| `clean_stop` | bool | True only in the record written when the recording was stopped, and false there too if a stream could not write what was in flight (a video whose encoder did not end its stream). A file without one was cut off (a crash, a kill, a full disk) or lost its end. |
 
 ### Event (version 1)
 

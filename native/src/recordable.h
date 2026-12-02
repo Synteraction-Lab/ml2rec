@@ -74,6 +74,12 @@ class StreamBase : public vrs::Recordable {
 
   // Any thread. Final: nothing sets a failed stream running again.
   void fail() { counters_.state = ML2REC_STREAM_FAILED; }
+  // What was in flight at the stop was not all written: the stream fails, the stop is not clean.
+  void stopIncomplete() {
+    incomplete_ = true;
+    fail();
+  }
+  bool stoppedIncomplete() const { return incomplete_; }
 
   // Called about once a second while recording, by one thread. Finds a stream that stopped writing.
   void updateRate(int64_t nowNs) {
@@ -183,6 +189,7 @@ class StreamBase : public vrs::Recordable {
   int64_t healthNs_ = 0;
   std::string label_;
   StreamCounters counters_;
+  std::atomic<bool> incomplete_{false};
 };
 
 }  // namespace ml2rec

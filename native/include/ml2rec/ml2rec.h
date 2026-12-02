@@ -104,7 +104,9 @@ ML2REC_API int32_t ml2rec_session_configure(ml2rec_session* s, const char* json)
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
 /* Stops the streams and closes the file. Takes most of a second with cameras. May run on any thread:
  * frames offered from then on are refused with ML2REC_ERR_STATE, and get_stats stays valid until
- * destroy. ERR_IO if a write to the file or a sync of it to the disk failed. */
+ * destroy. ERR_IO if a write to the file or a sync of it to the disk failed. ERR_DEVICE if a video's
+ * encoder did not end its stream in time: its last frames are lost and counted, the stream is
+ * ML2REC_STREAM_FAILED, and the file's last stats record says the stop was not clean. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
 /* Deletes the recording, every part of its file: stops the session first if it runs, and works
  * after a stop too (it waits for one on another thread). ERR_STATE if the session never started, if

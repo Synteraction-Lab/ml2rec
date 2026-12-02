@@ -218,7 +218,12 @@ int Session::stop() {
   finishStreams();
   const int status = writer_.waitForFileClosed();
   const bool synced = fileSync_.stop();
-  return status == 0 && synced ? ML2REC_OK : ML2REC_ERR_IO;
+  if (status != 0 || !synced) {
+    return ML2REC_ERR_IO;
+  }
+  const bool complete = std::none_of(streams_.begin(), streams_.end(),
+                                     [](const auto& s) { return s->stoppedIncomplete(); });
+  return complete ? ML2REC_OK : ML2REC_ERR_DEVICE;
 }
 
 int Session::discard() {

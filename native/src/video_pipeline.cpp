@@ -233,6 +233,7 @@ void VideoPipeline::drainLoop() {
       const int64_t leftNs = giveUpNs - monotonicNs();
       if (leftNs <= 0) {  // a negative wait would never end
         LOGW("%s: no end-of-stream from the encoder", stream_.label().c_str());
+        stream_.stopIncomplete();
         break;
       }
       waitUs = std::min(waitUs, leftNs / 1000 + 1);

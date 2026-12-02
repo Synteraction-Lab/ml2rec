@@ -498,9 +498,33 @@ TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {
   start();
   clock.waitForSleepers(kHousekeeping + kPerVideo);
   clock.advanceMs(500);
-  const int ms = stopWhileTimeGoesOn(clock);
+  const int ms = stopWhileTimeGoesOn(clock, ML2REC_ERR_DEVICE);
   EXPECT_GE(ms, 1900);
   EXPECT_LE(ms, 2300);  // the file closes in real time, while simulated time goes on
+  const ml2rec_stream_stats video = stats(0);
+  EXPECT_EQ(video.state, ML2REC_STREAM_FAILED);
+  EXPECT_EQ(video.frames_in, video.frames_written + video.frames_dropped);
+  destroy();
+
+  // The last stats record is there, and says the stop was not clean.
+  struct CleanStops : vrs::RecordFormatStreamPlayer {
+    int records = 0, clean = 0;
+    bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+      if (r.recordType != vrs::Record::Type::DATA) return true;
+      ++records;
+      clean += dl.findDataPieceValue<vrs::Bool>("clean_stop")->get() ? 1 : 0;
+      return true;
+    }
+  } stops;
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path_), 0);
+  for (auto id : reader.getStreams()) {
+    if (reader.getTag(id, "label") == "stats") reader.setStreamPlayer(id, &stops);
+  }
+  reader.readAllRecords();
+  EXPECT_EQ(stops.records, static_cast<int>(times("stats").size()));
+  EXPECT_GE(stops.records, 1);
+  EXPECT_EQ(stops.clean, 0);
 }
 
 }  // namespace
