@@ -39,6 +39,7 @@ struct FrameMeta {
 // ML2's Camera2 ids: 1 is the CV stream, 3 the mixed reality composite.
 constexpr uint32_t camera2Id(VideoKind kind) { return kind == VideoKind::kRgbMr ? 3 : 1; }
 
+class LiveFrames;
 class VideoPipeline;  // the encoder and, for Camera2, the camera
 
 class VideoStream : public StreamBase {
@@ -67,6 +68,8 @@ class VideoStream : public StreamBase {
   const VideoConfig& config() const { return cfg_; }
   // Frames written whose pose lookup was late or found no room. Any thread.
   uint64_t framesWithoutPoses() const { return framesWithoutPoses_.load(); }
+  // The app's live frames, from the start until the stream is freed; null without them.
+  LiveFrames* live() { return live_.get(); }
 
  protected:
   // writeEncoded() has asked already, before it moved its key frame on.
@@ -88,6 +91,7 @@ class VideoStream : public StreamBase {
   int64_t lastCaptureTNs_ = 0;
   bool syncRequested_ = false;
   std::atomic<uint64_t> framesWithoutPoses_{0};
+  std::unique_ptr<LiveFrames> live_;  // outlives the pipeline: the app may still hold frames
   std::unique_ptr<VideoPipeline> pipeline_;
 };
 

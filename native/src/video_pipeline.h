@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "frame_matcher.h"
+#include "live_frames.h"
 #include "ml2rec/ml2rec.h"
 #include "pose_worker.h"
 #include "video_platform.h"
@@ -50,6 +51,7 @@ class VideoPipeline : private CameraListener {
 
   FrameMatcher matcher_;
   PoseWorker poses_;
+  LiveFrames* const live_;  // null without live frames
 
   enum class State {
     kNew,         // nothing runs

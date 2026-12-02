@@ -66,15 +66,27 @@ class CameraListener {
 class Camera {
  public:
   virtual ~Camera() = default;
-  // Opens the camera and streams into the surface. Takes most of a second.
+  // Opens the camera and streams into the surface (none for a frame reader). Takes most of a second.
   virtual int start(void* encoderSurface) = 0;
   // After it returns the listener hears nothing more.
   virtual void stop() = 0;
 };
 
+// Hears from a frame reader, on its thread.
+class FrameReaderListener {
+ public:
+  virtual ~FrameReaderListener() = default;
+  // An image with its sensor timestamp in raw_capture_time_ns. The planes are valid until it returns.
+  virtual void onImage(const ml2rec_image_frame& image) = 0;
+  // The reader was taken away or broke.
+  virtual void onReaderFailed() = 0;
+};
+
 // Null where there is none.
 std::unique_ptr<Encoder> createEncoder();
 std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig& config);
+// Reads the main camera into memory beside the CV camera, at the CV stream's size and rate.
+std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const VideoConfig& config);
 
 // Starts the trackers, so that the first frame does not have to.
 void prepareMlPerception();

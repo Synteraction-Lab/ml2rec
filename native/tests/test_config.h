@@ -43,14 +43,16 @@ class Config {
     }
     return *this;
   }
-  // `source`: camera2, buffer or encoded.
+  // `source`: camera2, buffer or encoded. `liveInterval`: the CV stream's live_frame_interval_frames.
   Config& video(const std::string& name, const std::string& source, int width = 64, int height = 64,
-                double fps = 30, const std::string& bitrateBps = "0") {
+                double fps = 30, const std::string& bitrateBps = "0", int liveInterval = 0) {
     return stream(name, "\"source\": \"" + source + "\", \"width\": " + std::to_string(width) +
                             ", \"height\": " + std::to_string(height) + ", \"fps\": " +
                             std::to_string(fps) + ", \"bitrate_bps\": " + bitrateBps +
                             ", \"keyframe_interval_frames\": 0" +
-                            (name == kMr ? ", \"capture_mode\": \"mixed_reality\"" : ""));
+                            (name == kMr ? ", \"capture_mode\": \"mixed_reality\""
+                                         : ", \"live_frame_interval_frames\": " +
+                                               std::to_string(liveInterval)));
   }
   std::string json() const { return "{\"version\": 1, \"streams\": {" + streams_ + "}}"; }
   int32_t apply(ml2rec_session* s) const { return ml2rec_session_configure(s, json().c_str()); }

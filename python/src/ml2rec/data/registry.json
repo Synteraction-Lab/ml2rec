@@ -16,7 +16,8 @@
         "height": {"type": "integer", "default": 1080, "min": 16, "max": 4096},
         "fps": {"type": "number", "default": 30, "min": 1, "max": 60},
         "bitrate_bps": {"type": "integer", "default": 0, "min": 0, "max": 80000000},
-        "keyframe_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 1000}
+        "keyframe_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 1000},
+        "live_frame_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 60}
       },
       "same_options": {"rgb_mr": ["fps"]}
     },

@@ -2,14 +2,17 @@
 
 #include "fake_openxr.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 #include "clock.h"
 #include "stop_event.h"
@@ -26,6 +29,9 @@ std::atomic<int> gEncodersWithInput{0};
 std::atomic<int> gDequeues{0};
 std::atomic<int> gHeldOutputs{0};
 std::atomic<int> gPoseLookups{0};
+std::atomic<int> gReaderImages{0};
+class FakeReader;
+FakeReader* gReader = nullptr;  // the reader that is open, under gMutex
 
 Options options() {
   std::lock_guard<std::mutex> lock(gMutex);
@@ -170,6 +176,103 @@ class FakeEncoder : public ml2rec::Encoder {
   std::vector<uint8_t> data_;
 };
 
+// Reads the frames of the CV camera's sensor on a thread of its own, as Camera2 delivers an
+// AImageReader's images: the CV camera hands it each frame's sensor timestamp.
+class FakeReader : public ml2rec::Camera {
+ public:
+  FakeReader(ml2rec::FrameReaderListener& listener, const ml2rec::VideoConfig& config)
+      : listener_(listener), config_(config), options_(options()) {}
+  ~FakeReader() override {
+    if (thread_.joinable()) {
+      ++gViolations;  // freed while it runs
+      stop();
+    }
+  }
+
+  int start(void* surface) override {
+    if (surface != nullptr) ++gViolations;
+    event(config_.kind, "reader opening");
+    if (options_.readerOpenFails) return ML2REC_ERR_DEVICE;
+    thread_ = std::thread([this] { run(); });
+    std::lock_guard<std::mutex> lock(gMutex);
+    gReader = this;
+    gEvents.push_back(label(config_.kind) + " reader opened");
+    return ML2REC_OK;
+  }
+
+  void stop() override {
+    {
+      std::lock_guard<std::mutex> lock(gMutex);
+      if (gReader == this) gReader = nullptr;
+    }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stopping_ = true;
+    }
+    wake_.notify_one();
+    if (thread_.joinable()) thread_.join();
+    event(config_.kind, "reader closed");
+  }
+
+  // Under gMutex.
+  void deliver(int64_t sensorTs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    pending_.push_back(sensorTs);
+    wake_.notify_one();
+  }
+
+ private:
+  void run() {
+    const uint32_t w = config_.width, h = config_.height;
+    // Planar YUV_420_888, with rows padded.
+    const uint32_t stride = w + 8;
+    std::vector<uint8_t> y(stride * h), u(stride * h / 2), v(stride * h / 2);
+    while (true) {
+      int64_t ts = 0;
+      {
+        std::unique_lock<std::mutex> lock(mutex_);
+        wake_.wait(lock, [this] { return stopping_ || !pending_.empty(); });
+        if (stopping_) return;
+        ts = pending_.front();
+        pending_.pop_front();
+      }
+      for (uint32_t r = 0; r < h; ++r) {
+        for (uint32_t x = 0; x < w; ++x) y[r * stride + x] = static_cast<uint8_t>(ts + r * w + x);
+      }
+      std::memcpy(y.data(), &ts, sizeof(ts));
+      std::fill(u.begin(), u.end(), static_cast<uint8_t>(ts >> 8));
+      std::fill(v.begin(), v.end(), static_cast<uint8_t>(ts >> 16));
+      ml2rec_image_frame f{};
+      f.raw_capture_time_ns = ts;
+      f.plane_data[0] = y.data();
+      f.plane_data[1] = u.data();
+      f.plane_data[2] = v.data();
+      f.plane_row_stride[0] = f.plane_row_stride[1] = f.plane_row_stride[2] = stride;
+      f.plane_pixel_stride[0] = f.plane_pixel_stride[1] = f.plane_pixel_stride[2] = 1;
+      f.width = w;
+      f.height = h;
+      f.pixel_format = ML2REC_PIXEL_YUV_420_888;
+      f.time_source = ML2REC_TIME_BOOTTIME;
+      listener_.onImage(f);
+      ++gReaderImages;
+    }
+  }
+
+  ml2rec::FrameReaderListener& listener_;
+  const ml2rec::VideoConfig config_;
+  const Options options_;
+  std::mutex mutex_;
+  std::condition_variable wake_;  // real time: the test's clock does not drive it
+  std::deque<int64_t> pending_;
+  bool stopping_ = false;
+  std::thread thread_;
+};
+
+void toReader(int64_t sensorTs) {
+  std::lock_guard<std::mutex> lock(gMutex);
+  if (gReader != nullptr) gReader->deliver(sensorTs);
+}
+
 class FakeCamera : public ml2rec::Camera {
  public:
   FakeCamera(ml2rec::CameraListener& listener, const ml2rec::VideoConfig& config)
@@ -217,6 +320,7 @@ class FakeCamera : public ml2rec::Camera {
         listener_.onCameraFailed();
         return;
       }
+      if (options_.readerImagesFirst) toReader(now);
       // The result first: a frame that comes before it makes the encoder's thread wait in real time.
       if (options_.resultsStopAfterNs == 0 || now - startNs < options_.resultsStopAfterNs) {
         ml2rec::FrameMeta meta;
@@ -227,6 +331,7 @@ class FakeCamera : public ml2rec::Camera {
         meta.frameNumber = n++;
         listener_.onCaptureResult(now / 1000, meta);
       }
+      if (!options_.readerImagesFirst) toReader(now);
       std::lock_guard<std::mutex> lock(surface_->mutex);
       if (!surface_->open || surface_->ended) {
         ++gViolations;  // a frame into an encoder whose input has ended
@@ -256,6 +361,7 @@ Install::Install(const Options& options) {
   gDequeues = 0;
   gHeldOutputs = 0;
   gPoseLookups = 0;
+  gReaderImages = 0;
 }
 
 Install::~Install() {
@@ -272,6 +378,13 @@ int violations() { return gViolations; }
 int dequeues() { return gDequeues; }
 int heldOutputs() { return gHeldOutputs; }
 int poseLookups() { return gPoseLookups; }
+int readerImages() { return gReaderImages; }
+
+int64_t imageTimestamp(const uint8_t* luma) {
+  int64_t ts = 0;
+  std::memcpy(&ts, luma, sizeof(ts));
+  return ts;
+}
 
 ml2rec::Pose cameraPose(int64_t mlTime) {
   const float t = static_cast<float>(mlTime % 1000000000000LL) * 1e-9f;
@@ -293,6 +406,9 @@ std::unique_ptr<Encoder> createEncoder() {
 }
 std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec::VideoConfig& config) {
   return std::make_unique<fake_video::FakeCamera>(listener, config);
+}
+std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const VideoConfig& config) {
+  return std::make_unique<fake_video::FakeReader>(listener, config);
 }
 void prepareMlPerception() {}
 bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation) {

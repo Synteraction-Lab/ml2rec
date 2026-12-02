@@ -83,7 +83,14 @@
         "preset": "cv_mr",
         "main_camera_owner": "library",
         "streams": {
-          "rgb_cv": {"width": 1440, "height": 1080, "fps": 30, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_cv": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 30,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "live_frame_interval_frames": 0
+          },
           "rgb_mr": {
             "width": 1440,
             "height": 1080,
@@ -136,7 +143,14 @@
         "preset": "cv_mr",
         "main_camera_owner": "library",
         "streams": {
-          "rgb_cv": {"width": 1440, "height": 1080, "fps": 30, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_cv": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 30,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "live_frame_interval_frames": 0
+          },
           "eye_gaze": {},
           "gaze_behavior": {},
           "head_pose": {"rate_hz": 60},
@@ -185,7 +199,14 @@
         "preset": "cv_mr",
         "main_camera_owner": "library",
         "streams": {
-          "rgb_cv": {"width": 1440, "height": 1080, "fps": 15, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_cv": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 15,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "live_frame_interval_frames": 0
+          },
           "rgb_mr": {
             "width": 1440,
             "height": 1080,
@@ -238,7 +259,14 @@
         "preset": "cv_only",
         "main_camera_owner": "library",
         "streams": {
-          "rgb_cv": {"width": 1440, "height": 1080, "fps": 30, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_cv": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 30,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "live_frame_interval_frames": 0
+          },
           "rgb_mr": {
             "width": 1440,
             "height": 1080,
@@ -393,7 +421,14 @@
         "version": 1,
         "main_camera_owner": "library",
         "streams": {
-          "rgb_cv": {"width": 1440, "height": 1080, "fps": 15, "bitrate_bps": 0, "keyframe_interval_frames": 0},
+          "rgb_cv": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 15,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "live_frame_interval_frames": 0
+          },
           "rgb_mr": {
             "width": 1440,
             "height": 1080,
@@ -492,14 +527,28 @@
         "version": 1,
         "streams": {
           "head_pose": {"rate_hz": 1000},
-          "rgb_cv": {"width": 16, "height": 4096, "fps": 60, "bitrate_bps": 80000000, "keyframe_interval_frames": 1000}
+          "rgb_cv": {
+            "width": 16,
+            "height": 4096,
+            "fps": 60,
+            "bitrate_bps": 80000000,
+            "keyframe_interval_frames": 1000,
+            "live_frame_interval_frames": 60
+          }
         }
       },
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
         "streams": {
-          "rgb_cv": {"width": 16, "height": 4096, "fps": 60, "bitrate_bps": 80000000, "keyframe_interval_frames": 1000},
+          "rgb_cv": {
+            "width": 16,
+            "height": 4096,
+            "fps": 60,
+            "bitrate_bps": 80000000,
+            "keyframe_interval_frames": 1000,
+            "live_frame_interval_frames": 60
+          },
           "head_pose": {"rate_hz": 1000},
           "unity_frame": {},
           "time_BOOTTIME": {},
@@ -538,7 +587,7 @@
         "version": 1,
         "streams": {
           "head_pose": {"rate_hz": 1000.5},
-          "rgb_cv": {"width": 15, "height": 4097, "fps": 0.5, "bitrate_bps": -1}
+          "rgb_cv": {"width": 15, "height": 4097, "fps": 0.5, "bitrate_bps": -1, "live_frame_interval_frames": 61}
         }
       },
       "errors": [
@@ -546,7 +595,8 @@
         "streams.rgb_cv.width: must be an integer from 16 to 4096",
         "streams.rgb_cv.height: must be an integer from 16 to 4096",
         "streams.rgb_cv.fps: must be a number from 1 to 60",
-        "streams.rgb_cv.bitrate_bps: must be an integer from 0 to 80000000"
+        "streams.rgb_cv.bitrate_bps: must be an integer from 0 to 80000000",
+        "streams.rgb_cv.live_frame_interval_frames: must be an integer from 0 to 60"
       ]
     },
     {

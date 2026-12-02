@@ -61,6 +61,10 @@ class Session {
   int health(ml2rec_health* out);
   int latestGaze(ml2rec_gaze_sample* out);
   int gazeAt(int64_t tNs, ml2rec_gaze_sample* out);
+  // Any thread. ML2REC_ERR_UNSUPPORTED without live frames.
+  int acquireLiveFrame(ml2rec_live_frame* out);
+  int releaseLiveFrame(uint64_t lease);
+  int liveFrameStats(ml2rec_live_frame_stats* out);
 
  private:
   enum class State { kNew, kConfigured, kRunning, kStopped };
@@ -73,6 +77,7 @@ class Session {
   template <typename Write>
   int writeEvent(Write&& write);
   VideoStream* video(int32_t stream);  // null if it is not a video stream
+  void checkLiveFrames();
   int startStreams(const std::string& path);
   void stopStreams();
   void finishStreams();
@@ -92,6 +97,7 @@ class Session {
   std::vector<FrameDriven*> frameDriven_;
   EventStream* events_ = nullptr;
   const GazeRing* gaze_ = nullptr;
+  VideoStream* liveVideo_ = nullptr;  // the stream with live frames
   float lastWriteFrameMs_ = layout::kNaNf;
 
   vrs::RecordFileWriter writer_;

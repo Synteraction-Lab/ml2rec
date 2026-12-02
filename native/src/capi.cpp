@@ -90,6 +90,10 @@ ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
       return sizeof(ml2rec_health);
     case ML2REC_STRUCT_GAZE_SAMPLE:
       return sizeof(ml2rec_gaze_sample);
+    case ML2REC_STRUCT_LIVE_FRAME:
+      return sizeof(ml2rec_live_frame);
+    case ML2REC_STRUCT_LIVE_FRAME_STATS:
+      return sizeof(ml2rec_live_frame_stats);
     default:
       return 0;
   }
@@ -249,6 +253,21 @@ ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sam
 ML2REC_API int32_t ml2rec_session_gaze_at(ml2rec_session* s, int64_t tNs, ml2rec_gaze_sample* out) {
   if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_gaze_at", s, [&] { return s->impl.gazeAt(tNs, out); });
+}
+
+ML2REC_API int32_t ml2rec_session_acquire_live_frame(ml2rec_session* s, ml2rec_live_frame* out) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_acquire_live_frame", s, [&] { return s->impl.acquireLiveFrame(out); });
+}
+
+ML2REC_API int32_t ml2rec_session_release_live_frame(ml2rec_session* s, uint64_t lease) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_release_live_frame", s, [&] { return s->impl.releaseLiveFrame(lease); });
+}
+
+ML2REC_API int32_t ml2rec_session_live_frame_stats(ml2rec_session* s, ml2rec_live_frame_stats* out) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_live_frame_stats", s, [&] { return s->impl.liveFrameStats(out); });
 }
 
 }  // extern "C"

@@ -14,6 +14,8 @@ TEST(Abi, StructSizesAreStable) {
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_HEALTH), 24u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_GAZE_SAMPLE), 80u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_XR_HANDLES), 32u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_LIVE_FRAME), 256u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_LIVE_FRAME_STATS), 32u);
   EXPECT_EQ(ml2rec_struct_size(999), 0u);
 }
 
@@ -25,4 +27,12 @@ TEST(Abi, ImageFrameOffsets) {
   EXPECT_EQ(offsetof(ml2rec_image_frame, exposure_s), 136u);
 }
 
-TEST(Abi, VersionIsThree) { EXPECT_EQ(ml2rec_abi_version(), 3u); }
+TEST(Abi, LiveFrameOffsets) {
+  EXPECT_EQ(offsetof(ml2rec_live_frame, data), 48u);
+  EXPECT_EQ(offsetof(ml2rec_live_frame, intrinsics), 72u);
+  EXPECT_EQ(offsetof(ml2rec_live_frame, exposure_s), 120u);
+  EXPECT_EQ(offsetof(ml2rec_live_frame, t_mlworld_camera_txyz_m), 144u);
+  EXPECT_EQ(offsetof(ml2rec_live_frame, t_world_camera_qxyzw), 240u);
+}
+
+TEST(Abi, VersionIsFour) { EXPECT_EQ(ml2rec_abi_version(), 4u); }

@@ -24,6 +24,7 @@ struct VideoConfig {
   uint32_t bitrateBps = 0;              // 0 for frames the caller encoded
   uint32_t keyframeIntervalFrames = 0;  // 0: one second
   uint8_t mrCaptureMode = 0;            // Magic Leap's: 0 mixed reality, 1 virtual only, 2 camera only
+  uint32_t liveFrameIntervalFrames = 0;  // CV: every that-many-th frame for the app; 0: none
 
   static VideoConfig read(VideoKind kind, ConfigPart& part);
 };

@@ -1,6 +1,7 @@
 #include "video_config.h"
 
 #include <cmath>
+#include <stdexcept>
 
 namespace ml2rec {
 namespace {
@@ -23,6 +24,13 @@ VideoConfig VideoConfig::read(VideoKind kind, ConfigPart& part) {
   // On ML2, H.265 up to 40 Mb/s is exact; at 80 the encoder's rate control breaks down.
   c.bitrateBps = part.integer("bitrate_bps", 0, 80000000);
   c.keyframeIntervalFrames = part.integer("keyframe_interval_frames", 0, 1000);
+  if (kind == VideoKind::kRgbCv) {
+    c.liveFrameIntervalFrames = part.integer("live_frame_interval_frames", 0, 60);
+    if (c.liveFrameIntervalFrames > 0 && c.source != VideoSource::kCamera2) {
+      throw std::invalid_argument(
+          "streams.rgb_cv.live_frame_interval_frames: live frames come from the camera, not the caller");
+    }
+  }
   if (kind == VideoKind::kRgbMr) {
     c.mrCaptureMode =
         static_cast<uint8_t>(part.choice("capture_mode", {"mixed_reality", "virtual_only", "camera_only"}));

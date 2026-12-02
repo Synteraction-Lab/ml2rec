@@ -22,7 +22,7 @@ std::string streams(const std::string& s) { return "{\"version\": 1, \"streams\"
 
 constexpr char kCv[] =
     "\"rgb_cv\": {\"width\": 1440, \"height\": 1080, \"fps\": 30, \"bitrate_bps\": 0, "
-    "\"keyframe_interval_frames\": 0";
+    "\"keyframe_interval_frames\": 0, \"live_frame_interval_frames\": 0";
 
 }  // namespace
 

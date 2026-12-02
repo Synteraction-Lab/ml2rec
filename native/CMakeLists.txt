@@ -54,6 +54,7 @@ set(ML2REC_SOURCES
   src/hevc_sps.cpp
   src/nv12.cpp
   src/imu.cpp
+  src/live_frames.cpp
   src/video_config.cpp
   src/video_pipeline.cpp
   src/video_stream.cpp
@@ -103,6 +104,7 @@ if(ML2REC_BUILD_TESTS)
     tests/frame_matcher_test.cpp
     tests/hevc_sps_test.cpp
     tests/nv12_test.cpp
+    tests/live_frames_test.cpp
     tests/video_stream_test.cpp
     tests/video_pipeline_test.cpp
     tests/pose_thread_test.cpp

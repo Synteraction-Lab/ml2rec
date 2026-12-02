@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 3
+#define ML2REC_ABI_VERSION 4
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -51,6 +51,8 @@ enum ml2rec_struct_id {
   ML2REC_STRUCT_XR_HANDLES = 6,
   ML2REC_STRUCT_HEALTH = 7,
   ML2REC_STRUCT_GAZE_SAMPLE = 8,
+  ML2REC_STRUCT_LIVE_FRAME = 9,
+  ML2REC_STRUCT_LIVE_FRAME_STATS = 10,
 };
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t struct_id);
 
@@ -266,6 +268,59 @@ ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sam
  * missing or not valid: nothing is guessed. An openness or pupil diameter that is NaN in either
  * sample is NaN. */
 ML2REC_API int32_t ml2rec_session_gaze_at(ml2rec_session* s, int64_t t_ns, ml2rec_gaze_sample* out);
+
+/* ---- Live camera frames ----------------------------------------------------------------------
+ * With the rgb_cv option live_frame_interval_frames above 0, a reader on the main camera, which shares
+ * its sensor with the CV stream, copies every that-many-th frame into a small ring for the app: four
+ * frames, allocated at the start. Nothing is read or copied without it. The recording never waits for
+ * the ring: a frame that finds every slot held by the app is skipped and counted, never a recorded one.
+ * Not while rgb_mr is recorded: opening the mixed reality camera shuts the main camera down. */
+
+typedef struct ml2rec_live_frame {
+  int64_t t_ns;                  /* capture time, as the recording's capture_timestamp_ns */
+  int64_t raw_capture_time_ns;   /* Camera2's sensor timestamp, as raw_capture_timestamp_ns */
+  int64_t capture_ml_time_ns;    /* the MLTime t_ns was converted from; 0 if it was not */
+  int64_t arrival_t_ns;          /* when the pixels arrived */
+  uint64_t frame_number;
+  uint64_t lease;                /* for ml2rec_session_release_live_frame */
+  const uint8_t* data;           /* NV12: height rows of width Y bytes, then height / 2 rows of U,V pairs */
+  uint32_t width;
+  uint32_t height;
+  uint32_t capture_time_source;  /* as capture_time_source: 1 centre of exposure, 2 sensor timestamp */
+  uint32_t intrinsics_valid;
+  float intrinsics[12];          /* width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3 */
+  double exposure_s;             /* NaN if unknown */
+  double gain;                   /* NaN if unknown */
+  uint32_t pose_valid;           /* T_mlworld_camera */
+  uint32_t reserved0;
+  /* As the recorded frame's poses, NaN where unknown. T_world_camera is derived from them: the camera in
+   * the app space that gaze uses. */
+  float t_mlworld_camera_txyz_m[3];
+  float t_mlworld_camera_qxyzw[4];
+  float t_world_head_txyz_m[3];
+  float t_world_head_qxyzw[4];
+  float t_mlworld_head_txyz_m[3];
+  float t_mlworld_head_qxyzw[4];
+  float t_world_camera_txyz_m[3];
+  float t_world_camera_qxyzw[4];
+} ml2rec_live_frame;
+
+typedef struct ml2rec_live_frame_stats {
+  uint64_t frames_in;         /* frames the reader gave */
+  uint64_t frames_published;  /* copied, with their capture time, for the app */
+  uint64_t frames_skipped;    /* not copied: the app held every other slot */
+  uint64_t frames_unmatched;  /* copied, but no capture result came for them */
+} ml2rec_live_frame_stats;
+
+/* Any thread. Leases the newest frame: its pixels stay put until it is released, which any thread may
+ * do, also after the stop, until ml2rec_session_destroy, which must come after every release. Each lease
+ * keeps its frame's slot: with three older frames held, or all four, newer frames are skipped and
+ * counted. ERR_UNSUPPORTED without live frames, ERR_STATE when not recording or before the first frame. */
+ML2REC_API int32_t ml2rec_session_acquire_live_frame(ml2rec_session* s, ml2rec_live_frame* out);
+/* ERR_INVALID_ARG for a lease that is not held. */
+ML2REC_API int32_t ml2rec_session_release_live_frame(ml2rec_session* s, uint64_t lease);
+/* Since the start. ERR_UNSUPPORTED without live frames. */
+ML2REC_API int32_t ml2rec_session_live_frame_stats(ml2rec_session* s, ml2rec_live_frame_stats* out);
 
 #ifdef __cplusplus
 }

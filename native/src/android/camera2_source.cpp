@@ -1,10 +1,12 @@
 // Camera2 NDK capture into the encoder's input surface, with Magic Leap's vendor tags for the
-// centre-of-exposure time and per-frame intrinsics.
+// centre-of-exposure time and per-frame intrinsics; and the main camera's frames into memory, for the
+// app's live frames.
 #include <camera/NdkCameraCaptureSession.h>
 #include <camera/NdkCameraDevice.h>
 #include <camera/NdkCameraManager.h>
 #include <camera/NdkCameraMetadataTags.h>
 #include <media/NdkImage.h>
+#include <media/NdkImageReader.h>
 
 #include <cmath>
 #include <cstdint>
@@ -30,7 +32,8 @@ constexpr uint32_t kTagMrIntrinsics = 0x80000113;        // float[n * 12], id 3
 
 class Camera2Source : public Camera {
  public:
-  Camera2Source(CameraListener& listener, const VideoConfig& config);
+  // `cameraId`: Camera2's. Without `results`, no capture result reaches the listener.
+  Camera2Source(CameraListener& listener, const VideoConfig& config, uint32_t cameraId, bool results);
   ~Camera2Source() override;
 
   // The surface is an ANativeWindow.
@@ -47,6 +50,8 @@ class Camera2Source : public Camera {
   CameraListener& listener_;
   VideoConfig cfg_;
   bool mr_;
+  uint32_t cameraId_;
+  bool results_;
   ACameraManager* manager_ = nullptr;
   ACameraDevice* device_ = nullptr;
   ACaptureSessionOutputContainer* outputs_ = nullptr;
@@ -69,12 +74,107 @@ bool find(const ACameraMetadata* metadata, uint32_t tag, uint32_t count,
 
 }  // namespace
 
+// The main camera (id 0) into an AImageReader. It shares its sensor with the CV camera (id 1): the same
+// frames with the same sensor timestamps (docs/measurements/device-feasibility.md). A second output on
+// the CV camera itself leaves one of the two black.
+class Camera2Reader : public Camera, private CameraListener {
+ public:
+  Camera2Reader(FrameReaderListener& listener, const VideoConfig& config)
+      : listener_(listener), cfg_(config) {}
+  ~Camera2Reader() override { stop(); }
+
+  int start(void*) override;
+  void stop() override;
+
+ private:
+  static void onImage(void* ctx, AImageReader* reader);
+  void onCaptureResult(int64_t, const FrameMeta&) override {}
+  void onCaptureLost() override {}
+  void onCameraFailed() override { listener_.onReaderFailed(); }
+
+  static constexpr uint32_t kMainCameraId = 0;
+  // Each image is copied and returned within its callback.
+  static constexpr int32_t kMaxImages = 4;
+
+  FrameReaderListener& listener_;
+  VideoConfig cfg_;
+  AImageReader* reader_ = nullptr;
+  std::unique_ptr<Camera2Source> camera_;
+};
+
 std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig& config) {
-  return std::make_unique<Camera2Source>(listener, config);
+  return std::make_unique<Camera2Source>(listener, config, camera2Id(config.kind), true);
 }
 
-Camera2Source::Camera2Source(CameraListener& listener, const VideoConfig& config)
-    : listener_(listener), cfg_(config), mr_(config.kind == VideoKind::kRgbMr) {}
+std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const VideoConfig& config) {
+  return std::make_unique<Camera2Reader>(listener, config);
+}
+
+int Camera2Reader::start(void*) {
+  ANativeWindow* window = nullptr;
+  AImageReader_ImageListener imageListener{this, &Camera2Reader::onImage};
+  if (AImageReader_new(static_cast<int32_t>(cfg_.width), static_cast<int32_t>(cfg_.height),
+                       AIMAGE_FORMAT_YUV_420_888, kMaxImages, &reader_) != AMEDIA_OK ||
+      AImageReader_setImageListener(reader_, &imageListener) != AMEDIA_OK ||
+      AImageReader_getWindow(reader_, &window) != AMEDIA_OK) {
+    LOGW("live frames: no image reader");
+    return ML2REC_ERR_DEVICE;
+  }
+  // Its own capture results are not read: the CV camera's give the same frames' times.
+  CameraListener& self = *this;
+  camera_ = std::make_unique<Camera2Source>(self, cfg_, kMainCameraId, false);
+  return camera_->start(window);
+}
+
+void Camera2Reader::stop() {
+  if (camera_ != nullptr) {
+    camera_->stop();
+    camera_.reset();
+  }
+  if (reader_ != nullptr) {
+    // Ends the reader's callback thread first (NdkImageReader.cpp): no image comes after it returns.
+    AImageReader_delete(reader_);
+    reader_ = nullptr;
+  }
+}
+
+void Camera2Reader::onImage(void* ctx, AImageReader* reader) {
+  auto* self = static_cast<Camera2Reader*>(ctx);
+  AImage* image = nullptr;
+  if (AImageReader_acquireNextImage(reader, &image) != AMEDIA_OK || image == nullptr) {
+    return;
+  }
+  ml2rec_image_frame f{};
+  int32_t width = 0, height = 0;
+  bool ok = AImage_getWidth(image, &width) == AMEDIA_OK && AImage_getHeight(image, &height) == AMEDIA_OK &&
+            AImage_getTimestamp(image, &f.raw_capture_time_ns) == AMEDIA_OK;
+  for (int p = 0; ok && p < 3; ++p) {
+    uint8_t* data = nullptr;
+    int length = 0;
+    int32_t rowStride = 0, pixelStride = 0;
+    ok = AImage_getPlaneData(image, p, &data, &length) == AMEDIA_OK &&
+         AImage_getPlaneRowStride(image, p, &rowStride) == AMEDIA_OK &&
+         AImage_getPlanePixelStride(image, p, &pixelStride) == AMEDIA_OK;
+    f.plane_data[p] = data;
+    f.plane_row_stride[p] = static_cast<uint32_t>(rowStride);
+    f.plane_pixel_stride[p] = static_cast<uint32_t>(pixelStride);
+  }
+  if (ok) {
+    f.width = static_cast<uint32_t>(width);
+    f.height = static_cast<uint32_t>(height);
+    f.pixel_format = ML2REC_PIXEL_YUV_420_888;
+    self->listener_.onImage(f);
+  }
+  AImage_delete(image);
+}
+
+Camera2Source::Camera2Source(CameraListener& listener, const VideoConfig& config, uint32_t cameraId,
+                             bool results)
+    : listener_(listener),
+      cfg_(config),
+      mr_(config.kind == VideoKind::kRgbMr),
+      cameraId_(cameraId),
+      results_(results) {}
 
 Camera2Source::~Camera2Source() { stop(); }
 
@@ -83,7 +183,7 @@ int Camera2Source::start(void* surface) {
   // Cameras are opened on their own threads, one at a time.
   static std::mutex openMutex;
   std::lock_guard<std::mutex> openLock(openMutex);
-  const std::string id = std::to_string(camera2Id(cfg_.kind));
+  const std::string id = std::to_string(cameraId_);
   manager_ = ACameraManager_create();
   ACameraMetadata* chars = nullptr;
   if (ACameraManager_getCameraCharacteristics(manager_, id.c_str(), &chars) == ACAMERA_OK) {
@@ -143,8 +243,8 @@ int Camera2Source::start(void* surface) {
   // A lost buffer needs no callback: its capture result still arrives and counts the frame, which
   // is dropped when the encoder never produces it.
   int sequence = 0;
-  st = ACameraCaptureSession_setRepeatingRequest(session_, &captureCallbacks_, 1, &request_,
-                                                 &sequence);
+  st = ACameraCaptureSession_setRepeatingRequest(session_, results_ ? &captureCallbacks_ : nullptr,
+                                                 1, &request_, &sequence);
   if (st != ACAMERA_OK) {
     LOGW("setRepeatingRequest failed: %d", st);
     return ML2REC_ERR_DEVICE;

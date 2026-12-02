@@ -30,6 +30,8 @@ struct Options {
   bool syncRequestThrows = false;  // asking for a keyframe does, once there has been output
   bool cameraForbidsRuntimeCalls = false;  // counted in fake_xr::gForbiddenCalls; one camera only
   uint32_t frameBytes = 4096;
+  bool readerOpenFails = false;  // the main camera's frame reader
+  bool readerImagesFirst = false;  // the reader gets a frame before the CV camera's result of it
 };
 
 // Installs the fakes while in scope.
@@ -54,6 +56,12 @@ int dequeues();
 int heldOutputs();
 // How often the poses of a frame were looked up in Magic Leap's world.
 int poseLookups();
+// Images the frame reader gave.
+int readerImages();
+
+// The luma of a frame reader's image starts with its sensor timestamp, little-endian, then counts up
+// from its last byte.
+int64_t imageTimestamp(const uint8_t* luma);
 
 // The camera's pose in Magic Leap's world at an MLTime.
 ml2rec::Pose cameraPose(int64_t mlTime);

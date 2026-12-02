@@ -5,6 +5,7 @@
 #include <vrs/Compressor.h>
 
 #include "clock.h"
+#include "live_frames.h"
 #include "video_pipeline.h"
 
 namespace ml2rec {
@@ -84,6 +85,9 @@ const Record* VideoStream::createConfigurationRecord() {
 
 int VideoStream::start() {
   StreamBase::start();
+  if (cfg_.liveFrameIntervalFrames > 0) {
+    live_ = std::make_unique<LiveFrames>(cfg_);
+  }
   if (cfg_.source == VideoSource::kBuffer || cfg_.source == VideoSource::kCamera2) {
     pipeline_ = std::make_unique<VideoPipeline>(*this);
     const int status = pipeline_->start();

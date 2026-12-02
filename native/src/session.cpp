@@ -10,6 +10,7 @@
 
 #include "clock.h"
 #include "config.h"
+#include "live_frames.h"
 #include "stream_classes.h"
 #include "thread_guard.h"
 #include "thread_name.h"
@@ -81,9 +82,29 @@ int Session::configure(const char* json) {
   for (auto& s : streams) {
     if (s != nullptr) streams_.push_back(std::move(s));
   }
+  checkLiveFrames();
   tags_["config_json"] = json;
   state_ = State::kConfigured;
   return ML2REC_OK;
+}
+
+// Throws std::invalid_argument, with the reason, for live frames that cannot be read.
+void Session::checkLiveFrames() {
+  VideoStream* live = nullptr;
+  bool mixedReality = false;
+  for (auto& s : streams_) {
+    if (auto* v = dynamic_cast<VideoStream*>(s.get())) {
+      if (v->config().liveFrameIntervalFrames > 0) live = v;
+      mixedReality |= v->config().kind == VideoKind::kRgbMr;
+    }
+  }
+  if (live != nullptr && mixedReality) {
+    streams_.clear();
+    throw std::invalid_argument(
+        "streams.rgb_cv.live_frame_interval_frames: not while rgb_mr is recorded: live frames are read "
+        "from the main camera, which the mixed reality camera shuts down");
+  }
+  liveVideo_ = live;
 }
 
 VideoStream* Session::video(int32_t stream) {
@@ -392,6 +413,35 @@ int Session::latestGaze(ml2rec_gaze_sample* out) {
     return ML2REC_ERR_UNSUPPORTED;
   }
   return gaze_->latest(out) ? ML2REC_OK : ML2REC_ERR_STATE;
+}
+
+int Session::acquireLiveFrame(ml2rec_live_frame* out) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return liveVideo_ != nullptr ? ML2REC_ERR_STATE : ML2REC_ERR_UNSUPPORTED;
+  }
+  if (liveVideo_ == nullptr) {
+    return ML2REC_ERR_UNSUPPORTED;
+  }
+  return liveVideo_->live()->ring().acquire(out);
+}
+
+// Not behind the gate: a lease may be returned after the stop. The ring lives until the session is freed.
+int Session::releaseLiveFrame(uint64_t lease) {
+  if (liveVideo_ == nullptr) {
+    return ML2REC_ERR_UNSUPPORTED;
+  }
+  LiveFrames* live = liveVideo_->live();
+  return live != nullptr ? live->ring().release(lease) : ML2REC_ERR_INVALID_ARG;
+}
+
+int Session::liveFrameStats(ml2rec_live_frame_stats* out) {
+  if (liveVideo_ == nullptr) {
+    return ML2REC_ERR_UNSUPPORTED;
+  }
+  LiveFrames* live = liveVideo_->live();
+  *out = live != nullptr ? live->ring().stats() : ml2rec_live_frame_stats{};
+  return ML2REC_OK;
 }
 
 int Session::gazeAt(int64_t tNs, ml2rec_gaze_sample* out) {

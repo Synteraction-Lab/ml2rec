@@ -38,7 +38,8 @@ VideoPipeline::VideoPipeline(VideoStream& stream)
     : stream_(stream),
       cfg_(stream.config()),
       matcher_(stream.counters()),
-      poses_([this] { stream_.fail(); }) {}
+      poses_([this] { stream_.fail(); }),
+      live_(stream.live()) {}
 
 VideoPipeline::~VideoPipeline() {
   stopInput();
@@ -62,6 +63,9 @@ int VideoPipeline::start() {
   }
   state_ = State::kRunning;
   poses_.start();
+  if (live_ != nullptr) {
+    live_->start();
+  }
   drainThread_ = std::thread([this] {
     guardThread("encoder thread", [this] { drainLoop(); },
                 [this] {
@@ -87,6 +91,10 @@ void VideoPipeline::startCamera() {
     stream_.fail();
     camera_->stop();  // what it opened is free for others now, not at the stop
     camera_.reset();
+    return;
+  }
+  if (live_ != nullptr) {
+    live_->startReader();  // without it the recording goes on, and the app gets no frames
   }
 }
 
@@ -96,9 +104,15 @@ void VideoPipeline::stopInput() {
   if (cameraStart_.joinable()) {
     cameraStart_.join();
   }
+  if (live_ != nullptr) {
+    live_->stopReader();
+  }
   if (camera_) {
     camera_->stop();
     camera_.reset();
+  }
+  if (live_ != nullptr) {
+    live_->stop();  // the CV camera's results have ended
   }
   if (state_ == State::kRunning) {
     // The drain thread then writes everything up to end-of-stream.
@@ -175,6 +189,9 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
                 FrameMeta requested = meta;
                 requestPoses(ptsUs, &requested);
                 matcher_.captured(ptsUs, requested);
+                if (live_ != nullptr) {
+                  live_->captured(meta, XrReader::get().spaceEpoch());
+                }
               },
               [this] { stream_.fail(); });
 }

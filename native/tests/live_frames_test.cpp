@@ -1,0 +1,487 @@
+// The app's live CV frames: the ring on its own, then in sessions with the fake camera and reader.
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <vrs/DataLayout.h>
+#include <vrs/DataPieces.h>
+#include <vrs/RecordFileReader.h>
+#include <vrs/RecordFormatStreamPlayer.h>
+
+#include "fake_video.h"
+#include "live_frames.h"
+#include "manual_clock.h"
+#include "ml2rec/ml2rec.h"
+#include "test_config.h"
+
+namespace {
+
+using ml2rec::LiveFrameRing;
+
+constexpr uint32_t kW = 8, kH = 4;
+
+// An NV12 image whose bytes are all `value`.
+struct Image {
+  explicit Image(int64_t rawNs, uint8_t value, uint32_t w = kW, uint32_t h = kH)
+      : pixels(w * h * 3 / 2, value) {
+    frame.raw_capture_time_ns = rawNs;
+    frame.plane_data[0] = pixels.data();
+    frame.plane_data[1] = pixels.data() + w * h;
+    frame.plane_data[2] = pixels.data() + w * h + 1;
+    frame.plane_row_stride[0] = frame.plane_row_stride[1] = frame.plane_row_stride[2] = w;
+    frame.plane_pixel_stride[0] = 1;
+    frame.plane_pixel_stride[1] = frame.plane_pixel_stride[2] = 2;
+    frame.width = w;
+    frame.height = h;
+    frame.pixel_format = ML2REC_PIXEL_NV12;
+  }
+  std::vector<uint8_t> pixels;
+  ml2rec_image_frame frame{};
+};
+
+ml2rec_live_frame result(int64_t rawNs) {
+  ml2rec_live_frame m{};
+  m.raw_capture_time_ns = rawNs;
+  m.t_ns = rawNs - 1000;
+  m.frame_number = static_cast<uint64_t>(rawNs);
+  return m;
+}
+
+// Offers a frame's image and its result.
+void offer(LiveFrameRing& ring, int64_t rawNs, uint8_t value) {
+  ring.offerImage(Image(rawNs, value).frame, rawNs);
+  ring.addResult(result(rawNs));
+}
+
+bool allBytes(const ml2rec_live_frame& f, uint8_t value) {
+  for (size_t i = 0; i < f.width * f.height * 3 / 2; ++i) {
+    if (f.data[i] != value) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST(LiveFrameRing, PublishesAFrameOnceItHasPixelsAndResult) {
+  LiveFrameRing ring(kW, kH, 1);
+  ml2rec_live_frame f{};
+  EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);
+  ring.offerImage(Image(100, 7).frame, 5);
+  EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);  // no time yet
+  ring.addResult(result(100));
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 100);
+  EXPECT_EQ(f.t_ns, 100 - 1000);
+  EXPECT_EQ(f.arrival_t_ns, 5);
+  EXPECT_EQ(f.width, kW);
+  EXPECT_EQ(f.height, kH);
+  EXPECT_TRUE(allBytes(f, 7));
+  EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+
+  // The result first.
+  ring.addResult(result(200));
+  EXPECT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 100);
+  EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+  ring.offerImage(Image(200, 9).frame, 6);
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 200);
+  EXPECT_TRUE(allBytes(f, 9));
+  EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+  EXPECT_EQ(ring.stats().frames_published, 2u);
+}
+
+TEST(LiveFrameRing, KeepsAHeldFrameAsItWas) {
+  LiveFrameRing ring(kW, kH, 1);
+  offer(ring, 100, 1);
+  ml2rec_live_frame held{}, newest{};
+  ASSERT_EQ(ring.acquire(&held), ML2REC_OK);
+  for (int i = 1; i <= 20; ++i) {
+    offer(ring, 100 + i, static_cast<uint8_t>(1 + i));
+  }
+  EXPECT_TRUE(allBytes(held, 1));
+  ASSERT_EQ(ring.acquire(&newest), ML2REC_OK);
+  EXPECT_EQ(newest.raw_capture_time_ns, 120);
+  EXPECT_TRUE(allBytes(newest, 21));
+  EXPECT_EQ(ring.stats().frames_skipped, 0u);
+  EXPECT_EQ(ring.release(held.lease), ML2REC_OK);
+  EXPECT_EQ(ring.release(newest.lease), ML2REC_OK);
+}
+
+TEST(LiveFrameRing, SkipsTheFramesThatFindEverySlotHeld) {
+  LiveFrameRing ring(kW, kH, 1);
+  std::vector<ml2rec_live_frame> held;
+  for (int i = 0; i < static_cast<int>(LiveFrameRing::kSlots); ++i) {
+    offer(ring, 100 + i, static_cast<uint8_t>(i));
+    held.emplace_back();
+    ASSERT_EQ(ring.acquire(&held.back()), ML2REC_OK);
+  }
+  offer(ring, 200, 50);
+  offer(ring, 201, 51);
+  EXPECT_EQ(ring.stats().frames_skipped, 2u);
+  for (size_t i = 0; i < held.size(); ++i) {
+    EXPECT_TRUE(allBytes(held[i], static_cast<uint8_t>(i))) << i;
+  }
+  ml2rec_live_frame f{};
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 103);  // the newest that found room
+  EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+
+  EXPECT_EQ(ring.release(held[0].lease), ML2REC_OK);
+  offer(ring, 202, 52);
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 202);
+  EXPECT_TRUE(allBytes(f, 52));
+}
+
+TEST(LiveFrameRing, DropsAFrameWhoseResultNeverCame) {
+  LiveFrameRing ring(kW, kH, 1);
+  ring.offerImage(Image(100, 1).frame, 0);  // its result is lost
+  offer(ring, 101, 2);
+  ring.addResult(result(100));  // too late: a newer frame is out
+  ml2rec_live_frame f{};
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 101);
+  EXPECT_EQ(ring.stats().frames_unmatched, 1u);
+  EXPECT_EQ(ring.stats().frames_published, 1u);
+  // Images without results take no slot from the newer frames.
+  for (int i = 0; i < 10; ++i) {
+    ring.offerImage(Image(200 + i, 3).frame, 0);
+  }
+  offer(ring, 300, 4);
+  EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 300);
+}
+
+TEST(LiveFrameRing, CopiesEveryNthFrame) {
+  LiveFrameRing ring(kW, kH, 3);
+  for (int i = 0; i < 9; ++i) {
+    offer(ring, 100 + i, static_cast<uint8_t>(i));
+  }
+  const ml2rec_live_frame_stats s = ring.stats();
+  EXPECT_EQ(s.frames_in, 9u);
+  EXPECT_EQ(s.frames_published, 3u);
+  ml2rec_live_frame f{};
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 106);
+}
+
+TEST(LiveFrameRing, IgnoresAnImageOfAnotherSize) {
+  LiveFrameRing ring(kW, kH, 1);
+  ring.offerImage(Image(100, 1, kW * 2, kH).frame, 0);
+  ring.addResult(result(100));
+  ml2rec_live_frame f{};
+  EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);
+}
+
+TEST(LiveFrameRing, RefusesALeaseThatIsNotHeld) {
+  LiveFrameRing ring(kW, kH, 1);
+  offer(ring, 100, 1);
+  ml2rec_live_frame f{};
+  ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(ring.release(f.lease + LiveFrameRing::kSlots), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+  EXPECT_EQ(ring.release(f.lease), ML2REC_ERR_INVALID_ARG);
+}
+
+TEST(LiveFrameMeta, PutsTheCameraInTheAppSpace) {
+  ml2rec::FrameMeta m;
+  m.poseValid = true;
+  const float s = std::sqrt(0.5f);
+  m.position = {1, 2, 3};
+  m.orientation = {0, 0, 0, 1};
+  m.headInMlworld = {{0, 0, 0}, {0, s, 0, s}};  // a quarter turn about y
+  m.headInWorld = {{10, 0, 0}, {0, 0, 0, 1}};
+  const ml2rec_live_frame f = ml2rec::liveFrameMeta(m);
+  // T_world_camera = T_world_head * inverse(T_mlworld_head) * T_mlworld_camera.
+  EXPECT_NEAR(f.t_world_camera_txyz_m[0], 10 - 3, 1e-5);
+  EXPECT_NEAR(f.t_world_camera_txyz_m[1], 2, 1e-5);
+  EXPECT_NEAR(f.t_world_camera_txyz_m[2], 1, 1e-5);
+  EXPECT_NEAR(f.t_world_camera_qxyzw[1], -s, 1e-5);
+  EXPECT_NEAR(f.t_world_camera_qxyzw[3], s, 1e-5);
+
+  m.poseValid = false;
+  const ml2rec_live_frame unknown = ml2rec::liveFrameMeta(m);
+  EXPECT_EQ(unknown.pose_valid, 0u);
+  EXPECT_TRUE(std::isnan(unknown.t_mlworld_camera_txyz_m[0]));
+  EXPECT_TRUE(std::isnan(unknown.t_world_camera_qxyzw[3]));
+}
+
+namespace {
+
+constexpr int kHousekeeping = 1;
+constexpr int kPerVideo = 2;  // its camera and its drain thread
+
+class LiveFrames : public ::testing::Test {
+ protected:
+  void create(int liveInterval, bool mixedReality = false) {
+    path_ = ::testing::TempDir() + "ml2rec_live" + std::to_string(getpid()) + ".vrs";
+    ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
+    test_config::Config config;
+    config.video(test_config::kCv, "camera2", 64, 32, 30, "0", liveInterval);
+    if (mixedReality) config.video(test_config::kMr, "camera2", 64, 32, 30);
+    status_ = config.apply(s_);
+  }
+  void start() {
+    ASSERT_EQ(status_, ML2REC_OK);
+    ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+    clock_.waitForSleepers(kHousekeeping + kPerVideo);
+  }
+  // Frames reach the ring through threads that the test's clock does not drive.
+  bool acquireNewerThan(int64_t rawNs, ml2rec_live_frame* out) {
+    for (int i = 0; i < 2000; ++i) {
+      if (ml2rec_session_acquire_live_frame(s_, out) == ML2REC_OK) {
+        if (out->raw_capture_time_ns > rawNs) return true;
+        EXPECT_EQ(ml2rec_session_release_live_frame(s_, out->lease), ML2REC_OK);
+      }
+      if (i % 20 == 19) clock_.advanceMs(5);
+      std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+    return false;
+  }
+  void stop() {
+    std::atomic<bool> done{false};
+    std::thread stopper([&] {
+      EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+      done = true;
+    });
+    while (!done) {
+      clock_.advanceMs(1);
+      std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    stopper.join();
+  }
+  ml2rec_stream_stats cvStats() {
+    ml2rec_stream_stats st{};
+    EXPECT_EQ(ml2rec_session_get_stats(s_, 0, &st), ML2REC_OK);
+    return st;
+  }
+  ml2rec_live_frame_stats liveStats() {
+    ml2rec_live_frame_stats st{};
+    EXPECT_EQ(ml2rec_session_live_frame_stats(s_, &st), ML2REC_OK);
+    return st;
+  }
+  // The recorded CV frames' capture time by raw capture time, after destroy().
+  std::map<int64_t, int64_t> recordedTimes() {
+    struct Times : vrs::RecordFormatStreamPlayer {
+      std::map<int64_t, int64_t> byRaw;
+      bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+        if (r.recordType == vrs::Record::Type::DATA) {
+          byRaw[dl.findDataPieceValue<int64_t>("raw_capture_timestamp_ns")->get()] =
+              dl.findDataPieceValue<int64_t>("capture_timestamp_ns")->get();
+        }
+        return true;
+      }
+    } times;
+    vrs::RecordFileReader reader;
+    EXPECT_EQ(reader.openFile(path_), 0);
+    for (auto id : reader.getStreams()) {
+      if (reader.getTag(id, "label") == "rgb_cv") reader.setStreamPlayer(id, &times);
+    }
+    reader.readAllRecords();
+    return times.byRaw;
+  }
+  void destroy() {
+    ml2rec_session_destroy(s_);
+    s_ = nullptr;
+  }
+  void TearDown() override {
+    if (s_ != nullptr) destroy();
+    std::remove(path_.c_str());
+    EXPECT_EQ(fake_video::violations(), 0);
+  }
+
+  ml2rec::ManualClock clock_;
+  std::string path_;
+  ml2rec_session* s_ = nullptr;
+  int32_t status_ = ML2REC_OK;
+};
+
+bool hasEvent(const std::string& what) {
+  for (const std::string& e : fake_video::events()) {
+    if (e == what) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST_F(LiveFrames, GiveTheNewestFrameWithTheTimeAndPoseItIsRecordedWith) {
+  fake_video::Install fakes;
+  create(1);
+  start();
+  ml2rec_live_frame f{};
+  ASSERT_TRUE(acquireNewerThan(0, &f));
+  EXPECT_EQ(f.width, 64u);
+  EXPECT_EQ(f.height, 32u);
+  EXPECT_EQ(fake_video::imageTimestamp(f.data), f.raw_capture_time_ns);  // its own pixels
+  EXPECT_EQ(f.capture_time_source, 0u);  // the fake camera's results leave it to the caller
+  EXPECT_NE(f.capture_ml_time_ns, 0);
+  ASSERT_EQ(f.pose_valid, 1u);
+  const ml2rec::Pose camera = fake_video::cameraPose(f.capture_ml_time_ns);
+  EXPECT_EQ(f.t_mlworld_camera_txyz_m[0], camera.position.x);
+  EXPECT_EQ(f.t_mlworld_camera_qxyzw[3], camera.orientation.w);
+  EXPECT_FALSE(std::isnan(f.t_mlworld_head_qxyzw[3]));
+  clock_.advanceMs(500);
+  stop();
+  ml2rec_live_frame late{};
+  EXPECT_EQ(ml2rec_session_acquire_live_frame(s_, &late), ML2REC_ERR_STATE);
+  // The lease outlives the stop, until it is released.
+  EXPECT_EQ(fake_video::imageTimestamp(f.data), f.raw_capture_time_ns);
+  EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  EXPECT_GT(liveStats().frames_published, 5u);
+  destroy();
+  const std::map<int64_t, int64_t> recorded = recordedTimes();
+  ASSERT_EQ(recorded.count(f.raw_capture_time_ns), 1u);
+  EXPECT_EQ(recorded.at(f.raw_capture_time_ns), f.t_ns);
+}
+
+TEST_F(LiveFrames, WaitForTheResultOfAnImageThatCameFirst) {
+  fake_video::Options options;
+  options.readerImagesFirst = true;
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  ml2rec_live_frame f{};
+  ASSERT_TRUE(acquireNewerThan(0, &f));
+  EXPECT_EQ(fake_video::imageTimestamp(f.data), f.raw_capture_time_ns);
+  EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  stop();
+}
+
+TEST_F(LiveFrames, OpenNoReaderUnlessAskedFor) {
+  fake_video::Install fakes;
+  create(0);
+  start();
+  clock_.advanceMs(500);
+  ml2rec_live_frame f{};
+  EXPECT_EQ(ml2rec_session_acquire_live_frame(s_, &f), ML2REC_ERR_UNSUPPORTED);
+  ml2rec_live_frame_stats st{};
+  EXPECT_EQ(ml2rec_session_live_frame_stats(s_, &st), ML2REC_ERR_UNSUPPORTED);
+  EXPECT_EQ(ml2rec_session_release_live_frame(s_, 0), ML2REC_ERR_UNSUPPORTED);
+  stop();
+  EXPECT_FALSE(hasEvent("rgb_cv reader opening"));
+  EXPECT_EQ(fake_video::readerImages(), 0);
+}
+
+TEST_F(LiveFrames, CloseTheReaderFirst) {
+  fake_video::Install fakes;
+  create(1);
+  start();
+  clock_.advanceMs(200);
+  stop();
+  const std::vector<std::string> e = fake_video::events();
+  const auto at = [&](const std::string& what) { return std::find(e.begin(), e.end(), what) - e.begin(); };
+  EXPECT_LT(at("rgb_cv camera opened"), at("rgb_cv reader opening"));
+  EXPECT_LT(at("rgb_cv reader closed"), at("rgb_cv camera closing"));
+}
+
+TEST_F(LiveFrames, HeldFramesCostTheAppNotTheRecording) {
+  fake_video::Install fakes;
+  create(1);
+  start();
+  std::vector<ml2rec_live_frame> held;
+  int64_t newest = 0;
+  while (held.size() < ml2rec::LiveFrameRing::kSlots) {
+    held.emplace_back();
+    ASSERT_TRUE(acquireNewerThan(newest, &held.back()));
+    newest = held.back().raw_capture_time_ns;
+  }
+  const uint64_t writtenBefore = cvStats().frames_written;
+  clock_.advanceMs(1000);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  EXPECT_GE(cv.frames_written - writtenBefore, 28u);
+  EXPECT_LE(cv.frames_dropped, 1u);
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  EXPECT_GE(liveStats().frames_skipped, 25u);
+  for (const ml2rec_live_frame& f : held) {
+    EXPECT_EQ(fake_video::imageTimestamp(f.data), f.raw_capture_time_ns);
+    EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  }
+}
+
+TEST_F(LiveFrames, CopyEveryNthFrame) {
+  fake_video::Install fakes;
+  create(3);
+  start();
+  clock_.advanceMs(1000);
+  stop();
+  const ml2rec_live_frame_stats st = liveStats();
+  EXPECT_GE(st.frames_in, 27u);
+  EXPECT_LE(st.frames_published, (st.frames_in + 2) / 3);
+  EXPECT_GE(st.frames_published + st.frames_unmatched, st.frames_in / 3);
+}
+
+TEST_F(LiveFrames, LeaveTheRecordingAloneWhenTheReaderDoesNotOpen) {
+  fake_video::Options options;
+  options.readerOpenFails = true;
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  clock_.advanceMs(1000);
+  ml2rec_live_frame f{};
+  EXPECT_EQ(ml2rec_session_acquire_live_frame(s_, &f), ML2REC_ERR_STATE);
+  stop();
+  EXPECT_GE(cvStats().frames_written, 28u);
+  EXPECT_EQ(cvStats().state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+}
+
+TEST_F(LiveFrames, AreRefusedBesideMixedReality) {
+  create(1, true);
+  EXPECT_EQ(status_, ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(std::string(ml2rec_last_error()),
+            "session_configure: streams.rgb_cv.live_frame_interval_frames: not while rgb_mr is "
+            "recorded: live frames are read from the main camera, which the mixed reality camera "
+            "shuts down");
+  // And may be configured again.
+  test_config::Config config;
+  config.video(test_config::kCv, "camera2", 64, 32, 30, "0", 1);
+  EXPECT_EQ(config.apply(s_), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_stream_count(s_), 6);
+}
+
+TEST_F(LiveFrames, ComeOnlyFromTheCamera) {
+  ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
+  test_config::Config config;
+  config.video(test_config::kCv, "buffer", 64, 32, 30, "0", 1);
+  EXPECT_EQ(config.apply(s_), ML2REC_ERR_INVALID_ARG);
+}
+
+TEST_F(LiveFrames, CanBeTakenOnAnyThreadWhileRecording) {
+  fake_video::Install fakes;
+  create(1);
+  start();
+  std::atomic<bool> done{false};
+  std::atomic<int> taken{0};
+  std::thread app([&] {
+    while (!done) {
+      ml2rec_live_frame f{};
+      if (ml2rec_session_acquire_live_frame(s_, &f) == ML2REC_OK) {
+        if (fake_video::imageTimestamp(f.data) == f.raw_capture_time_ns) ++taken;
+        EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+      }
+      std::this_thread::yield();
+    }
+  });
+  for (int i = 0; i < 50; ++i) {
+    clock_.advanceMs(20);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  stop();
+  done = true;
+  app.join();
+  EXPECT_GT(taken, 0);
+}
