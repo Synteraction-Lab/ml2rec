@@ -415,7 +415,10 @@ namespace Ml2Rec
         }
     }
 
-    /// <summary>Calls Recorder.WriteFrame once per frame, and records the app's pauses and focus.</summary>
+    /// <summary>
+    /// Calls Recorder.WriteFrame once per frame, records the app's pauses and focus, and stops the recording when
+    /// the app quits.
+    /// </summary>
     [DefaultExecutionOrder(-1000)]
     public sealed class RecorderDriver : MonoBehaviour
     {
@@ -462,5 +465,11 @@ namespace Ml2Rec
         void OnApplicationPause(bool paused) => Recorder?.NoteState(paused ? "pause" : "resume");
 
         void OnApplicationFocus(bool focused) => Recorder?.NoteState(focused ? "focus_gained" : "focus_lost");
+
+        // Without it session.json stays "recording". Unity does not call it when the system kills the app.
+        void OnApplicationQuit()
+        {
+            if (Recorder != null && Recorder.IsRunning) Recorder.Stop();
+        }
     }
 }

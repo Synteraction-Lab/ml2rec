@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Ml2Rec.Native;
@@ -45,6 +46,25 @@ namespace Ml2Rec.Tests
             Assert.AreEqual("imu", (string)Sidecar(recorder.FolderPath)["streams"][0]["label"]);
             recorder.Dispose();
             CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
+        public void TheDriverStopsWhenTheAppQuits()
+        {
+            Recorder recorder = Started(new FakeSession(), root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                typeof(RecorderDriver).GetMethod("OnApplicationQuit", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(driver, null);
+                Assert.IsFalse(recorder.IsRunning);
+                Assert.AreEqual("complete", (string)Sidecar(recorder.FolderPath)["status"]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
 
         [Test]
