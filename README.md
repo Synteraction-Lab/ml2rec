@@ -20,9 +20,9 @@ Made for HCI research: eye-tracking studies, mixed reality interaction, usabilit
 - **High performance.** A native C++ core does the work, and pixels never enter C#. Recording two videos with gaze and head pose takes a median of 0.024 ms per frame on Unity's main thread, and the whole test app uses 0.31 of 8 logical cores.
 - **Hardware-encoded video.** H.265 on the AMD encoder, up to 40 Mb/s per stream. Going from 4.7 to 40 Mb/s added no measurable CPU load.
 - **The real world and the mixed reality view, together.** Record the clean camera image and what the wearer actually saw, with virtual content, at the same time.
-- **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. Projecting gaze onto the video: 🚧 v0.1.
+- **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. The Python tools project gaze onto the video; recordings that carry the link this needs between the gaze and the camera: 🚧 v0.1.
 - **Customizable.** Start from a preset, choose streams, resolution, frame rate, bitrate and mixed reality mode, and add your own tags. An Inspector config and custom event streams: 🚧 v0.1.
-- **A toolchain, not just a recorder.** Read recordings as NumPy arrays, query by time, decode exact frames, check data quality with `ml2rec check` and replay in [Rerun](https://rerun.io) with `ml2rec view`.
+- **A toolchain, not just a recorder.** Read recordings as NumPy arrays, query by time, decode exact frames, check data quality with `ml2rec check`, replay in [Rerun](https://rerun.io) with `ml2rec view`, and export each video as an MP4 with its frame times, without encoding it again, with `ml2rec export-mp4`.
 
 ## Sensors
 
@@ -56,6 +56,7 @@ Then open the recording in Python (3.10–3.12):
 pip install -e "python[view]"
 ml2rec check recording.vrs
 ml2rec view recording.vrs
+ml2rec export-mp4 recording.vrs videos/
 ```
 
 ```python
@@ -69,12 +70,12 @@ image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
 ## Roadmap
 
 **v0.1**
-- [ ] Gaze projected onto video
-- [ ] Stream resampling and sync in Python
+- [ ] Gaze projected onto video (built in Python; the recording format change it needs is in progress)
+- [x] Stream resampling and sync in Python
 - [x] Presets
 - [ ] Inspector configuration
 - [ ] Event API and live data access for your app
-- [ ] Full Rerun viewer and MP4 export
+- [x] Full Rerun viewer and MP4 export
 
 **Later**
 - [ ] The planned sensors above
