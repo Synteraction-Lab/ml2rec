@@ -15,6 +15,7 @@ import numpy as np
 from av.bitstream import BitStreamFilterContext
 from av.video.reformatter import ColorRange, Colorspace
 
+from .export import file_names
 from .gaze import GazePoints, UnsupportedError, gaze_in_video, without_mltime
 from .reader import Recording, VideoStream
 from .timequery import TimeDomain
@@ -49,10 +50,11 @@ def export_mp4(
     streams = [label for label in streams if rec.count(label)]
     videos = [rec.video(label) for label in streams]
     points = [gaze_in_video(rec, label) if gaze else None for label in streams]
+    names = file_names(streams)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
-    for video, point in zip(videos, points, strict=True):
+    for video, point, name in zip(videos, points, names, strict=True):
         missing = int(np.sum(without_mltime(rec, video.label))) if gaze else 0
         if missing:
             print(
@@ -63,7 +65,7 @@ def export_mp4(
         pts = _pts_us(video)
         last = pts[-1] - pts[-2] if len(pts) > 1 else round(1e6 / video.config["nominal_rate_hz"])
         duration = np.append(np.diff(pts), last)
-        path = out_dir / f"{video.label}{'_gaze' if gaze else ''}.mp4"
+        path = out_dir / f"{name}{'_gaze' if gaze else ''}.mp4"
         table = path.with_name(f"{path.stem}_frames.csv")
         with av.open(path, "w", options={"video_track_timescale": "1000000"}) as out:
             packets = _copied(out, video) if point is None else _with_gaze(out, video, point, pts)

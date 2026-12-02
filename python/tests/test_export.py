@@ -3,6 +3,7 @@
 import csv
 import shutil
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -85,3 +86,22 @@ def test_the_command_writes_next_to_the_recording_by_default(synthetic, tmp_path
     assert main(["export", str(folder / "recording.vrs"), "--streams", "head_pose"]) == 0
     out = folder / "derived" / "tables" if session else folder
     assert (out / "head_pose.csv").exists()
+
+
+def relabelled(rec, labels):
+    """The recording with some streams' labels changed, as a file could have them."""
+    rec.__dict__["streams"] = [replace(s, label=labels.get(s.label, s.label)) for s in rec.streams]
+
+
+def test_a_label_cannot_name_a_path(rec, tmp_path):
+    relabelled(rec, {"head_pose": "../up/head_pose", "eye_gaze": "/abs/x"})
+    paths = export_tables(rec, tmp_path / "out", "csv", ["../up/head_pose", "/abs/x"])
+    assert [p.name for p in paths] == ["___up_head_pose.csv", "_abs_x.csv"]
+    assert sorted(tmp_path.rglob("*.csv")) == sorted(paths)
+    assert all(p.parent == tmp_path / "out" for p in paths)
+
+
+def test_labels_that_make_one_file_name_are_refused(rec, tmp_path):
+    relabelled(rec, {"head_pose": "a/b", "eye_gaze": "a_b"})
+    with pytest.raises(ValueError, match="distinct file names"):
+        export_tables(rec, tmp_path, "csv", ["a/b", "a_b"])

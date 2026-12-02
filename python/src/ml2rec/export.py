@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import csv
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 
 from .reader import Recording
+
+
+def file_names(labels: Sequence[str]) -> list[str]:
+    """Stream labels as file names. A label comes from the file, so anything but letters, digits,
+    `_` and `-` becomes `_`: no label can name a path."""
+    names = [re.sub(r"[^A-Za-z0-9_-]", "_", label) for label in labels]
+    if len(set(names)) < len(names):
+        raise ValueError(f"the stream labels {list(labels)} do not make distinct file names")
+    return names
 
 
 def flat_columns(table: dict) -> dict[str, np.ndarray | list]:
@@ -64,8 +74,9 @@ def export_tables(
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    labels = [s.label for s in rec.streams] if streams is None else list(streams)
     paths = []
-    for label in [s.label for s in rec.streams] if streams is None else streams:
-        paths.append(out_dir / f"{label}.{fmt}")
+    for label, name in zip(labels, file_names(labels), strict=True):
+        paths.append(out_dir / f"{name}.{fmt}")
         WRITERS[fmt](paths[-1], rec.samples(label))
     return paths

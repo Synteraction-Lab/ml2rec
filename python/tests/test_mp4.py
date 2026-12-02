@@ -1,6 +1,7 @@
 """An MP4 has the recorded pictures, and its frame table has the file's times."""
 
 import csv
+from dataclasses import replace
 
 import av
 import numpy as np
@@ -211,6 +212,15 @@ def test_frames_without_an_mltime_are_counted(rec, tmp_path, capsys):
     assert said.count("rgb_cv: 2 of 90 frames have no MLTime, so no gaze is drawn in them") == 1
     export_mp4(rec, tmp_path, ["rgb_cv"])
     assert "MLTime" not in capsys.readouterr().err
+
+
+def test_a_label_cannot_name_a_path(rec, tmp_path):
+    rec.__dict__["streams"] = [
+        replace(s, label="../rgb_cv") if s.label == "rgb_cv" else s for s in rec.streams
+    ]
+    mp4, table = export_mp4(rec, tmp_path / "out", ["../rgb_cv"])
+    assert (mp4, table) == (tmp_path / "out/___rgb_cv.mp4", tmp_path / "out/___rgb_cv_frames.csv")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
 
 
 def test_the_command(synthetic, tmp_path, capsys):
