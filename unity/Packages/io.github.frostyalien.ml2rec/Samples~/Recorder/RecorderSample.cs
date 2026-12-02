@@ -38,7 +38,7 @@ namespace Ml2Rec.Samples
         Recorder recorder;
         // Asking for permissions, or stopping.
         bool busy;
-        double startedAt, nextLook;
+        double startedAt, nextLook, nextCommand;
         ulong[] dropped = Array.Empty<ulong>();
 
         bool Recording => recorder != null && recorder.IsRunning;
@@ -68,6 +68,41 @@ namespace Ml2Rec.Samples
             {
                 nextLook = Time.realtimeSinceStartupAsDouble + 0.5;
                 Look();
+            }
+            if (Time.realtimeSinceStartupAsDouble >= nextCommand)
+            {
+                nextCommand = Time.realtimeSinceStartupAsDouble + 0.5;
+                TakeAdbCommand();
+            }
+        }
+
+        // adb shell am start -n <package>/com.unity3d.player.UnityPlayerActivity -e ml2rec_cmd start -e preset cv_mr
+        // (tools/device/sample.sh). It launches the app, or reaches it while it runs.
+        void TakeAdbCommand()
+        {
+            if (!LaunchIntent.TryTake(out AdbCommand command, out string error))
+            {
+                if (error != null) Say(error);
+                return;
+            }
+            switch (command.What)
+            {
+                case AdbCommand.Kind.Start:
+                    int index = command.Preset == null ? choice : choices.IndexOf(command.Preset);
+                    if (index < 0)
+                    {
+                        Say($"Not started: no preset or config asset is named {command.Preset}.");
+                        break;
+                    }
+                    if (!Recording && !busy) Choose(index);
+                    StartRecording(command.Label ?? label, "adb");
+                    break;
+                case AdbCommand.Kind.Stop:
+                    StopRecording("");
+                    break;
+                case AdbCommand.Kind.Discard:
+                    Discard();
+                    break;
             }
         }
 

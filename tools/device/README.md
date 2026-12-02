@@ -54,6 +54,28 @@ once with `duration 600` (the desk is fine). After test 10, grant the permission
 Denying the camera on the headset also blocks it in app-ops, which
 `adb shell appops set --uid io.github.frostyalien.ml2rec.sample CAMERA allow` undoes.
 
+## The recorder sample over adb
+
+The recorder sample (the package's `Samples~/Recorder`) installs as its own app,
+`io.github.frostyalien.ml2rec.recorder`, next to the device test app:
+
+    Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildSampleApk
+    adb install -r unity/Builds/ml2rec-recorder-sample.apk
+
+`tools/device/sample.sh` starts and stops it without the panel:
+
+    tools/device/sample.sh start cv_mr p01     # preset (or config asset) and label, both optional
+    tools/device/sample.sh stop                # or discard
+    tools/device/sample.sh pull                # every recording into artifacts/sample/
+    tools/device/sample.sh log                 # what the sample says
+
+Each command is an intent with string extras, for example
+`adb shell am start -n io.github.frostyalien.ml2rec.recorder/com.unity3d.player.UnityPlayerActivity -e ml2rec_cmd start -e preset cv_mr -e label p01`.
+It launches the app if it is not running. Unity's activity is `singleTask` and keeps each new intent, so
+while the app runs, a second `am start` reaches it without a restart (adb says the intent "has been delivered
+to currently running top-most instance"); the sample reads it within half a second. A start needs the
+permissions: grant them as in Setup, with the sample's package, or answer the prompt in the headset.
+
 ## Options
 
 `mode heap` (managed allocation; `phase` seconds per step) or `mode record` (gaze, head and RGB video)
