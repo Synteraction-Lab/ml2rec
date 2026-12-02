@@ -186,3 +186,20 @@ UTC, the boot clock, OpenXR's and Unity's times.
 Run the eye calibration in the headset's settings before a session: gaze is about 3 degrees off without it
 and about 1 degree with it. `ml2rec check` warns when the calibration was missing or coarse, or the headset
 sat badly.
+
+## Try the recorder sample
+
+The package comes with a sample: a recorder app on a panel that you point at with the controller. Import it
+from *Package Manager > ml2rec > Samples > Recorder*, open `RecorderSample.unity` and build it for the headset.
+It also needs:
+
+- the *Unity UI* and *Input System* packages, with *Project Settings > Player > Active Input Handling* set to
+  *Input System Package* or *Both*;
+- the OpenXR feature *Magic Leap 2 Controller Interaction Profile*, next to the two of step 1.
+
+Point the controller at the panel and pull the trigger to press a button; the menu button brings the panel in
+front of you. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with
+it), says what each records, what it costs and which permissions it asks for, and shows a light per stream and one
+for the file's writer. Set the consent and the protocol on `RecorderSample`, where your app would set them from its
+study protocol. `RecorderSample.cs` holds every call to ml2rec; `RecorderPanel` and `ControllerPointer` only draw
+the panel and point at it.

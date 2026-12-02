@@ -11,5 +11,12 @@
     "com.unity.xr.openxr": "1.14.3",
     "com.unity.xr.core-utils": "2.3.0",
     "com.magicleap.unitysdk": "2.6.0"
-  }
+  },
+  "samples": [
+    {
+      "displayName": "Recorder",
+      "description": "A recorder app on a world-space panel: choose a preset, start, stop or discard, and watch every stream. Needs Unity UI, the Input System and the Magic Leap 2 Controller Interaction Profile.",
+      "path": "Samples~/Recorder"
+    }
+  ]
 }

@@ -1,0 +1,69 @@
+using Ml2Rec.Native;
+using NUnit.Framework;
+
+namespace Ml2Rec.Samples.Tests
+{
+    public class LampsTests
+    {
+        [TestCase(StreamState.Idle, 0ul, Lamp.Off)]
+        [TestCase(StreamState.Waiting, 0ul, Lamp.Waiting)]
+        [TestCase(StreamState.Running, 0ul, Lamp.Green)]
+        [TestCase(StreamState.Running, 3ul, Lamp.Orange)]
+        [TestCase(StreamState.Lost, 0ul, Lamp.Orange)]
+        [TestCase(StreamState.Failed, 0ul, Lamp.Red)]
+        [TestCase(StreamState.Failed, 3ul, Lamp.Red)]
+        public void AStreamsLampFollowsItsStateAndItsNewDrops(StreamState state, ulong droppedSince, Lamp expected)
+        {
+            Assert.AreEqual(expected, Lamps.ForStream(state, droppedSince));
+        }
+
+        [Test]
+        public void AStreamsTextGivesItsRateAndCounts()
+        {
+            var stats = new StreamStats { State = StreamState.Running, RateHz = 29.97f, FramesWritten = 1200 };
+            Assert.AreEqual("30 Hz, 1200 written", Lamps.StreamText(stats));
+            stats.FramesDropped = 4;
+            Assert.AreEqual("30 Hz, 1200 written, 4 dropped", Lamps.StreamText(stats));
+            stats.State = StreamState.Lost;
+            Assert.AreEqual("LOST, 1200 written, 4 dropped", Lamps.StreamText(stats));
+            stats.State = StreamState.Failed;
+            Assert.AreEqual("FAILED, 1200 written, 4 dropped", Lamps.StreamText(stats));
+            stats.State = StreamState.Idle;
+            Assert.AreEqual("1200 written, 4 dropped", Lamps.StreamText(stats));
+            Assert.AreEqual("waiting for its first sample", Lamps.StreamText(new StreamStats { State = StreamState.Waiting }));
+        }
+
+        const ulong Megabyte = 1024 * 1024;
+
+        static Health Writer(ulong backlogMb, ulong limitMb = 256, uint fileFailed = 0, uint syncFailed = 0) => new Health
+        {
+            WriterBacklogBytes = backlogMb * Megabyte,
+            WriterLimitBytes = limitMb * Megabyte,
+            FileFailed = fileFailed,
+            SyncFailed = syncFailed,
+        };
+
+        [Test]
+        public void TheWritersLampTurnsRedWhenVideoIsDroppedOrTheFileFails()
+        {
+            Assert.AreEqual(Lamp.Off, Lamps.ForWriter(null, false));
+            Assert.AreEqual(Lamp.Red, Lamps.ForWriter(null, true), "a failed file stays red after the stop");
+            Assert.AreEqual(Lamp.Green, Lamps.ForWriter(Writer(10), false));
+            Assert.AreEqual(Lamp.Orange, Lamps.ForWriter(Writer(128), false));
+            Assert.AreEqual(Lamp.Red, Lamps.ForWriter(Writer(256), false));
+            Assert.AreEqual(Lamp.Orange, Lamps.ForWriter(Writer(0, syncFailed: 1), false));
+            Assert.AreEqual(Lamp.Red, Lamps.ForWriter(Writer(0, fileFailed: 1), false));
+            Assert.AreEqual(Lamp.Green, Lamps.ForWriter(Writer(10, limitMb: 0), false), "no limit known");
+        }
+
+        [Test]
+        public void TheWritersTextSaysHowFarBehindItIs()
+        {
+            Assert.AreEqual("not writing", Lamps.WriterText(null, false));
+            Assert.AreEqual("12.0 MB to write; video is dropped from 256 MB", Lamps.WriterText(Writer(12), false));
+            StringAssert.EndsWith("a power cut may lose data", Lamps.WriterText(Writer(12, syncFailed: 1), false));
+            StringAssert.StartsWith("the file cannot be written", Lamps.WriterText(null, true));
+            StringAssert.StartsWith("the file cannot be written", Lamps.WriterText(Writer(0, fileFailed: 1), false));
+        }
+    }
+}

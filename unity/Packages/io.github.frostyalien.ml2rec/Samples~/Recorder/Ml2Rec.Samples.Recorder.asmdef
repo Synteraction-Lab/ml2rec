@@ -1,0 +1,9 @@
+{
+  "name": "Ml2Rec.Samples.Recorder",
+  "rootNamespace": "Ml2Rec.Samples",
+  "references": ["Ml2Rec.Runtime", "Unity.InputSystem", "UnityEngine.UI"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}

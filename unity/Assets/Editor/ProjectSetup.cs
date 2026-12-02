@@ -1,7 +1,8 @@
-// Configures this project for Magic Leap 2 and builds the device test APK, from the menu or in
-// batch mode:
+// Configures this project for Magic Leap 2 and builds the device test and recorder sample APKs, from the menu
+// or in batch mode:
 //   Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.Configure
 //   Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildApk
+//   Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildSampleApk
 using System;
 using System.IO;
 using UnityEditor;
@@ -22,11 +23,14 @@ namespace Ml2Rec
     {
         const string ScenePath = "Assets/DeviceTest/DeviceTest.unity";
         const string ApkPath = "Builds/ml2rec-device-test.apk";
+        const string SampleApkPath = "Builds/ml2rec-recorder-sample.apk";
+        const string SampleAppId = "io.github.frostyalien.ml2rec.recorder";
 
         static readonly string[] Features =
         {
             "com.magicleap.openxr.feature.ml2",
             "com.magicleap.openxr.feature.rendering_extensions",
+            "com.magicleap.openxr.feature.input.ml2controllerprofile",
             Ml2RecFeature.FeatureId,
         };
 
@@ -49,6 +53,10 @@ namespace Ml2Rec
             EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.DXT;
             PlayerSettings.Android.textureCompressionFormats = new[] { TextureCompressionFormat.DXTC };
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            // Both input backends: the OpenXR controller reaches the recorder sample through the Input System.
+            var player = new SerializedObject(Unsupported.GetSerializedAssetInterfaceSingleton("PlayerSettings"));
+            player.FindProperty("activeInputHandler").intValue = 2;
+            player.ApplyModifiedPropertiesWithoutUndo();
 
             ConfigureXr();
             CreateScene();
@@ -102,22 +110,49 @@ namespace Ml2Rec
         }
 
         [MenuItem("ml2rec/Build device test APK")]
-        public static void BuildApk()
+        public static void BuildApk() => Exit(Build(ScenePath, ApkPath));
+
+        [MenuItem("ml2rec/Build recorder sample APK")]
+        public static void BuildSampleApk()
+        {
+            // Its own app, so that it installs next to the device test app.
+            string id = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android), name = PlayerSettings.productName;
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, SampleAppId);
+            PlayerSettings.productName = "ml2rec recorder";
+            bool built;
+            try
+            {
+                built = Build(RecorderSampleScene.ScenePath, SampleApkPath);
+            }
+            finally
+            {
+                PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, id);
+                PlayerSettings.productName = name;
+            }
+            Exit(built);
+        }
+
+        static bool Build(string scene, string apk)
         {
             string lib = "Packages/io.github.frostyalien.ml2rec/Runtime/Plugins/Android/x86_64/libml2rec.so";
             if (!File.Exists(lib)) throw new BuildFailedException(lib + " is missing; run unity/build_native.sh first");
-            Directory.CreateDirectory(Path.GetDirectoryName(ApkPath));
+            Directory.CreateDirectory(Path.GetDirectoryName(apk));
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
-                locationPathName = ApkPath,
+                scenes = new[] { scene },
+                locationPathName = apk,
                 target = BuildTarget.Android,
                 targetGroup = BuildTargetGroup.Android,
                 options = BuildOptions.None,
             };
             var report = BuildPipeline.BuildPlayer(options);
             Debug.Log($"[ml2rec] build {report.summary.result}: {report.summary.totalSize} bytes, {report.summary.totalErrors} errors");
-            if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
+            return report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded;
+        }
+
+        static void Exit(bool built)
+        {
+            if (Application.isBatchMode) EditorApplication.Exit(built ? 0 : 1);
         }
     }
 }

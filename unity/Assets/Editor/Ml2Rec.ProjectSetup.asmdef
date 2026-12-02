@@ -3,6 +3,9 @@
   "references": [
     "Ml2Rec.Runtime",
     "Ml2Rec.DeviceTest",
+    "Ml2Rec.Samples.Recorder",
+    "Unity.InputSystem",
+    "UnityEngine.UI",
     "Unity.XR.OpenXR",
     "Unity.XR.OpenXR.Editor",
     "Unity.XR.Management",
