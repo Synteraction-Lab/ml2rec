@@ -16,6 +16,22 @@
 
 namespace ml2rec {
 
+// Tells a tracker sample from those written before it. Only a newer one is written: an older one
+// read again would be a second record, out of order.
+struct NewerSample {
+  int64_t last = 0;  // XrTime of the last written
+  uint64_t generation = 0;
+
+  bool operator()(int64_t xrTime) const { return xrTime - last >= kSameSampleNs; }
+  // A new OpenXR instance may count its XrTime from elsewhere.
+  void follow(uint64_t now) {
+    if (now != generation) {
+      generation = now;
+      last = 0;
+    }
+  }
+};
+
 class EyeGazeStream : public StreamBase, public Sampled {
  public:
   EyeGazeStream();
@@ -38,7 +54,7 @@ class EyeGazeStream : public StreamBase, public Sampled {
   layout::EyeGaze data_;
   GazeRing ring_;
   bool staticDataWritten_ = false;
-  int64_t lastXrTime_ = 0;
+  NewerSample newer_;
 };
 
 class GazeBehaviorStream : public StreamBase, public Sampled {
@@ -52,7 +68,7 @@ class GazeBehaviorStream : public StreamBase, public Sampled {
   void write(const XrGazeBehaviorSample& sample);
 
   layout::GazeBehavior data_;
-  int64_t lastXrTime_ = 0;
+  NewerSample newer_;
 };
 
 // The head pose at evenly spaced times in the near past.

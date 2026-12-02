@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 
 #include <rapidjson/reader.h>
@@ -62,15 +61,16 @@ EyeGazeStream::EyeGazeStream()
 
 int64_t EyeGazeStream::sample(const SampleTime& now) {
   XrReader& xr = XrReader::get();
+  newer_.follow(now.generation);
   const int64_t xrTime = xr.latestGazeXrTime(now.generation, now.xrTime);
-  if (xrTime != 0 && std::llabs(xrTime - lastXrTime_) >= kSameSampleNs) {
+  if (xrTime != 0 && newer_(xrTime)) {
     XrEyeSample sample;
     if (xr.readEye(now.generation, now.xrTime, &sample) && now.generation == xr.generation()) {
       writeStaticData(now);
       // Without a sample time there is no sample. The second call can give an older sample than the first
       // (seen on the headset): the new one then comes with the next poll.
-      if (sample.gaze.tNs != 0 && std::llabs(sample.gaze.xrTime - lastXrTime_) >= kSameSampleNs) {
-        lastXrTime_ = sample.gaze.xrTime;
+      if (sample.gaze.tNs != 0 && newer_(sample.gaze.xrTime)) {
+        newer_.last = sample.gaze.xrTime;
         if (!beforeStart(sample.gaze.tNs)) {
           write(sample, now);
         }
@@ -168,6 +168,7 @@ GazeBehaviorStream::GazeBehaviorStream()
 int64_t GazeBehaviorStream::sample(const SampleTime& now) {
   XrReader& xr = XrReader::get();
   XrGazeBehaviorSample sample;
+  newer_.follow(now.generation);
   if (xr.readGazeBehavior(now.generation, &sample) && now.generation == xr.generation()) {
     write(sample);
   }
@@ -176,10 +177,10 @@ int64_t GazeBehaviorStream::sample(const SampleTime& now) {
 
 void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
   // The runtime repeats the last behaviour until a new one arrives; keep one record per sample.
-  if (s.tNs == 0 || std::llabs(s.xrTime - lastXrTime_) < kSameSampleNs || beforeStart(s.tNs)) {
+  if (s.tNs == 0 || !newer_(s.xrTime) || beforeStart(s.tNs)) {
     return;
   }
-  lastXrTime_ = s.xrTime;
+  newer_.last = s.xrTime;
   counters_.framesIn++;
   data_.captureTimestampNs.set(s.tNs);
   data_.xrTimeNs.set(s.xrTime);

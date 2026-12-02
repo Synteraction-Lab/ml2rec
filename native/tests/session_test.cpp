@@ -692,38 +692,96 @@ TEST(Session, TimesTheWholeWriteFrameCall) {
   EXPECT_GT(recordedMs, 0.42 * callsMs);
 }
 
-TEST(Session, WritesASampleOnceThatIsReadAgain) {
-  struct Times : vrs::RecordFormatStreamPlayer {
-    std::vector<int64_t> t;
-    bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
-      auto* time = dl.findDataPieceValue<int64_t>("tracker_timestamp_ns");
-      if (time != nullptr) t.push_back(time->get());
-      return true;
-    }
-  } times;
-  ml2rec::ManualClock clock;
-  fake_xr::install();
-  const std::string path = tempPath("ml2rec_again");
-  ml2rec_session* s = nullptr;
-  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze).apply(s), ML2REC_OK);
-  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
-  clock.waitForSleepers(kThreads);
-  fake_xr::gEveryThirdReadIsOld = true;
-  clock.advanceMs(5000);
-  fake_xr::gEveryThirdReadIsOld = false;
-  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
-  ml2rec_session_destroy(s);
+namespace {
+
+// The tracker times of a recording's records, by stream label.
+struct TrackerTimes : vrs::RecordFormatStreamPlayer {
+  std::vector<int64_t> t;
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType != vrs::Record::Type::DATA) return true;
+    auto* time = dl.findDataPieceValue<int64_t>("tracker_timestamp_ns");
+    if (time == nullptr) time = dl.findDataPieceValue<int64_t>("capture_timestamp_ns");
+    t.push_back(time->get());
+    return true;
+  }
+};
+
+TrackerTimes readTimes(const std::string& path, const std::string& label) {
+  TrackerTimes times;
   vrs::RecordFileReader reader;
-  ASSERT_EQ(reader.openFile(path), 0);
+  EXPECT_EQ(reader.openFile(path), 0);
   for (auto id : reader.getStreams()) {
-    if (reader.getTag(id, "label") == "eye_gaze") reader.setStreamPlayer(id, &times);
+    if (reader.getTag(id, "label") == label) reader.setStreamPlayer(id, &times);
   }
   reader.readAllRecords();
-  ASSERT_GE(times.t.size(), 290u);
-  for (size_t i = 1; i < times.t.size(); ++i) {
-    EXPECT_NEAR(static_cast<double>(times.t[i] - times.t[i - 1]), 1e9 / 60, 1e4) << i;
+  return times;
+}
+
+// Five seconds of the eye streams, while every third read gives a sample this many periods old.
+void recordOldReads(const std::string& path, int periods) {
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze | test_config::kGazeBehavior).apply(s),
+            ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreads);
+  fake_xr::gEveryThirdReadIsOld = periods;
+  fake_xr::gEveryThirdBehaviorIsOld = periods;
+  clock.advanceMs(5000);
+  fake_xr::gEveryThirdReadIsOld = 0;
+  fake_xr::gEveryThirdBehaviorIsOld = 0;
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+}
+
+}  // namespace
+
+// An older sample read again is not written again, out of order: each once, in order.
+TEST(Session, WritesASampleOnceThatIsReadAgain) {
+  const std::string path = tempPath("ml2rec_again");
+  for (const int periods : {1, 2}) {
+    recordOldReads(path, periods);
+    for (const char* label : {"eye_gaze", "gaze_behavior"}) {
+      const std::vector<int64_t> t = readTimes(path, label).t;
+      ASSERT_GE(t.size(), 290u) << label << " " << periods;
+      for (size_t i = 1; i < t.size(); ++i) {
+        EXPECT_NEAR(static_cast<double>(t[i] - t[i - 1]), 1e9 / 60, 1e4) << label << " " << i;
+      }
+    }
   }
+  std::remove(path.c_str());
+}
+
+// A new OpenXR instance may count its XrTime from elsewhere: the gaze goes on.
+TEST(Session, GoesOnWhenANewInstanceCountsItsTimeFromElsewhere) {
+  ml2rec::ManualClock clock;
+  fake_xr::install();
+  const std::string path = tempPath("ml2rec_newtime");
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(test_config::kEyeGaze | test_config::kGazeBehavior).apply(s),
+            ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kThreads);
+  clock.advanceMs(1000);
+  ml2rec_xr_handles none{};
+  ml2rec_xr_set_handles(&none);
+  fake_xr::gXrOffsetNs = fake_xr::kXrOffsetNs - 3000000000LL;
+  fake_xr::install();
+  clock.advanceMs(1000);
+  ml2rec_stream_stats before[2]{}, after[2]{};
+  for (int32_t i = 0; i < 2; ++i) ml2rec_session_get_stats(s, i, &before[i]);
+  clock.advanceMs(1000);
+  for (int32_t i = 0; i < 2; ++i) {
+    ml2rec_session_get_stats(s, i, &after[i]);
+    const uint64_t written = after[i].frames_written - before[i].frames_written;
+    EXPECT_NEAR(static_cast<double>(written), 60, 2) << i;
+  }
+  fake_xr::gXrOffsetNs = fake_xr::kXrOffsetNs;
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
   std::remove(path.c_str());
 }
 
