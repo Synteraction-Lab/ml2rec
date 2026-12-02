@@ -74,6 +74,16 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void EndingSpanZeroSaysNo()
+        {
+            Recorder recorder = Started(new FakeSession(), root);
+            Assert.IsFalse(recorder.EndSpan(0));
+            Assert.IsTrue(recorder.EndSpan(recorder.BeginSpan("x")));
+            Assert.Throws<ArgumentException>(() => recorder.EndSpan(7));
+            recorder.Dispose();
+        }
+
+        [Test]
         public void DisposeWaitsForACallUnderWay()
         {
             var fake = new FakeSession { MarkGate = new ManualResetEventSlim() };

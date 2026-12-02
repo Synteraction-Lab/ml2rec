@@ -180,10 +180,13 @@ namespace Ml2Rec
             }
         }
 
-        /// <summary>Ends a span. Throws if it is not open.</summary>
+        /// <summary>
+        /// Ends a span. False when not recording, and for span 0, which BeginSpan gives when not recording. Throws
+        /// if another span is not open.
+        /// </summary>
         public bool EndSpan(long span, string payloadJson = null, long tNs = 0)
         {
-            if (!Enter()) return false;
+            if (span == 0 || !Enter()) return false;
             try
             {
                 return Event(native.EndSpan(span, payloadJson, tNs));
