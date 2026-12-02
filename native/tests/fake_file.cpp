@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <condition_variable>
 #include <mutex>
+#include <stdexcept>
 
 #include <vrs/DiskFile.h>
 
@@ -16,6 +17,7 @@ std::condition_variable gChanged;
 bool gStall = false;
 bool gFail = false;
 bool gSyncsFail = false;
+bool gSyncThrows = false;
 int gBlocked = 0;
 std::vector<std::string> gSynced;
 
@@ -65,6 +67,11 @@ void failSyncs(bool fail) {
   gSyncsFail = fail;
 }
 
+void throwOnNextSync() {
+  std::lock_guard<std::mutex> lock(gMutex);
+  gSyncThrows = true;
+}
+
 std::vector<std::string> takeSynced() {
   std::lock_guard<std::mutex> lock(gMutex);
   return std::move(gSynced);
@@ -77,6 +84,10 @@ namespace ml2rec {
 bool syncFile(const std::string& path) {
   std::lock_guard<std::mutex> lock(fake_file::gMutex);
   fake_file::gSynced.push_back(path);
+  if (fake_file::gSyncThrows) {
+    fake_file::gSyncThrows = false;
+    throw std::runtime_error("sync");
+  }
   return !fake_file::gSyncsFail;
 }
 

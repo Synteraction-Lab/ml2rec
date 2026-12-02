@@ -21,6 +21,8 @@ void resume();
 
 // Syncs fail from now on, or work again.
 void failSyncs(bool fail);
+// The next sync throws.
+void throwOnNextSync();
 // The paths that were synced to the disk since the last call, or tried.
 std::vector<std::string> takeSynced();
 

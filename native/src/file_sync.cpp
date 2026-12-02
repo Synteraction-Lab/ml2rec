@@ -32,7 +32,9 @@ void FileSync::start(const std::string& path) {
   part_ = 0;
   stopping_ = false;
   failed_ = false;
-  thread_ = std::thread([this] { guardThread("sync", [this] { run(); }, [] {}); });
+  // A thread that stops syncing leaves the recording open to a power cut, like a failed sync.
+  thread_ = std::thread(
+      [this] { guardThread("sync", [this] { run(); }, [this] { failed_ = true; }); });
 }
 
 bool FileSync::stop() {

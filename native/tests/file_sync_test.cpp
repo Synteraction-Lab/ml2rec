@@ -78,6 +78,18 @@ TEST_F(FileSyncTest, ReportsASyncThatFailed) {
   EXPECT_EQ(session.stop(), ML2REC_ERR_IO);
 }
 
+// The thread syncs nothing more: the recording is not safe from a power cut.
+TEST_F(FileSyncTest, ASyncThreadThatThrowsFailsTheSync) {
+  Session session;
+  start(session);
+  fake_file::throwOnNextSync();
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  ml2rec_health health{};
+  ASSERT_EQ(session.health(&health), ML2REC_OK);
+  EXPECT_EQ(health.sync_failed, 1u);
+  EXPECT_EQ(session.stop(), ML2REC_ERR_IO);
+}
+
 TEST_F(FileSyncTest, AFailedLastSyncFailsTheStop) {
   Session session;
   start(session);
