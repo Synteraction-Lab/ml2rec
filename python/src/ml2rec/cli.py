@@ -114,7 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("out_dir")
     p.add_argument("--streams", nargs="+", help="default: all videos")
     p.add_argument(
-        "--gaze", action="store_true", help="draw the gaze point in, which encodes the video again"
+        "--gaze",
+        action="store_true",
+        help="draw the gaze point in (not yet verified on the headset); encodes the video again",
     )
     p.set_defaults(func=cmd_export_mp4)
     p = sub.add_parser("view", help="open the recording in Rerun")

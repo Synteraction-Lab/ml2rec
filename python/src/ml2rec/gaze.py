@@ -100,6 +100,10 @@ def gaze_in_video(
     eyes' rays meet. That distance is reliable only within about a metre; see `distance_reliable`.
 
     The camera pose of MR frames is the RGB camera's, which is not checked against a real target.
+
+    Not yet verified on the headset: the link assumes that OpenXR's VIEW space and Magic Leap's head
+    frame are the same rigid frame. If they differ by a fixed offset, every point is off by a
+    constant, and `ml2rec check` cannot tell.
     """
     output = f"gaze in {label}"
     _require(rec, output, label)
@@ -145,6 +149,8 @@ def camera_in_world(
 
     It is recorded in `mlworld`. What links that to `world` is the head's pose in both at the
     exposure, one per frame; by default they are read from the recording.
+
+    Not yet verified on the headset, like `gaze_in_video`.
     """
     output = f"the camera of {label} in world"
     _require(rec, output, label, "T_mlworld_camera_txyz_m", "T_mlworld_camera_qxyzw")

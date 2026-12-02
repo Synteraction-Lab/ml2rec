@@ -187,10 +187,13 @@ from ml2rec.events import marks, spans
 
 rec = Recording("recording.vrs")
 rays = gaze_in_world(rec)                # gaze rays in the world, at the eye tracker's times
-points = gaze_in_video(rec, "rgb_cv")    # the gaze point in each frame, in pixels
+points = gaze_in_video(rec, "rgb_cv")    # the gaze point in each frame, in pixels (see below)
 for trial in spans(rec, "trial"):
     image, i = rec.video("rgb_cv").frame_at(trial.begin_ns)
 ```
+
+The gaze point in the video is not yet verified on the headset. It assumes that OpenXR's head frame and
+Magic Leap's are the same; if they are not, every point is off by a constant amount.
 
 A folder that went on after a sleep reads as one recording, with the sleep a gap:
 
