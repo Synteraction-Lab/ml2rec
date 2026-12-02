@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Ml2Rec.Native;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -44,12 +46,40 @@ namespace Ml2Rec.Tests
             recorder.Dispose();
             CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
         }
+
+        [Test]
+        public void DiscardAfterStopDeletesTheRecording()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            recorder.StopAsync().Wait();
+            recorder.DiscardAsync().Wait();
+            Assert.IsFalse(Directory.Exists(recorder.FolderPath));
+            CollectionAssert.AreEqual(new[] { "start", "stop", "discard" }, fake.Lifecycle);
+        }
+
+        [Test]
+        public void DiscardWaitsForAStopUnderWay()
+        {
+            var fake = new FakeSession { StopGate = new ManualResetEventSlim() };
+            Recorder recorder = Started(fake, root);
+            Task stop = recorder.StopAsync();
+            Task discard = recorder.DiscardAsync();
+            Assert.IsFalse(discard.Wait(100));
+            fake.StopGate.Set();
+            Assert.IsTrue(discard.Wait(5000));
+            Assert.IsTrue(stop.IsCompleted);
+            Assert.IsFalse(Directory.Exists(recorder.FolderPath));
+            CollectionAssert.AreEqual(new[] { "start", "stop", "discard" }, fake.Lifecycle);
+        }
     }
 
     // Records the lifecycle calls; one stream, labelled "imu".
     sealed unsafe class FakeSession : INativeSession
     {
         public int StopStatus;
+        // Stop waits for it, if it is set.
+        public ManualResetEventSlim StopGate;
         public readonly List<string> Lifecycle = new List<string>();
         public bool Destroyed { get; private set; }
 
@@ -69,6 +99,7 @@ namespace Ml2Rec.Tests
 
         public int Stop()
         {
+            StopGate?.Wait();
             Note("stop");
             return StopStatus;
         }

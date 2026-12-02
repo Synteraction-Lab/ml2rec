@@ -18,6 +18,7 @@ namespace Ml2Rec
         bool disposed;
         volatile bool running;
         Task stopping;
+        bool discarded;
         bool consentGiven;
         string preset = "";
         SessionFolder folder;
@@ -246,13 +247,26 @@ namespace Ml2Rec
             return stopping;
         }
 
-        /// <summary>Stops on a background thread and deletes the recording, with its folder if it has one.</summary>
+        /// <summary>
+        /// Stops on a background thread and deletes the recording, with its folder if it has one. After Stop or
+        /// StopAsync, it waits for the stop to finish, then deletes.
+        /// </summary>
         public Task DiscardAsync()
         {
-            if (!running) return stopping ?? Task.CompletedTask;
+            if (discarded || (!running && stopping == null)) return stopping ?? Task.CompletedTask;
+            discarded = true;
+            Task stop = running ? null : stopping;
             running = false;
             stopping = Task.Run(() =>
             {
+                try
+                {
+                    stop?.Wait();
+                }
+                catch (AggregateException)
+                {
+                    // A failed stop is deleted all the same; its task has the error.
+                }
                 int status = native.Discard();
                 folder?.Delete();
                 Check(status, "discard");
