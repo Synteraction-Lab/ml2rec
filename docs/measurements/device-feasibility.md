@@ -5,6 +5,8 @@ Magic Leap Unity SDK 2.6.0 and OpenXR plugin 1.14.3. Eye data come from one wear
 in `tools/device/README.md`, except for the encoder probe, the write-throughput test and the frame-accuracy
 test, which stay on the spike branch; recordings stay out of git.
 
+Later runs, on the desk: [desk-2026-12-03.md](desk-2026-12-03.md).
+
 ## Result
 
 VRS writing on the headset, the AMD hardware H.265 encoder and a capture path without pixels in
