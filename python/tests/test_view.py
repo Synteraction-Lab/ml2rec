@@ -247,6 +247,11 @@ def test_calibration_and_events(rec, show):
     ]
 
 
+def test_a_state_with_no_name_is_shown_as_its_number(rec, show):
+    rec.table("calibration")["headset_fit"][-1] = 9
+    assert show()["/states/headset_fit"]["StateChange:state"][-1] == ["9"]
+
+
 def test_spans_of_one_name_may_overlap(rec, show, monkeypatch):
     two = [events.Span(10**12, 5 * 10**12, "trial", None, None)]
     two.append(events.Span(3 * 10**12, 8 * 10**12, "trial", None, None))

@@ -202,6 +202,11 @@ FITS = ("unknown", "not worn", "good", "bad")
 CALIBRATIONS = ("unknown", "none", "coarse", "fine")
 
 
+def state_name(names: tuple[str, ...], value: int) -> str:
+    """The name of an enum value, or the number if it has none."""
+    return names[value] if 0 <= value < len(names) else str(value)
+
+
 def _check_calibration(rec: Recording, r: StreamResult) -> None:
     """Nothing is required, but gaze from a bad fit or without a calibration is worth little."""
     if not rec.has("eye_gaze"):
@@ -211,7 +216,8 @@ def _check_calibration(rec: Recording, r: StreamResult) -> None:
         seen = sorted({int(v) for v in t[key]} - {good})
         if seen:
             what = key.replace("_", " ")
-            r.flag("WARN", f"the {what} was {', '.join(names[v] for v in seen)} at some time")
+            states = ", ".join(state_name(names, v) for v in seen)
+            r.flag("WARN", f"the {what} was {states} at some time")
 
 
 def _check_pupils(rec: Recording, r: StreamResult, thresholds: dict) -> None:

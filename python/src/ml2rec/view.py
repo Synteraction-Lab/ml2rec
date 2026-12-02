@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import events
+from .check import CALIBRATIONS, FITS, state_name
 from .gaze import UnsupportedError, camera_in_world, gaze_in_video, gaze_in_world
 from .geometry import Pose
 from .reader import Recording
@@ -29,8 +30,6 @@ VIDEO_PART_FRAMES = 60
 TABLE_PART_RECORDS = 4096
 # The distance looked at is reliable, or not: see GazePoints.
 GAZE_COLOURS = {True: (60, 220, 60), False: (255, 150, 0)}
-FIT = ["unknown", "not worn", "good", "bad"]
-CALIBRATION = ["unknown", "none", "coarse", "fine"]
 # Sampled streams; the others are rare and are never thinned.
 SUBSAMPLED = ("eye_gaze", "head_pose", "rendered_pose", "unity_frame", "imu_")
 
@@ -245,8 +244,8 @@ class _View:
     def _calibration(self) -> None:
         c = self.rec.table("calibration")
         t = self.rec.times_ns("calibration")
-        self._states("states/headset_fit", t, [FIT[k] for k in c["headset_fit"]])
-        self._states("states/eye_calibration", t, [CALIBRATION[k] for k in c["eye_calibration"]])
+        for key, names in (("headset_fit", FITS), ("eye_calibration", CALIBRATIONS)):
+            self._states(f"states/{key}", t, [state_name(names, int(k)) for k in c[key]])
 
     def _events(self) -> None:
         rec = self.rec

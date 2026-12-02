@@ -807,6 +807,22 @@ def test_a_bad_fit_or_calibration_warns(synthetic, monkeypatch, key, value, mess
     assert any(message in m for m in r.messages)
 
 
+def calibration_states(monkeypatch, seconds, values):
+    def edit(t):
+        n = len(values)
+        t = keep_rows(t, np.zeros(n, int))
+        time = t["capture_timestamp_ns"] + np.rint(np.asarray(seconds) * 1e9).astype(np.int64)
+        return {**t, "capture_timestamp_ns": time, "eye_calibration": np.asarray(values)}
+
+    with_table(monkeypatch, "calibration", edit)
+
+
+def test_a_state_with_no_name_warns_with_its_number(synthetic, monkeypatch):
+    calibration_states(monkeypatch, [0, 1], [3, 7])
+    messages = result(synthetic, "calibration").messages
+    assert "WARN: the eye calibration was 7 at some time" in messages
+
+
 def test_rates_come_from_the_recording_then_from_the_registry(synthetic):
     rates = {r.label: r.nominal_rate_hz for r in check(synthetic).streams}
     assert rates["head_pose"] == 60 and rates["rgb_cv"] == 30  # their configuration records
