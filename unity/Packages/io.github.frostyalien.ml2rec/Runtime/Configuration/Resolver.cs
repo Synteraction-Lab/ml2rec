@@ -223,6 +223,7 @@ namespace Ml2Rec
         static string Problem(JToken value, JToken option)
         {
             string type = (string)option["type"];
+            if (type == "boolean") return value.Type == JTokenType.Boolean ? null : "must be true or false";
             if (type == "choice")
             {
                 bool ok = value.Type == JTokenType.String && Names(option["choices"]).Contains((string)value);

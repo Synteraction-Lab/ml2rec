@@ -63,6 +63,16 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(problem, Inspector.Unreadable(Json(json)));
         }
 
+        [TestCase("true", null)]
+        [TestCase("false", null)]
+        [TestCase("1", "must be true or false")]
+        [TestCase("'yes'", "must be true or false")]
+        public void ShowsAnOnOffOptionAsACheckbox(string value, string problem)
+        {
+            JObject option = Json("{'type': 'boolean', 'default': false}");
+            Assert.AreEqual(problem, Inspector.WrongType(JToken.Parse(value), option));
+        }
+
         [Test]
         public void ShowsEveryValueOfTheRightType()
         {

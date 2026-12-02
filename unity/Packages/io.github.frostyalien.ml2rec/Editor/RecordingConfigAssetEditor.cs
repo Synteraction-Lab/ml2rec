@@ -76,13 +76,15 @@ namespace Ml2Rec.Editor
             return null;
         }
 
-        // OptionField casts to string, long or double: an integer beyond 64 bits does not fit.
-        static string WrongType(JToken value, JToken option)
+        // OptionField casts to bool, string, long or double: an integer beyond 64 bits does not fit.
+        internal static string WrongType(JToken value, JToken option)
         {
             if (value == null) return null;
             bool integer = value is JValue v && v.Value is long;
             switch ((string)option["type"])
             {
+                case "boolean":
+                    return value.Type == JTokenType.Boolean ? null : "must be true or false";
                 case "choice":
                     return value.Type == JTokenType.String ? null : "must be a string";
                 case "integer":
@@ -175,6 +177,8 @@ namespace Ml2Rec.Editor
         {
             switch ((string)option["type"])
             {
+                case "boolean":
+                    return EditorGUILayout.Toggle(label, (bool)value);
                 case "choice":
                     string[] choices = option["choices"].Values<string>().ToArray();
                     return choices[EditorGUILayout.Popup(label, Math.Max(0, Array.IndexOf(choices, (string)value)), choices)];

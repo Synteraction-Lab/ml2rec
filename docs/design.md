@@ -451,7 +451,7 @@ The Inspector shows, live:
 | Key of a stream | Means |
 |---|---|
 | `vrs_class`, `flavor`, `source_clock` | what the native class says too (tested) |
-| `options` | each with its type, default and limits or choices (tested against the class) |
+| `options` | each with its type (`number`, `integer`, `choice` or `boolean`, which the Inspector shows as a checkbox), default and limits or choices (tested against the class) |
 | `always` | in every recording, and cannot be switched off |
 | `sensitive` | never switched on unasked |
 | `needs_streams` | added with it |

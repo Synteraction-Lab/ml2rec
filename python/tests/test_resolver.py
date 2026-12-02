@@ -66,6 +66,24 @@ def test_does_not_change_what_it_is_given():
     assert (json.dumps(config), json.dumps(presets)) == before
 
 
+def test_an_on_off_option_takes_true_or_false_only():
+    registry = copy.deepcopy(load_registry())
+    registry["session"]["keep"] = {"type": "boolean", "default": False}
+    registry["streams"]["head_pose"]["options"]["flag"] = {"type": "boolean", "default": True}
+
+    def config(**session):
+        return {"version": 1, "streams": {"head_pose": {}}, **session}
+
+    resolved = resolve(config(), registry=registry)
+    assert resolved["keep"] is False
+    assert resolved["streams"]["head_pose"]["flag"] is True
+    assert resolve(config(keep=True), registry=registry)["keep"] is True
+    for wrong in (1, "true", None):
+        with pytest.raises(ConfigError) as e:
+            resolve(config(keep=wrong), registry=registry)
+        assert e.value.errors == ["keep: must be true or false"]
+
+
 def test_an_output_warns_without_what_improves_it():
     registry = copy.deepcopy(load_registry())
     registry["outputs"]["gaze_ray_in_world"]["improved_by"] = ["imu_left_gyroscope"]

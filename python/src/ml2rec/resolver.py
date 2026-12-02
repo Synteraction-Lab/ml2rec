@@ -207,6 +207,8 @@ def _checked(
 
 
 def _problem(value, option: dict) -> str | None:
+    if option["type"] == "boolean":
+        return None if isinstance(value, bool) else "must be true or false"
     if option["type"] == "choice":
         choices = option["choices"]
         ok = isinstance(value, str) and value in choices

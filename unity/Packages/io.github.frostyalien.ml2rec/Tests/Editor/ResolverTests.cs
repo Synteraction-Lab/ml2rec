@@ -104,6 +104,24 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void AnOnOffOptionTakesTrueOrFalseOnly()
+        {
+            var registry = (JObject)Registry.Document.DeepClone();
+            registry["session"]["keep"] = JObject.Parse("{'type': 'boolean', 'default': false}");
+            registry["streams"]["head_pose"]["options"]["flag"] = JObject.Parse("{'type': 'boolean', 'default': true}");
+            JObject Config(string keep) => JObject.Parse("{'version': 1, 'streams': {'head_pose': {}}" + keep + "}");
+            JObject resolved = Resolver.Resolve(Config(""), registry, Registry.Presets);
+            Assert.AreEqual(false, (bool)resolved["keep"]);
+            Assert.AreEqual(true, (bool)resolved["streams"]["head_pose"]["flag"]);
+            Assert.AreEqual(true, (bool)Resolver.Resolve(Config(", 'keep': true"), registry, Registry.Presets)["keep"]);
+            foreach (string wrong in new[] { "1", "'true'", "null" })
+            {
+                var e = Assert.Throws<ConfigException>(() => Resolver.Resolve(Config(", 'keep': " + wrong), registry, Registry.Presets));
+                CollectionAssert.AreEqual(new[] { "keep: must be true or false" }, e.Errors, wrong);
+            }
+        }
+
+        [Test]
         public void AnOutputWarnsWithoutWhatImprovesIt()
         {
             var registry = (JObject)Registry.Document.DeepClone();
