@@ -14,7 +14,8 @@ namespace Ml2Rec
     /// </summary>
     public sealed unsafe class Recorder : IDisposable
     {
-        IntPtr session;
+        readonly INativeSession native;
+        bool disposed;
         volatile bool running;
         Task stopping;
         bool consentGiven;
@@ -42,10 +43,12 @@ namespace Ml2Rec
             using (AndroidJavaObject context = UnityEngine.Android.AndroidApplication.currentContext.Call<AndroidJavaObject>("getApplicationContext"))
                 NativeMethods.ml2rec_android_set_context(AndroidJNI.GetJavaVM(), context.GetRawObject());
 #endif
-            Check(NativeMethods.ml2rec_session_create(out session), "create");
+            Check(NativeSession.Create(out native), "create");
         }
 
-        public void SetTag(string key, string value) => Check(NativeMethods.ml2rec_session_set_tag(session, key, value), "set_tag");
+        internal Recorder(INativeSession native) => this.native = native;
+
+        public void SetTag(string key, string value) => Check(native.SetTag(key, value), "set_tag");
 
         /// <summary>The streams to record. Once, before Start. Throws a ConfigException with every mistake.</summary>
         public ResolvedConfig Configure(RecordingConfig config)
@@ -64,7 +67,7 @@ namespace Ml2Rec
             SetTag("unity_version", Application.unityVersion);
             SetTag("os_version", SystemInfo.operatingSystem);
             SetTag("device_id", SystemInfo.deviceUniqueIdentifier);
-            Check(NativeMethods.ml2rec_session_configure(session, config.Json), "configure");
+            Check(native.Configure(config.Json), "configure");
         }
 
         /// <summary>
@@ -111,9 +114,9 @@ namespace Ml2Rec
         public Status Start(string vrsPath)
         {
             if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
-            var status = (Status)NativeMethods.ml2rec_session_start(session, vrsPath);
+            var status = (Status)native.Start(vrsPath);
             if (status == Status.IO || status == Status.State || status == Status.InvalidArg || status == Status.Internal)
-                throw new InvalidOperationException($"start: {status} {NativeMethods.LastError()}");
+                throw new InvalidOperationException($"start: {status} {native.LastError()}");
             running = true;
             return status;
         }
@@ -137,7 +140,7 @@ namespace Ml2Rec
             input.GcAllocatedBytes = HeapBytes();
             // Last, so that it is as close as possible to the core's CLOCK_MONOTONIC read.
             input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
-            if (NativeMethods.ml2rec_session_write_frame(session, &input) == (int)Status.IO) FileFailed = true;
+            if (native.WriteFrame(&input) == (int)Status.IO) FileFailed = true;
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
         }
 
@@ -146,18 +149,18 @@ namespace Ml2Rec
         /// Clock.PredictedDisplayTimeNs. tNs is 0 for now, and must be within a second of it. Returns false
         /// when not recording.
         /// </summary>
-        public bool Mark(string name, string payloadJson = null, long tNs = 0) => Event(NativeMethods.ml2rec_session_mark(session, name, payloadJson, tNs));
+        public bool Mark(string name, string payloadJson = null, long tNs = 0) => Event(native.Mark(name, payloadJson, tNs));
 
         /// <summary>Like Mark, for something that lasts. Returns the span, for EndSpan; 0 when not recording.</summary>
         public long BeginSpan(string name, string payloadJson = null, long tNs = 0)
         {
-            return Event(NativeMethods.ml2rec_session_begin_span(session, name, payloadJson, tNs, out long id)) ? id : 0;
+            return Event(native.BeginSpan(name, payloadJson, tNs, out long id)) ? id : 0;
         }
 
         /// <summary>Ends a span. Throws if it is not open.</summary>
-        public bool EndSpan(long span, string payloadJson = null, long tNs = 0) => Event(NativeMethods.ml2rec_session_end_span(session, span, payloadJson, tNs));
+        public bool EndSpan(long span, string payloadJson = null, long tNs = 0) => Event(native.EndSpan(span, payloadJson, tNs));
 
-        internal void NoteState(string name) => NativeMethods.ml2rec_session_note_state(session, name, null);
+        internal void NoteState(string name) => native.NoteState(name);
 
         static bool Event(int status)
         {
@@ -179,29 +182,29 @@ namespace Ml2Rec
         }
 
         /// <summary>Every stream of the session, once it is configured.</summary>
-        public int StreamCount => NativeMethods.ml2rec_session_stream_count(session);
+        public int StreamCount => native.StreamCount();
 
         public string GetLabel(int stream)
         {
             byte* label = stackalloc byte[128];
-            Check(NativeMethods.ml2rec_session_stream_label(session, stream, label, 128), "stream_label");
+            Check(native.StreamLabel(stream, label, 128), "stream_label");
             return Marshal.PtrToStringAnsi((IntPtr)label);
         }
 
         public StreamStats GetStats(int stream)
         {
-            NativeMethods.ml2rec_session_get_stats(session, stream, out StreamStats s);
+            native.GetStats(stream, out StreamStats s);
             return s;
         }
 
         /// <summary>How far the file's writer is behind. False when not recording.</summary>
-        public bool TryGetHealth(out Health health) => NativeMethods.ml2rec_session_get_health(session, out health) == (int)Status.Ok;
+        public bool TryGetHealth(out Health health) => native.GetHealth(out health) == (int)Status.Ok;
 
         /// <summary>The newest gaze sample, about 20 ms old. False if there is none. Any thread; allocates nothing.</summary>
         public bool TryGetLatestGaze(out GazeSample sample)
         {
             NativeGazeSample n;
-            bool ok = NativeMethods.ml2rec_session_latest_gaze(session, &n) == (int)Status.Ok;
+            bool ok = native.LatestGaze(&n) == (int)Status.Ok;
             sample = ok ? GazeSample.From(n) : default;
             return ok;
         }
@@ -213,7 +216,7 @@ namespace Ml2Rec
         public bool TryGetGazeAt(long tNs, out GazeSample sample)
         {
             NativeGazeSample n;
-            bool ok = NativeMethods.ml2rec_session_gaze_at(session, tNs, &n) == (int)Status.Ok;
+            bool ok = native.GazeAt(tNs, &n) == (int)Status.Ok;
             sample = ok ? GazeSample.From(n) : default;
             return ok;
         }
@@ -236,7 +239,7 @@ namespace Ml2Rec
             running = false;
             stopping = Task.Run(() =>
             {
-                int status = NativeMethods.ml2rec_session_stop(session);
+                int status = native.Stop();
                 folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
                 Check(status, "stop");
             });
@@ -250,7 +253,7 @@ namespace Ml2Rec
             running = false;
             stopping = Task.Run(() =>
             {
-                int status = NativeMethods.ml2rec_session_discard(session);
+                int status = native.Discard();
                 folder?.Delete();
                 Check(status, "discard");
             });
@@ -274,21 +277,21 @@ namespace Ml2Rec
 
         public void Dispose()
         {
-            if (session == IntPtr.Zero) return;
+            if (disposed) return;
+            disposed = true;
             try
             {
                 Stop();
             }
             finally
             {
-                NativeMethods.ml2rec_session_destroy(session);
-                session = IntPtr.Zero;
+                native.Destroy();
             }
         }
 
-        static void Check(int status, string what)
+        void Check(int status, string what)
         {
-            if (status != 0) throw new InvalidOperationException($"ml2rec {what}: {(Status)status} {NativeMethods.LastError()}");
+            if (status != 0) throw new InvalidOperationException($"ml2rec {what}: {(Status)status} {native.LastError()}");
         }
     }
 
