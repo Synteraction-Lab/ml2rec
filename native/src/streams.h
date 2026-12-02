@@ -211,6 +211,11 @@ class EventStream : public StreamBase {
   int endSpan(int64_t id, const char* payload, int64_t tNs);
   int state(const char* name, const char* payload);
 
+ protected:
+  // Even in a storage stall: an event is small and rare, no later record replaces it, and the app
+  // has been told it was recorded.
+  bool mayWrite() const override { return true; }
+
  private:
   int write(layout::EventKind kind, int64_t spanId, const std::string& name, const char* payload,
             int64_t tNs);

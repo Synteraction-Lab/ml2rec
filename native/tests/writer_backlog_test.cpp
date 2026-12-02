@@ -110,11 +110,12 @@ class StalledDisk : public ::testing::Test {
  protected:
   static constexpr uint32_t kFrameBytes = 65536;
 
-  void start(BacklogLimits limits) {
+  void start(BacklogLimits limits,
+             test_config::Config config =
+                 test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "encoded")) {
     waitFrame_ = fake_xr::install();
     path_ = ::testing::TempDir() + "ml2rec_backlog" + std::to_string(getpid()) + ".vrs";
     session_ = std::make_unique<Session>(limits, fake_file::create());
-    const auto config = test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "encoded");
     ASSERT_EQ(session_->configure(config.json().c_str()), ML2REC_OK);
     ASSERT_EQ(session_->start(path_), ML2REC_OK);
     clock_.waitForSleepers(2);
@@ -237,6 +238,24 @@ TEST_F(StalledDisk, SmallStreamsStopAtTheSecondLimit) {
   const ml2rec_stream_stats head = stats("head_pose");
   EXPECT_EQ(head.frames_in, head.frames_written + head.frames_dropped);
   EXPECT_EQ(readBack().times.at("head_pose").size(), head.frames_written);
+}
+
+// The app's marks are few and small, and no later record could replace one.
+TEST_F(StalledDisk, EventsAreWrittenPastTheSecondLimit) {
+  const auto config = test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "encoded");
+  start({20000, 40000}, test_config::Config(config).stream("events"));
+  record(90, false);
+  stallOnceTheWriterHasCaughtUp(false);
+  record(900, false);
+  ASSERT_GT(stats("head_pose").frames_dropped, 100u);
+  EXPECT_EQ(session_->mark("a", nullptr, 0), ML2REC_OK);
+  int64_t span = 0;
+  EXPECT_EQ(session_->beginSpan("b", nullptr, 0, &span), ML2REC_OK);
+  EXPECT_EQ(stats("events").frames_written, 2u);
+  EXPECT_EQ(stats("events").frames_dropped, 0u);
+  fake_file::resume();
+  ASSERT_EQ(session_->stop(), ML2REC_OK);
+  EXPECT_EQ(readBack().times.at("events").size(), 2u);
 }
 
 TEST_F(StalledDisk, AFullDiskFailsEveryStreamAndKeepsWhatCameBefore) {
