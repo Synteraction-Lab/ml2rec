@@ -271,6 +271,18 @@ def _check_clock(rec: Recording, label: str, r: StreamResult, thresholds: dict) 
     t = rec.table(label)
     mono = t["monotonic_timestamp_ns"]
     offset = t["domain_timestamp_ns"] - mono
+    if label == "time_UNITY_REALTIME" and len(offset) >= 3:
+        # Unity reads its clock on the main thread, then the core reads CLOCK_MONOTONIC: a thread
+        # held up in between moves that one pair. A step moves every pair after it.
+        alone = offset - _median_of_3(offset)
+        offset = offset - alone
+        late = np.abs(alone) * 1e-6 > thresholds["clock_residual_ms"]
+        if np.any(late):
+            r.flag(
+                "PASS",
+                f"{np.sum(late)} single pairs are off by up to {np.abs(alone).max() * 1e-6:.1f} ms "
+                "and left out: Unity read its clock late",
+            )
     steps = np.abs(np.diff(offset)) * 1e-6
     count = int(np.sum(steps > thresholds["clock_step_ms"]))
     if count:
@@ -291,6 +303,12 @@ def _check_clock(rec: Recording, label: str, r: StreamResult, thresholds: dict) 
         f"a pair differs from its neighbours by {np.median(residual):.4f} ms in the median, "
         f"{residual.max():.4f} ms at most",
     )
+
+
+def _median_of_3(x: np.ndarray) -> np.ndarray:
+    """Each value's median with its neighbours; at the ends, with the next two."""
+    padded = np.r_[x[2], x, x[-3]]
+    return np.median(np.stack([padded[:-2], padded[1:-1], padded[2:]]), axis=0).astype(x.dtype)
 
 
 def _check_pictures(

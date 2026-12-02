@@ -86,6 +86,34 @@ def test_a_clock_that_steps_warns(synthetic, monkeypatch, step_ms, warns):
     assert any("neighbours" in m for m in r.messages) != warns
 
 
+def unity_pairs(monkeypatch, wrong_ms):
+    """Twenty pairs of Unity's clock, a second apart; `wrong_ms` is added to their offsets."""
+
+    def edit(t):
+        n = 20
+        t = keep_rows(t, np.zeros(n, int))
+        mono = t["monotonic_timestamp_ns"] + np.arange(n) * 1_000_000_000
+        other = mono + 5 * 10**9 + np.rint(np.asarray(wrong_ms) * 1e6).astype(np.int64)
+        return {**t, "monotonic_timestamp_ns": mono, "domain_timestamp_ns": other}
+
+    with_table(monkeypatch, "time_UNITY_REALTIME", edit)
+
+
+@pytest.mark.parametrize("late", [0, 7, 19])
+def test_one_late_unity_pair_is_no_step(synthetic, monkeypatch, late):
+    unity_pairs(monkeypatch, (np.arange(20) == late) * -40.0)
+    r = result(synthetic, "time_UNITY_REALTIME")
+    assert not any(m.startswith("WARN") for m in r.messages), r.messages
+    assert any("1 single pairs are off by up to 40.0 ms" in m for m in r.messages)
+
+
+@pytest.mark.parametrize("at", [2, 10, 18])
+def test_a_step_of_unitys_clock_warns(synthetic, monkeypatch, at):
+    unity_pairs(monkeypatch, (np.arange(20) >= at) * 40.0)
+    r = result(synthetic, "time_UNITY_REALTIME")
+    assert any("clock stepped 1 times, by up to 40 ms" in m for m in r.messages)
+
+
 def drifting_clock(monkeypatch, error_ns):
     """Twenty pairs of a clock that gains 50 us a second; one pair is wrong."""
 
