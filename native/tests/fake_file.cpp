@@ -15,6 +15,7 @@ std::mutex gMutex;
 std::condition_variable gChanged;
 bool gStall = false;
 bool gFail = false;
+bool gSyncsFail = false;
 int gBlocked = 0;
 std::vector<std::string> gSynced;
 
@@ -59,6 +60,11 @@ void resume() {
   gChanged.notify_all();
 }
 
+void failSyncs(bool fail) {
+  std::lock_guard<std::mutex> lock(gMutex);
+  gSyncsFail = fail;
+}
+
 std::vector<std::string> takeSynced() {
   std::lock_guard<std::mutex> lock(gMutex);
   return std::move(gSynced);
@@ -71,7 +77,7 @@ namespace ml2rec {
 bool syncFile(const std::string& path) {
   std::lock_guard<std::mutex> lock(fake_file::gMutex);
   fake_file::gSynced.push_back(path);
-  return true;
+  return !fake_file::gSyncsFail;
 }
 
 }  // namespace ml2rec

@@ -205,8 +205,8 @@ int Session::stop() {
   tick(Ticked::When::kEnd);
   finishStreams();
   const int status = writer_.waitForFileClosed();
-  fileSync_.stop();
-  return status == 0 ? ML2REC_OK : ML2REC_ERR_IO;
+  const bool synced = fileSync_.stop();
+  return status == 0 && synced ? ML2REC_OK : ML2REC_ERR_IO;
 }
 
 int Session::discard() {
@@ -355,6 +355,7 @@ int Session::health(ml2rec_health* out) {
   out->writer_backlog_bytes = backlog_.bytes();
   out->writer_limit_bytes = backlog_.videoLimitBytes();
   out->file_failed = fileFailed_ ? 1 : 0;
+  out->sync_failed = fileSync_.failed() ? 1 : 0;
   return ML2REC_OK;
 }
 

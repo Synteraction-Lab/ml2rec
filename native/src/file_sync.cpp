@@ -27,14 +27,17 @@ std::vector<std::string> partPaths(const std::string& path) {
 
 void FileSync::start(const std::string& path) {
   path_ = path;
+  const size_t slash = path.rfind('/');
+  folder_ = slash == std::string::npos ? "." : path.substr(0, slash + 1);
   part_ = 0;
   stopping_ = false;
+  failed_ = false;
   thread_ = std::thread([this] { guardThread("sync", [this] { run(); }, [] {}); });
 }
 
-void FileSync::stop() {
+bool FileSync::stop() {
   if (!thread_.joinable()) {
-    return;
+    return !failed_;
   }
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -44,21 +47,27 @@ void FileSync::stop() {
   thread_.join();
   // Closing changes the first part too.
   for (const std::string& part : partPaths(path_)) {
-    syncFile(part);
+    sync(part);
+  }
+  return !failed_;
+}
+
+void FileSync::sync(const std::string& path) {
+  if (!syncFile(path)) {
+    failed_ = true;
   }
 }
 
 void FileSync::run() {
   nameThread("ml2rec-sync");
-  const size_t slash = path_.rfind('/');
   // Once, so that a new file is not lost whole.
-  syncFile(slash == std::string::npos ? "." : path_.substr(0, slash + 1));
+  sync(folder_);
   std::unique_lock<std::mutex> lock(mutex_);
   while (!changed_.waitForNs(lock, kIntervalNs, [this] { return stopping_; })) {
     lock.unlock();
-    syncFile(partPath(path_, part_));
+    sync(partPath(path_, part_));
     while (exists(partPath(path_, part_ + 1))) {
-      syncFile(partPath(path_, ++part_));
+      sync(partPath(path_, ++part_));
     }
     lock.lock();
   }

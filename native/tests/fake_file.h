@@ -19,7 +19,9 @@ void fail();
 // Writes go through again.
 void resume();
 
-// The paths that were synced to the disk since the last call.
+// Syncs fail from now on, or work again.
+void failSyncs(bool fail);
+// The paths that were synced to the disk since the last call, or tried.
 std::vector<std::string> takeSynced();
 
 }  // namespace fake_file

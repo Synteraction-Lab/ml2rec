@@ -24,6 +24,7 @@ class FileSyncTest : public ::testing::Test {
  protected:
   FileSyncTest() { fake_file::takeSynced(); }
   ~FileSyncTest() override {
+    fake_file::failSyncs(false);
     for (const char* part : {"", "_1", "_2", "_3"}) std::remove((path_ + part).c_str());
   }
   void start(Session& session) {
@@ -60,6 +61,32 @@ TEST_F(FileSyncTest, SyncsTheFolderThenTheFileOnceASecondAndAtTheEnd) {
   EXPECT_EQ(count(synced, path_), 2);
   EXPECT_EQ(session.stop(), ML2REC_OK);
   EXPECT_EQ(fake_file::takeSynced(), std::vector<std::string>{path_});
+}
+
+TEST_F(FileSyncTest, ReportsASyncThatFailed) {
+  Session session;
+  start(session);
+  ml2rec_health health{};
+  ASSERT_EQ(session.health(&health), ML2REC_OK);
+  EXPECT_EQ(health.sync_failed, 0u);
+  fake_file::failSyncs(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  fake_file::failSyncs(false);
+  ASSERT_EQ(session.health(&health), ML2REC_OK);
+  EXPECT_EQ(health.sync_failed, 1u);
+  // The later syncs work, but what the failed one had to keep may be lost.
+  EXPECT_EQ(session.stop(), ML2REC_ERR_IO);
+}
+
+TEST_F(FileSyncTest, AFailedLastSyncFailsTheStop) {
+  Session session;
+  start(session);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  ml2rec_health health{};
+  ASSERT_EQ(session.health(&health), ML2REC_OK);
+  EXPECT_EQ(health.sync_failed, 0u);
+  fake_file::failSyncs(true);
+  EXPECT_EQ(session.stop(), ML2REC_ERR_IO);
 }
 
 TEST_F(FileSyncTest, SplitsALargeRecordingAndSyncsEveryPart) {

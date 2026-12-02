@@ -104,7 +104,7 @@ ML2REC_API int32_t ml2rec_session_configure(ml2rec_session* s, const char* json)
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
 /* Stops the streams and closes the file. Takes most of a second with cameras. May run on any thread:
  * frames offered from then on are refused with ML2REC_ERR_STATE, and get_stats stays valid until
- * destroy. */
+ * destroy. ERR_IO if a write to the file or a sync of it to the disk failed. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
 /* Like stop, but deletes the recording: every part of its file. ERR_IO if a part cannot be deleted. */
 ML2REC_API int32_t ml2rec_session_discard(ml2rec_session* s);
@@ -215,7 +215,7 @@ typedef struct ml2rec_health {
   uint64_t writer_backlog_bytes; /* due to be written and not written yet, about once a second */
   uint64_t writer_limit_bytes; /* video is dropped from here on */
   uint32_t file_failed;        /* 1 once a write has failed */
-  uint32_t reserved0;
+  uint32_t sync_failed;        /* 1 once a sync to the disk has failed: a power cut may lose data */
 } ml2rec_health;
 
 /* Every stream of the session, indexed 0 to count - 1, once it is configured. */

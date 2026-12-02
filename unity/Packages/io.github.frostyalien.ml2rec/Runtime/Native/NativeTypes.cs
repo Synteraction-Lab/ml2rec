@@ -66,7 +66,8 @@ namespace Ml2Rec.Native
         /// <summary>From here on video is dropped.</summary>
         public ulong WriterLimitBytes;
         public uint FileFailed;
-        public uint Reserved0;
+        /// <summary>1 once a sync to the disk has failed: a power cut may lose data.</summary>
+        public uint SyncFailed;
     }
 
     [StructLayout(LayoutKind.Sequential)]

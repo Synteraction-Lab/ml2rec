@@ -1,6 +1,7 @@
 // Keeps what VRS has written safe from a power cut: VRS itself never syncs its files to the disk.
 #pragma once
 
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -23,18 +24,24 @@ class FileSync {
 
   // Once the file exists.
   void start(const std::string& path);
-  // Once the file is closed: joins the thread, then syncs every part.
-  void stop();
+  // Once the file is closed: joins the thread, then syncs every part. False if a sync of the
+  // recording failed, now or before.
+  bool stop();
+  // Any thread. Whether a sync has failed: what was written may not be on the disk.
+  bool failed() const { return failed_; }
 
  private:
   void run();
+  void sync(const std::string& path);
 
   std::string path_;
+  std::string folder_;
   std::thread thread_;
   std::mutex mutex_;
   MonotonicCondition changed_;
   bool stopping_ = false;
   int part_ = 0;  // the one being written
+  std::atomic<bool> failed_{false};
 };
 
 }  // namespace ml2rec
