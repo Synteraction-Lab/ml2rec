@@ -71,6 +71,25 @@ TEST(GazeRing, BridgesNoGapAndNothingInvalid) {
   EXPECT_FALSE(ring.at(133 * kMs, &out));
 }
 
+// Nothing is between: the sample is the answer, whatever comes after it.
+TEST(GazeRing, GivesASampleAtItsOwnTime) {
+  GazeRing ring;
+  ml2rec_gaze_sample out;
+  ring.add(sample(0, 0));
+  ring.add(sample(16 * kMs, 1));
+  ring.add(sample(32 * kMs, 2, 0));
+  ring.add(sample(48 * kMs, 3));
+  ring.add(sample(200 * kMs, 4));
+  ASSERT_TRUE(ring.at(16 * kMs, &out)) << "the next is invalid";
+  EXPECT_EQ(out.t_ns, 16 * kMs);
+  EXPECT_FLOAT_EQ(out.origin_in_head_m[0], 1);
+  ASSERT_TRUE(ring.at(48 * kMs, &out)) << "the next is after a gap";
+  EXPECT_FLOAT_EQ(out.origin_in_head_m[0], 3);
+  ASSERT_TRUE(ring.at(0, &out)) << "the oldest";
+  EXPECT_FLOAT_EQ(out.origin_in_head_m[0], 0);
+  EXPECT_FALSE(ring.at(32 * kMs, &out)) << "invalid itself";
+}
+
 class LiveGaze : public XrRecording {};
 
 TEST_F(LiveGaze, IsWhatIsRecorded) {

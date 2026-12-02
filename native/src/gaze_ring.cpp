@@ -50,8 +50,8 @@ bool GazeRing::at(int64_t tNs, ml2rec_gaze_sample* out) const {
       *out = b;
       return (b.flags & ML2REC_GAZE_VALID) != 0;
     }
-    if (i + 1 == count_ || before(i + 1).t_ns > tNs) {
-      continue;
+    if (i + 1 == count_ || before(i + 1).t_ns >= tNs) {
+      continue;  // a sample at the time itself is the answer
     }
     const ml2rec_gaze_sample& a = before(i + 1);
     if (b.t_ns - a.t_ns > kMaxGapNs || (a.flags & b.flags & ML2REC_GAZE_VALID) == 0) {
