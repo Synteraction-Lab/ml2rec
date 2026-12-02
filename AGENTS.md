@@ -28,7 +28,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - Sync between streams happens offline, by interpolation to the target timestamps. Never pair "latest sample" with "current frame" on the device.
 
 ### Configuration
-- Every stream is optional. Code never assumes another stream is being recorded: check the resolved config, and handle its absence.
+- Every stream is optional except those marked `always` in the registry, which are in every recording (today `world_space`, `unity_frame`, the time pairs of BOOTTIME, REALTIME and Unity's clock, `device_status`, `events` and `stats`). Code never assumes any other stream is being recorded: check the resolved config, and handle its absence.
 - A new stream or derived output declares its requirements, enhancers and capture-time items in the shared dependency registry (`docs/design.md`, section 4.6). The Unity and Python sides read the same registry; never write a dependency, conflict or requirement into code.
 - The resolver is the one exception to "write it once": it exists in C# and in Python as a small function over the registry. A change to one is a change to both, with a case added to the shared resolver cases that both test suites run.
 - The resolver may add non-sensitive requirements (settings, metadata, head pose). It never enables RGB/MR video, eye images or audio by itself.
