@@ -430,8 +430,12 @@ int CalibrationStream::start() {
 }
 
 void CalibrationStream::tick(When) {
+  XrReader& xr = XrReader::get();
+  const uint64_t lost = xr.takeUserStateDrops();
+  counters_.framesIn += lost;
+  counters_.framesDropped += lost;
   XrUserState state;
-  while (XrReader::get().nextUserState(&state)) {
+  while (xr.nextUserState(&state)) {
     write(state);
   }
 }

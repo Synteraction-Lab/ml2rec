@@ -309,6 +309,7 @@ XrUserState XrReader::captureUserState() {
   XrUserState old;
   while (userStates_.pop(&old)) {
   }
+  userStateDrops_ = 0;
   return {monotonicNs(), headsetFit_, eyeCalibration_};
 }
 
@@ -322,7 +323,11 @@ void XrReader::onEyeCalibration(uint8_t calibration) {
   pushUserState();
 }
 
-void XrReader::pushUserState() { userStates_.push({monotonicNs(), headsetFit_, eyeCalibration_}); }
+void XrReader::pushUserState() {
+  if (!userStates_.push({monotonicNs(), headsetFit_, eyeCalibration_})) {
+    ++userStateDrops_;
+  }
+}
 
 bool XrReader::nextRendered(XrRenderedSample* out) { return rendered_.pop(out); }
 

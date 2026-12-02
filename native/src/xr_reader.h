@@ -157,6 +157,8 @@ class XrReader {
   XrUserState captureUserState();
   // False when none waits. One thread at a time.
   bool nextUserState(XrUserState* out) { return userStates_.pop(out); }
+  // Changes that found no room, since the last call.
+  uint64_t takeUserStateDrops() { return userStateDrops_.exchange(0); }
 
   bool capturesRendered() const { return captureRendered_; }
 
@@ -192,6 +194,7 @@ class XrReader {
   std::atomic<uint8_t> headsetFit_{0};
   std::atomic<uint8_t> eyeCalibration_{0};
   SpscQueue<XrUserState, 32> userStates_;
+  std::atomic<uint64_t> userStateDrops_{0};
   SpscQueue<XrRenderedSample, 64> rendered_;
   std::atomic<uint64_t> generation_{0};  // changes while handles_ is held exclusively
   std::atomic<uint64_t> spaceEpoch_{0};  // the same

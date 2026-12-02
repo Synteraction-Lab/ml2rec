@@ -66,6 +66,20 @@ TEST_F(CalibrationTest, AnEarlierChangeIsNotRepeated) {
   EXPECT_EQ(all[0].fit, 1);
 }
 
+TEST_F(CalibrationTest, CountsTheChangesThatFindNoRoom) {
+  start();
+  for (int i = 0; i < 40; ++i) {  // within a second: more than the queue holds
+    fake_xr::changeFit(i % 2 == 0 ? XR_HEADSET_FIT_STATUS_GOOD_FIT_ML
+                                  : XR_HEADSET_FIT_STATUS_BAD_FIT_ML);
+  }
+  clock_.advanceMs(1000);
+  const ml2rec_stream_stats st = stats("calibration");
+  EXPECT_EQ(st.frames_in, 41u);
+  EXPECT_EQ(st.frames_written, 33u);
+  EXPECT_EQ(st.frames_dropped, 8u);
+  stop();
+}
+
 TEST_F(CalibrationTest, ANewInstanceIsUnknownUntilItReports) {
   fake_xr::install();
   fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
