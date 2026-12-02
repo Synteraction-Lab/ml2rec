@@ -88,7 +88,8 @@ def resample(
 
     Quaternions are interpolated by `slerp`, unit vectors by `direction`, other floats by `linear`
     and the rest by `as_of`. Uses the column's own times, which for the pupils, for example, are
-    not those of the gaze, and its own valid flags. `max_gap_ns` defaults to 1.5 median periods.
+    not those of the gaze, and its own valid flags; NaN and values that mean "unknown" are invalid
+    too. `max_gap_ns` defaults to 1.5 median periods.
     """
     table = rec.samples(label)
     values = np.asarray(table[column])
@@ -123,6 +124,13 @@ _COLUMNS = [
      r"|distortion_.*", None, "intrinsics_valid"),
 ]  # fmt: skip
 
+# Whole-number columns with a value that means "not known" (docs/format.md): stream, column, value.
+# Floats say so with NaN.
+_UNKNOWN = [
+    ("device_status", r"plugged|thermal_status|dimmer_level|free_storage_bytes", -1),
+    ("calibration", r"headset_fit|eye_calibration", 0),
+]
+
 
 def _find(label: str, column: str) -> tuple[str | None, str | None]:
     for stream, pattern, time, flag in _COLUMNS:
@@ -139,7 +147,12 @@ def column_times_ns(rec: Recording, label: str, column: str) -> np.ndarray:
 
 
 def column_valid(rec: Recording, label: str, column: str) -> np.ndarray:
-    """Which of a column's values the headset marked valid."""
+    """Which of a column's values are known: marked valid by the headset, not NaN, and not a value
+    that stands for "unknown"."""
+    return _flagged(rec, label, column) & _known(label, column, rec.samples(label)[column])
+
+
+def _flagged(rec: Recording, label: str, column: str) -> np.ndarray:
     table = rec.samples(label)
     if label == "head_pose":
         if column.startswith("T_world_head"):
@@ -150,6 +163,18 @@ def column_valid(rec: Recording, label: str, column: str) -> np.ndarray:
             return (table["xr_result"] >= 0) & ((table["xr_velocity_flags"] & flag) != 0)
     _, flag = _find(label, column)
     return np.asarray(table[flag], bool) if flag else np.ones(len(rec.times_ns(label)), bool)
+
+
+def _known(label: str, column: str, values) -> np.ndarray:
+    if not isinstance(values, np.ndarray) or values.dtype.kind not in "fiub":
+        return np.ones(len(values), bool)
+    rows = values.reshape(len(values), -1)
+    if values.dtype.kind == "f":
+        return np.isfinite(rows).all(axis=1)
+    for stream, pattern, unknown in _UNKNOWN:
+        if stream == label and re.fullmatch(pattern, column):
+            return (rows != unknown).all(axis=1)
+    return np.ones(len(values), bool)
 
 
 def head_tracked(table: dict) -> np.ndarray:

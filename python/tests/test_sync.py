@@ -250,3 +250,34 @@ def test_values_belong_to_their_own_time(rec, monkeypatch, column, time):
     monkeypatch.setitem(rec._tables, "eye_gaze", {**t, time: times, column: values})
     out = resample(rec, "eye_gaze", column, times[::2], max_gap_ns=50 * MS)
     np.testing.assert_array_equal(out.values, values[::2])
+
+
+def test_nan_is_never_valid_or_blended(rec, monkeypatch):
+    """A frame without a tracked head has NaN for it, and no flag says so."""
+    v = rec.table("rgb_cv")
+    head = np.repeat(np.arange(len(v["frame_number"]), dtype=float)[:, None], 3, axis=1)
+    head[40] = np.nan
+    monkeypatch.setitem(rec._tables, "rgb_cv", {**v, "T_world_head_txyz_m": head})
+    t = rec.times_ns("rgb_cv")
+    out = resample(rec, "rgb_cv", "T_world_head_txyz_m", np.r_[t[38:43], (t[39] + t[40]) // 2])
+    assert list(out.valid) == [True, True, False, True, True, False]
+    assert np.isfinite(out.values[out.valid]).all()
+
+
+@pytest.mark.parametrize(
+    ("label", "column", "unknown"),
+    [
+        ("device_status", "thermal_status", -1),
+        ("device_status", "dimmer_level", -1),
+        ("device_status", "battery_percent", np.nan),
+        ("calibration", "eye_calibration", 0),
+    ],
+)
+def test_unknown_values_are_not_valid(rec, monkeypatch, label, column, unknown):
+    s = rec.table(label)
+    t = s["capture_timestamp_ns"][0] + np.array([0, 1, 2]) * 1000 * MS
+    values = np.array([2, unknown, 3], dtype=s[column].dtype)
+    table = {k: np.repeat(v, 3, axis=0) for k, v in s.items()}
+    monkeypatch.setitem(rec._tables, label, {**table, "capture_timestamp_ns": t, column: values})
+    out = resample(rec, label, column, np.r_[t, t[1] + 500 * MS])
+    assert list(out.valid) == [True, False, True, False]
