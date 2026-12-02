@@ -281,3 +281,20 @@ def test_unknown_values_are_not_valid(rec, monkeypatch, label, column, unknown):
     monkeypatch.setitem(rec._tables, label, {**table, "capture_timestamp_ns": t, column: values})
     out = resample(rec, label, column, np.r_[t, t[1] + 500 * MS])
     assert list(out.valid) == [True, False, True, False]
+
+
+def test_a_sample_read_again_counts_once(rec, monkeypatch):
+    """Each pupil sample comes three times, a microsecond apart, once marked invalid."""
+    t = rec.table("eye_gaze")
+    n = len(t["left/pupil_timestamp_ns"])
+    k = np.arange(n) // 3
+    first = t["tracker_timestamp_ns"][::3] - 83 * MS
+    times = first[k] + np.resize([0, 1000, -1000], n)
+    valid = np.resize([True, False, True], n)
+    values = k.astype(float)
+    columns = {"left/pupil_timestamp_ns": times, "left/pupil_valid": valid}
+    monkeypatch.setitem(rec._tables, "eye_gaze", {**t, **columns, "left/pupil_diameter": values})
+    half_way = (first[:-1] + first[1:]) // 2
+    out = resample(rec, "eye_gaze", "left/pupil_diameter", np.r_[first[:-1] + 1000, half_way])
+    assert out.valid.all()
+    np.testing.assert_allclose(out.values, np.r_[k[::3][:-1], k[::3][:-1] + 0.5], atol=1e-3)

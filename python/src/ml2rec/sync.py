@@ -16,6 +16,8 @@ from .reader import Recording
 
 # XrSpaceLocationFlags: orientation and position valid, then tracked.
 HEAD_VALID_AND_TRACKED = 0xF
+# Per-eye times closer than this are one sample read twice.
+REPEAT_NS = 1_000_000
 
 
 class Resampled(NamedTuple):
@@ -94,10 +96,10 @@ def resample(
     table = rec.samples(label)
     values = np.asarray(table[column])
     t, valid = column_times_ns(rec, label, column), column_valid(rec, label, column)
-    order = np.argsort(t, kind="stable")  # a pupil sample read twice has slightly earlier times
+    order = _once_each(t, valid) if _find(label, column)[0] else np.argsort(t, kind="stable")
     t, values, valid = t[order], values[order], valid[order]
     if max_gap_ns is None:
-        max_gap_ns = default_gap_ns(t)
+        max_gap_ns = default_gap_ns(t[valid] if np.sum(valid) > 1 else t)
     if values.dtype.kind != "f":
         return as_of(t, values, at_ns, max_gap_ns, valid)
     if "qxyzw" in column:
@@ -181,6 +183,19 @@ def head_tracked(table: dict) -> np.ndarray:
     """Which head poses are valid and tracked."""
     tracked = (table["xr_location_flags"] & HEAD_VALID_AND_TRACKED) == HEAD_VALID_AND_TRACKED
     return tracked & (table["xr_result"] >= 0)
+
+
+def _once_each(t: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Rows in time order, with one of each per-eye sample: the tracker gives one again with the
+    next gaze sample, its time the same to a microsecond or two. A valid row is kept over an
+    invalid one, then the first read."""
+    order = np.argsort(t, kind="stable")
+    if len(t) < 2:
+        return order
+    sample = np.empty(len(t), np.int64)
+    sample[order] = np.cumsum(np.r_[True, np.diff(t[order]) > REPEAT_NS])
+    rows = np.lexsort((np.arange(len(t)), ~valid, sample))
+    return rows[np.r_[True, np.diff(sample[rows]) != 0]]
 
 
 def _last_at_or_before(t: np.ndarray, at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
