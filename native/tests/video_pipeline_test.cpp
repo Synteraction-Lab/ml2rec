@@ -312,6 +312,33 @@ TEST_F(VideoPipeline, ACameraThatDoesNotOpenFails) {
   EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
 }
 
+// The device is the system's, and another app may want it: it is closed at once, not at the stop.
+TEST_F(VideoPipeline, ACameraThatDoesNotOpenIsReleasedAtOnce) {
+  fake_video::Options options;
+  options.cameraOpenFails = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + 1);
+  for (int i = 0; i < 1000 && stats(0).state != ML2REC_STREAM_FAILED; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  std::vector<std::string> events;
+  for (int i = 0; i < 1000 && events.empty(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    events = fake_video::events();
+    events.erase(std::remove_if(events.begin(), events.end(),
+                                [](const std::string& e) { return e != "rgb_cv camera closed"; }),
+                 events.end());
+  }
+  EXPECT_EQ(events.size(), 1u);
+  stopWhileTimeGoesOn(clock);
+  events = fake_video::events();
+  EXPECT_EQ(std::count(events.begin(), events.end(), "rgb_cv camera closed"), 1);
+}
+
 TEST_F(VideoPipeline, ACameraThatIsTakenAwayFails) {
   fake_video::Options options;
   options.cameraFailsAfterNs = 500000000;

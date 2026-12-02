@@ -89,6 +89,8 @@ void VideoPipeline::startCamera() {
   camera_ = createCamera(*this, cfg_);
   if (camera_->start(encoder_->inputSurface()) != ML2REC_OK) {
     stream_.fail();
+    camera_->stop();  // what it opened is free for others now, not at the stop
+    camera_.reset();
   }
 }
 
