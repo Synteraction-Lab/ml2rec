@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Ml2Rec.Native;
 using Newtonsoft.Json.Linq;
@@ -15,7 +16,9 @@ namespace Ml2Rec
     public sealed unsafe class Recorder : IDisposable
     {
         readonly INativeSession native;
-        bool disposed;
+        // The any-thread calls under way; Closed is added when Dispose begins, which then waits for them.
+        int calls;
+        const int Closed = int.MinValue;
         volatile bool running;
         Task stopping;
         bool discarded;
@@ -148,20 +151,70 @@ namespace Ml2Rec
         /// <summary>
         /// Records an instant. The payload is JSON. Any thread; allocates nothing. For something drawn, pass
         /// Clock.PredictedDisplayTimeNs. tNs is 0 for now, and must be within a second of it. Returns false
-        /// when not recording.
+        /// when not recording or once disposed.
         /// </summary>
-        public bool Mark(string name, string payloadJson = null, long tNs = 0) => Event(native.Mark(name, payloadJson, tNs));
+        public bool Mark(string name, string payloadJson = null, long tNs = 0)
+        {
+            if (!Enter()) return false;
+            try
+            {
+                return Event(native.Mark(name, payloadJson, tNs));
+            }
+            finally
+            {
+                Exit();
+            }
+        }
 
         /// <summary>Like Mark, for something that lasts. Returns the span, for EndSpan; 0 when not recording.</summary>
         public long BeginSpan(string name, string payloadJson = null, long tNs = 0)
         {
-            return Event(native.BeginSpan(name, payloadJson, tNs, out long id)) ? id : 0;
+            if (!Enter()) return 0;
+            try
+            {
+                return Event(native.BeginSpan(name, payloadJson, tNs, out long id)) ? id : 0;
+            }
+            finally
+            {
+                Exit();
+            }
         }
 
         /// <summary>Ends a span. Throws if it is not open.</summary>
-        public bool EndSpan(long span, string payloadJson = null, long tNs = 0) => Event(native.EndSpan(span, payloadJson, tNs));
+        public bool EndSpan(long span, string payloadJson = null, long tNs = 0)
+        {
+            if (!Enter()) return false;
+            try
+            {
+                return Event(native.EndSpan(span, payloadJson, tNs));
+            }
+            finally
+            {
+                Exit();
+            }
+        }
 
-        internal void NoteState(string name) => native.NoteState(name);
+        internal void NoteState(string name)
+        {
+            if (!Enter()) return;
+            try
+            {
+                native.NoteState(name);
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
+        bool Enter()
+        {
+            if (Interlocked.Increment(ref calls) > 0) return true;
+            Interlocked.Decrement(ref calls);
+            return false;
+        }
+
+        void Exit() => Interlocked.Decrement(ref calls);
 
         static bool Event(int status)
         {
@@ -199,15 +252,36 @@ namespace Ml2Rec
         }
 
         /// <summary>How far the file's writer is behind. False when not recording.</summary>
-        public bool TryGetHealth(out Health health) => native.GetHealth(out health) == (int)Status.Ok;
+        public bool TryGetHealth(out Health health)
+        {
+            health = default;
+            if (!Enter()) return false;
+            try
+            {
+                return native.GetHealth(out health) == (int)Status.Ok;
+            }
+            finally
+            {
+                Exit();
+            }
+        }
 
         /// <summary>The newest gaze sample, about 20 ms old. False if there is none. Any thread; allocates nothing.</summary>
         public bool TryGetLatestGaze(out GazeSample sample)
         {
-            NativeGazeSample n;
-            bool ok = native.LatestGaze(&n) == (int)Status.Ok;
-            sample = ok ? GazeSample.From(n) : default;
-            return ok;
+            sample = default;
+            if (!Enter()) return false;
+            try
+            {
+                NativeGazeSample n;
+                bool ok = native.LatestGaze(&n) == (int)Status.Ok;
+                if (ok) sample = GazeSample.From(n);
+                return ok;
+            }
+            finally
+            {
+                Exit();
+            }
         }
 
         /// <summary>
@@ -216,10 +290,19 @@ namespace Ml2Rec
         /// </summary>
         public bool TryGetGazeAt(long tNs, out GazeSample sample)
         {
-            NativeGazeSample n;
-            bool ok = native.GazeAt(tNs, &n) == (int)Status.Ok;
-            sample = ok ? GazeSample.From(n) : default;
-            return ok;
+            sample = default;
+            if (!Enter()) return false;
+            try
+            {
+                NativeGazeSample n;
+                bool ok = native.GazeAt(tNs, &n) == (int)Status.Ok;
+                if (ok) sample = GazeSample.From(n);
+                return ok;
+            }
+            finally
+            {
+                Exit();
+            }
         }
 
         /// <summary>
@@ -253,7 +336,7 @@ namespace Ml2Rec
         /// </summary>
         public Task DiscardAsync()
         {
-            if (discarded || (!running && stopping == null)) return stopping ?? Task.CompletedTask;
+            if (discarded || Volatile.Read(ref calls) < 0 || (!running && stopping == null)) return stopping ?? Task.CompletedTask;
             discarded = true;
             Task stop = running ? null : stopping;
             running = false;
@@ -289,10 +372,18 @@ namespace Ml2Rec
             return streams;
         }
 
+        /// <summary>Stops, waits for the calls under way on other threads, and frees the session.</summary>
         public void Dispose()
         {
-            if (disposed) return;
-            disposed = true;
+            int c;
+            do
+            {
+                c = Volatile.Read(ref calls);
+                if (c < 0) return;
+            } while (Interlocked.CompareExchange(ref calls, c | Closed, c) != c);
+            // Native calls are short: a mark copies its payload, a gaze query reads a ring.
+            var spin = new SpinWait();
+            while (Volatile.Read(ref calls) != Closed) spin.SpinOnce();
             try
             {
                 Stop();

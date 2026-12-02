@@ -72,6 +72,41 @@ namespace Ml2Rec.Tests
             Assert.IsFalse(Directory.Exists(recorder.FolderPath));
             CollectionAssert.AreEqual(new[] { "start", "stop", "discard" }, fake.Lifecycle);
         }
+
+        [Test]
+        public void DisposeWaitsForACallUnderWay()
+        {
+            var fake = new FakeSession { MarkGate = new ManualResetEventSlim() };
+            Recorder recorder = Started(fake, root);
+            Task<bool> mark = Task.Run(() => recorder.Mark("x"));
+            Assert.IsTrue(fake.MarkEntered.Wait(5000));
+            Task dispose = Task.Run(() => recorder.Dispose());
+            Assert.IsFalse(dispose.Wait(200));
+            Assert.IsFalse(fake.Destroyed);
+            fake.MarkGate.Set();
+            Assert.IsTrue(mark.Result);
+            Assert.IsTrue(dispose.Wait(5000));
+            Assert.IsTrue(fake.Destroyed);
+        }
+
+        [Test]
+        public void AfterDisposeTheAnyThreadCallsSayNo()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            recorder.Dispose();
+            Assert.IsFalse(recorder.Mark("x"));
+            Assert.AreEqual(0, recorder.BeginSpan("x"));
+            Assert.IsFalse(recorder.EndSpan(1));
+            Assert.IsFalse(recorder.TryGetLatestGaze(out _));
+            Assert.IsFalse(recorder.TryGetGazeAt(1, out _));
+            Assert.IsFalse(recorder.TryGetHealth(out _));
+            recorder.NoteState("pause");
+            recorder.DiscardAsync().Wait();
+            recorder.Dispose();
+            Assert.AreEqual(0, fake.UsedAfterDestroy);
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
+        }
     }
 
     // Records the lifecycle calls; one stream, labelled "imu".
@@ -81,7 +116,11 @@ namespace Ml2Rec.Tests
         // Stop waits for it, if it is set.
         public ManualResetEventSlim StopGate;
         public readonly List<string> Lifecycle = new List<string>();
-        public bool Destroyed { get; private set; }
+        public volatile bool Destroyed;
+        public int UsedAfterDestroy;
+        // Mark sets the first and waits for the second, if it is set.
+        public readonly ManualResetEventSlim MarkEntered = new ManualResetEventSlim();
+        public ManualResetEventSlim MarkGate;
 
         void Note(string call)
         {
@@ -111,16 +150,28 @@ namespace Ml2Rec.Tests
         }
 
         public int WriteFrame(FrameInput* input) => 0;
-        public int Mark(string name, string payloadJson, long tNs) => 0;
+
+        public int Mark(string name, string payloadJson, long tNs)
+        {
+            MarkEntered.Set();
+            MarkGate?.Wait();
+            return Use();
+        }
 
         public int BeginSpan(string name, string payloadJson, long tNs, out long id)
         {
             id = 1;
-            return 0;
+            return Use();
         }
 
-        public int EndSpan(long id, string payloadJson, long tNs) => id == 1 ? 0 : (int)Status.InvalidArg;
-        public int NoteState(string name) => 0;
+        public int EndSpan(long id, string payloadJson, long tNs) => id == 1 ? Use() : (int)Status.InvalidArg;
+        public int NoteState(string name) => Use();
+
+        int Use()
+        {
+            if (Destroyed) Interlocked.Increment(ref UsedAfterDestroy);
+            return 0;
+        }
         public int StreamCount() => 1;
 
         public int StreamLabel(int stream, byte* label, uint capacity)
@@ -141,11 +192,11 @@ namespace Ml2Rec.Tests
         public int GetHealth(out Health health)
         {
             health = default;
-            return 0;
+            return Use();
         }
 
-        public int LatestGaze(NativeGazeSample* sample) => (int)Status.State;
-        public int GazeAt(long tNs, NativeGazeSample* sample) => (int)Status.State;
+        public int LatestGaze(NativeGazeSample* sample) => Use();
+        public int GazeAt(long tNs, NativeGazeSample* sample) => Use();
         public string LastError() => "";
 
         public void Destroy()
