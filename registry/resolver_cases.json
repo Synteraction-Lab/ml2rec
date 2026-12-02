@@ -432,6 +432,20 @@
       }
     },
     {
+      "name": "a stream that another needs is off",
+      "config": {"version": 1, "streams": {"eye_gaze": {}, "calibration": {"enabled": false}}},
+      "errors": ["streams.eye_gaze: needs calibration, which is switched off"]
+    },
+    {
+      "name": "a stream that an output needs is off",
+      "config": {
+        "version": 1,
+        "streams": {"eye_gaze": {}, "head_pose": {"enabled": false}},
+        "outputs": ["gaze_ray_in_world"]
+      },
+      "errors": ["outputs.gaze_ray_in_world: needs head_pose, which is switched off"]
+    },
+    {
       "name": "a stream of every recording is off",
       "config": {"version": 1, "streams": {"stats": {"enabled": false}}},
       "errors": ["streams.stats.enabled: stats is in every recording"]

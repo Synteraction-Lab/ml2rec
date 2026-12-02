@@ -67,7 +67,7 @@ def resolve(config: dict, registry: dict | None = None, presets: dict | None = N
     presets = load_presets() if presets is None else presets
     errors: list[str] = []
     config = _with_preset(config, presets, errors)
-    streams, session, wanted = _checked(config, registry, errors)
+    streams, off, session, wanted = _checked(config, registry, errors)
     if errors:
         raise ConfigError(errors)
 
@@ -75,6 +75,9 @@ def resolve(config: dict, registry: dict | None = None, presets: dict | None = N
 
     def add(name: str, reason: str) -> bool:
         if name in streams:
+            return False
+        if name in off:
+            errors.append(f"{reason}: needs {name}, which is switched off")
             return False
         if registry["streams"][name].get("sensitive"):
             errors.append(f"{reason}: needs {name}, which is never switched on by itself: add it")
@@ -149,8 +152,11 @@ def _with_preset(config: dict, presets: dict, errors: list[str]) -> dict:
     return merged | {"streams": streams}
 
 
-def _checked(config: dict, registry: dict, errors: list[str]) -> tuple[dict, dict, list[str]]:
-    """The enabled streams with the options given, the session options, and the wanted outputs."""
+def _checked(
+    config: dict, registry: dict, errors: list[str]
+) -> tuple[dict, set[str], dict, list[str]]:
+    """The enabled streams with the options given, the streams switched off, the session options,
+    and the wanted outputs."""
     known = {"version", "preset", "streams", "outputs", *registry["session"]}
     errors += [f"{key}: unknown" for key in config if key not in known]
     if type(config.get("version")) is not int or config["version"] != VERSION:
@@ -162,6 +168,7 @@ def _checked(config: dict, registry: dict, errors: list[str]) -> tuple[dict, dic
         if problem:
             errors.append(f"{key}: {problem}")
     streams: dict[str, dict] = {}
+    off: set[str] = set()
     given = config.get("streams")
     if not isinstance(given, dict):
         errors.append("streams: must be an object")
@@ -189,12 +196,14 @@ def _checked(config: dict, registry: dict, errors: list[str]) -> tuple[dict, dic
                     errors.append(f"{path}: {problem}")
         if options.get("enabled", True) is not False:
             streams[name] = {k: v for k, v in options.items() if k != "enabled"}
+        else:
+            off.add(name)
     wanted = config.get("outputs", [])
     names = [o for o in wanted if isinstance(o, str)] if isinstance(wanted, list) else []
     if not isinstance(wanted, list) or len(names) < len(wanted):
         errors.append("outputs: must be a list of strings")
     errors += [f"outputs: no output {o}" for o in names if o not in registry["outputs"]]
-    return streams, session, names
+    return streams, off, session, names
 
 
 def _problem(value, option: dict) -> str | None:

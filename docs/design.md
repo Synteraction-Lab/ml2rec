@@ -480,7 +480,7 @@ An output has `needs` and `improved_by`. The registry lists what can be recorded
 **The resolver** runs in the Inspector, at session start and in Python. It is one small function over the registry, written once in C# and once in Python. One shared file of cases (a config in; the resolved config or an error out) runs in both test suites, so the two cannot drift apart (decision 17).
 - **Adds non-sensitive requirements automatically** and says why, for example "head pose added: needed by gaze ray in world". This covers settings and metadata such as frame pose, intrinsics and clock anchors.
 - **Never auto-enables a sensitive stream** (RGB or MR video, the eye tracker, eye images, audio). The config fails with a fix hint instead, so turning on a camera or microphone is always explicit (decision 15).
-- **Fails on conflicts,** such as MR requested while the app owns Main, or RGB marker tracking requested while CV is held.
+- **Fails on conflicts,** such as MR requested while the app owns Main, or RGB marker tracking requested while CV is held. A stream switched off (`"enabled": false`) that another stream or a wanted output needs is a conflict too: it is never switched back on.
 - **Warns** when an enhancer is missing.
 - **Writes into the file** (file tags): the requested config, the resolved config with the reason for each addition, the outputs the recording supports, and the outputs it can't support, each with the piece that's missing.
 - **The Python tools read that list.** `ml2rec` refuses to compute an output the recording can't support, and names the missing stream or field.

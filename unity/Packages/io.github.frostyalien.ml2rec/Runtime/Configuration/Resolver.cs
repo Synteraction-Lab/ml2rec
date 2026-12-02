@@ -24,7 +24,7 @@ namespace Ml2Rec
         {
             var errors = new List<string>();
             config = WithPreset(config, presets, errors);
-            Check(config, registry, errors, out JObject given, out JObject session, out List<string> wanted);
+            Check(config, registry, errors, out JObject given, out HashSet<string> off, out JObject session, out List<string> wanted);
             if (errors.Count > 0) throw new ConfigException(errors);
 
             var entries = (JObject)registry["streams"];
@@ -34,6 +34,11 @@ namespace Ml2Rec
             bool Add(string name, string reason)
             {
                 if (given.ContainsKey(name)) return false;
+                if (off.Contains(name))
+                {
+                    errors.Add($"{reason}: needs {name}, which is switched off");
+                    return false;
+                }
                 if ((bool?)entries[name]["sensitive"] == true)
                 {
                     errors.Add($"{reason}: needs {name}, which is never switched on by itself: add it");
@@ -143,8 +148,9 @@ namespace Ml2Rec
             return merged;
         }
 
-        // The enabled streams with the options given, the session options, and the wanted outputs.
-        static void Check(JObject config, JObject registry, List<string> errors, out JObject streams, out JObject session, out List<string> wanted)
+        // The enabled streams with the options given, the streams switched off, the session options, and the wanted outputs.
+        static void Check(JObject config, JObject registry, List<string> errors, out JObject streams, out HashSet<string> off, out JObject session,
+            out List<string> wanted)
         {
             var entries = (JObject)registry["streams"];
             var sessionOptions = (JObject)registry["session"];
@@ -164,6 +170,7 @@ namespace Ml2Rec
                 if (problem != null) errors.Add($"{o.Name}: {problem}");
             }
             streams = new JObject();
+            off = new HashSet<string>();
             if (!(config["streams"] is JObject given))
             {
                 errors.Add("streams: must be an object");
@@ -198,6 +205,7 @@ namespace Ml2Rec
                     part[o.Name] = o.Value.DeepClone();
                 }
                 if (enabled) streams[s.Name] = part;
+                else off.Add(s.Name);
             }
             wanted = new List<string>();
             JToken outputs = config["outputs"];
