@@ -345,14 +345,8 @@ namespace Ml2Rec
             running = false;
             stopping = Task.Run(() =>
             {
-                try
-                {
-                    stop?.Wait();
-                }
-                catch (AggregateException)
-                {
-                    // A failed stop is deleted all the same; its task has the error.
-                }
+                // A failed stop is deleted all the same.
+                if (stop != null) Finish(stop);
                 int status = native.Discard();
                 folder?.Delete();
                 Check(status, "discard");
@@ -375,7 +369,10 @@ namespace Ml2Rec
             return streams;
         }
 
-        /// <summary>Stops, waits for the calls under way on other threads, and frees the session.</summary>
+        /// <summary>
+        /// Stops, waits for the calls under way on other threads, and frees the session. Throws if the stop it makes
+        /// fails, but not again for a stop made before, which has told its failure.
+        /// </summary>
         public void Dispose()
         {
             int c;
@@ -387,13 +384,28 @@ namespace Ml2Rec
             // Native calls are short: a mark copies its payload, a gaze query reads a ring.
             var spin = new SpinWait();
             while (Volatile.Read(ref calls) != Closed) spin.SpinOnce();
+            bool stoppedBefore = !running;
             try
             {
-                Stop();
+                Task stop = StopAsync();
+                if (stoppedBefore) Finish(stop);
+                else stop.GetAwaiter().GetResult();
             }
             finally
             {
                 native.Destroy();
+            }
+        }
+
+        // Waits for a task whose failure its own caller sees.
+        static void Finish(Task task)
+        {
+            try
+            {
+                task.Wait();
+            }
+            catch (AggregateException)
+            {
             }
         }
 

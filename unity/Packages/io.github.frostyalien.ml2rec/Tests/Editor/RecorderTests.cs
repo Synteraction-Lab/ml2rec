@@ -84,6 +84,26 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void DisposeDoesNotTellAFailedStopAgain()
+        {
+            var fake = new FakeSession { StopStatus = (int)Status.IO };
+            Recorder recorder = Started(fake, root);
+            Assert.Throws<InvalidOperationException>(() => recorder.Stop());
+            Assert.AreEqual("failed", (string)Sidecar(recorder.FolderPath)["status"]);
+            Assert.DoesNotThrow(() => recorder.Dispose());
+            Assert.IsTrue(fake.Destroyed);
+        }
+
+        [Test]
+        public void DisposeTellsTheFailureOfTheStopItMakes()
+        {
+            var fake = new FakeSession { StopStatus = (int)Status.IO };
+            Recorder recorder = Started(fake, root);
+            Assert.Throws<InvalidOperationException>(() => recorder.Dispose());
+            Assert.IsTrue(fake.Destroyed);
+        }
+
+        [Test]
         public void DisposeWaitsForACallUnderWay()
         {
             var fake = new FakeSession { MarkGate = new ManualResetEventSlim() };

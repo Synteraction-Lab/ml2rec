@@ -263,7 +263,7 @@ namespace Ml2Rec.DeviceTest
                 Log("stop failed: " + stop.Exception.GetBaseException().Message);
                 problems += " stop";
             }
-            Try("dispose", recorder.Dispose);  // throws again what a failed stop threw
+            Try("dispose", recorder.Dispose);
             recorder = null;
             Destroy(driver);
             if (problems.Length > 0) recordProblems = "streams without data: " + problems;
