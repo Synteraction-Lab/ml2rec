@@ -10,14 +10,15 @@ namespace Ml2Rec
 {
     /// <summary>
     /// Hands the OpenXR runtime over to the native core, so it reads the eye tracker and head pose
-    /// without managed copies, and requests the extensions it needs.
+    /// without managed copies, and requests the extensions it needs: the UNBOUNDED space that the core
+    /// records poses in cannot be made without XR_MSFT_unbounded_reference_space.
     /// </summary>
 #if UNITY_EDITOR
     [OpenXRFeature(UiName = "ml2rec recorder",
         BuildTargetGroups = new[] { BuildTargetGroup.Android },
         Company = "ml2rec",
         Desc = "Gives the ml2rec native core access to the eye tracker and head pose.",
-        OpenxrExtensionStrings = "XR_ML_eye_tracker XR_ML_user_calibration XR_KHR_convert_timespec_time",
+        OpenxrExtensionStrings = "XR_ML_eye_tracker XR_ML_user_calibration XR_KHR_convert_timespec_time XR_MSFT_unbounded_reference_space",
         Version = "0.0.1",
         FeatureId = FeatureId)]
 #endif
