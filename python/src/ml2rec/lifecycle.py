@@ -1,7 +1,8 @@
-"""What happened to a recording as a whole, such as the headset taken off.
+"""What happened to a recording as a whole: the app's pauses, the headset taken off.
 
-While the headset is off the head it stays awake and every stream goes on, but the eye tracker
-gives no usable gaze, and may give no gaze at all.
+Streams may have no samples in a gap: while the app is paused or out of focus, the streams of its
+main thread stop, and the cameras can be lost. While the headset is off the head it stays awake and
+every stream goes on, but the eye tracker gives no usable gaze, and may give no gaze at all.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .events import states
 from .reader import Recording
 
 # headset_fit in the calibration stream (docs/format.md).
@@ -22,7 +24,7 @@ class Interval:
     begin_ns: int
     end_ns: int
     what: str
-    """`not_worn`."""
+    """`pause`, `focus_lost` or `not_worn`."""
 
     @property
     def duration_s(self) -> float:
@@ -32,6 +34,24 @@ class Interval:
 def _end_ns(rec: Recording) -> int:
     span = rec.span_ns
     return span[1] if span else 0
+
+
+def app_gaps(rec: Recording) -> list[Interval]:
+    """The times the app was paused or out of focus, in the order they began.
+
+    From the app's `pause` and `resume`, `focus_lost` and `focus_gained` events; one still open when
+    the recording ended lasts to its end.
+    """
+    ends = {"resume": "pause", "focus_gained": "focus_lost"}
+    out, began = [], {}
+    for state in states(rec):
+        if state.name in ends.values():
+            began.setdefault(state.name, state.t_ns)
+        elif ends.get(state.name) in began:
+            what = ends[state.name]
+            out.append(Interval(began.pop(what), state.t_ns, what))
+    out += [Interval(t, max(t, _end_ns(rec)), what) for what, t in began.items()]
+    return sorted(out, key=lambda i: i.begin_ns)
 
 
 def not_worn(rec: Recording) -> list[Interval]:

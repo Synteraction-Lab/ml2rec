@@ -7,6 +7,7 @@ import pytest
 
 from ml2rec import check as check_module
 from ml2rec.check import check
+from ml2rec.lifecycle import app_gaps
 from ml2rec.reader import Recording, VideoStream
 
 
@@ -908,7 +909,7 @@ def test_tells_a_camera_that_the_file_did_not_wait_for(synthetic, monkeypatch):
     assert "PASS: the file did not wait for rgb_mr's camera to close (2 s)" in found.messages
 
 
-OFF_S = (1.0, 2.2)  # the headset off the head, from the start of the calibration stream
+OFF_S = (0.4, 1.6)  # the headset off the head, before the app's gaps in the synthetic file
 
 
 def off_the_head(monkeypatch, synthetic):
@@ -988,3 +989,37 @@ def test_a_gaze_gap_off_the_head_is_expected(synthetic, monkeypatch, off):
     else:
         assert r.gap_drops > 60 and r.expected_gaps == 0
         assert r.status == "FAIL"
+
+
+def pause_of(synthetic):
+    rec = Recording(synthetic)
+    return next(g for g in app_gaps(rec) if g.what == "pause")
+
+
+@pytest.mark.parametrize("in_the_pause", [True, False])
+def test_samples_missing_while_the_app_was_paused_are_an_expected_gap(
+    synthetic, monkeypatch, in_the_pause
+):
+    pause = pause_of(synthetic)
+    shift = 0 if in_the_pause else -1_300_000_000  # as long, earlier, outside every gap
+
+    def drop(t):
+        time = t["capture_timestamp_ns"]
+        return (time > pause.begin_ns + shift) & (time < pause.end_ns + shift)
+
+    without_samples(monkeypatch, "head_pose", drop)
+    found = check(synthetic)
+    r = {s.label: s for s in found.streams}["head_pose"]
+    if in_the_pause:
+        assert (r.status, r.gap_drops, r.expected_gaps) == ("PASS", 0, 1), r.messages
+        assert "PASS: the app was paused for 0.2 s: an expected gap" in found.messages
+    else:
+        assert r.gap_drops >= 5 and r.expected_gaps == 0
+
+
+def test_a_stream_that_ends_at_a_pause_that_lasts_to_the_end_passes(synthetic, monkeypatch):
+    with_table(monkeypatch, "events", lambda t: keep(t, np.asarray(t["name"]) != "resume"))
+    pause = pause_of(synthetic)
+    without_samples(monkeypatch, "head_pose", lambda t: t["capture_timestamp_ns"] > pause.begin_ns)
+    r = result(synthetic, "head_pose")
+    assert not any("before the recording" in m for m in r.messages), r.messages

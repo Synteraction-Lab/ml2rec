@@ -6,8 +6,9 @@ Each stream with a known rate is checked for gaps (a gap longer than gap_factor 
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
 Video fails under 29.5 of 30 frames/s. Clips under a minute have looser limits.
 A few single samples that the eye tracker skipped, or that the IMU repeated in place of a new one,
-are listed and pass. While the headset is off the head, the eye tracker's missing samples are
-expected gaps, counted apart from drops, and its unusable gaze is not judged.
+are listed and pass. Samples missing while the app was paused or out of focus are expected gaps,
+counted apart from drops; so are the eye tracker's while the headset was off the head, and its
+unusable gaze there is not judged.
 Video is decoded in a sample of its keyframe groups, or all of it on request.
 A clock that steps against the recording's own is a warning.
 A stream that recorded nothing, misses the start or the end of the recording, or holds mostly blank
@@ -27,8 +28,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .events import recorder_events
-from .lifecycle import covered_ns, inside, merged, not_worn
+from .events import recorder_events, states
+from .lifecycle import app_gaps, covered_ns, inside, merged, not_worn
 from .reader import Recording
 from .resolver import load_registry
 from .sync import head_tracked
@@ -206,11 +207,9 @@ def _valid_masks(rec: Recording, label: str) -> dict[str, tuple[np.ndarray, str]
     return {}
 
 
-def _check_validity(
-    rec: Recording, label: str, r: StreamResult, thresholds: dict, expected: np.ndarray
-) -> None:
-    """`expected`: times (from `merged`) where the stream need give nothing usable."""
-    judged = ~inside(_times(rec, label), expected)
+def _check_validity(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
+    off = merged(not_worn(rec) if label in EYE_TRACKER else [])
+    judged = ~inside(_times(rec, label), off)
     for name, (ok, what) in _valid_masks(rec, label).items():
         if not np.any(judged):
             continue
@@ -426,9 +425,22 @@ def _check_pictures(
         r.flag("WARN", message)
 
 
+# The clocks' pairs at a pause or a resume come this soon after it, besides those once a second.
+GAP_PAIR_NS = 50_000_000
+
+
+def _gap_pairs(rec: Recording, t: np.ndarray) -> np.ndarray:
+    """Which of a time stream's pairs were written for a pause or a resume."""
+    edges = np.asarray([s.t_ns for s in states(rec) if s.name in ("pause", "resume")], np.int64)
+    if len(edges) == 0:
+        return np.zeros(len(t), bool)
+    after = t[:, None] - edges[None, :]
+    return np.any((after >= 0) & (after < GAP_PAIR_NS), axis=1)
+
+
 def _expected(rec: Recording, label: str) -> np.ndarray:
     """The times (from `merged`) where the stream need give nothing, or nothing usable."""
-    return merged(not_worn(rec) if label in EYE_TRACKER else [])
+    return merged(app_gaps(rec) + (not_worn(rec) if label in EYE_TRACKER else []))
 
 
 def check_stream(
@@ -491,14 +503,15 @@ def check_stream(
         r.out_of_order = int(np.sum(np.diff(t) < 0))
     if r.out_of_order:
         r.flag("FAIL", f"{r.out_of_order} samples out of time order")
+    if label.startswith("time_"):
+        steady = steady[~_gap_pairs(rec, steady)]
     unique, first = np.unique(steady, return_index=True)
     r.unique_samples = len(unique)
     if len(unique) < len(steady):
         r.flag("WARN", f"{len(steady) - len(unique)} repeated timestamps (same sample read twice)")
     r.nominal_rate_hz = rate
-    active_s = r.duration_s - int(covered_ns(t[0], t[-1], cover)[0]) * 1e-9
-    if active_s > 0:
-        r.measured_rate_hz = (len(unique) - 1) / active_s
+    if r.duration_s > 0:
+        r.measured_rate_hz = (len(unique) - 1) / r.duration_s
     if rate and len(unique) > 1:
         period = 1e9 / rate
         gaps = np.diff(unique)
@@ -507,9 +520,11 @@ def check_stream(
         explained = (gaps > factor * period) & (covered > 0)
         r.expected_gaps = int(np.sum(explained))
         r.expected_gap_s = float(np.sum(covered[explained])) * 1e-9
-        gaps = gaps - covered
-        long = gaps > factor * period
-        missing = np.rint(gaps / period).astype(np.int64) - 1
+        if r.duration_s > r.expected_gap_s:  # the rate while it was expected to give samples
+            r.measured_rate_hz = (len(unique) - 1) / (r.duration_s - r.expected_gap_s)
+        unexplained = gaps - covered
+        long = unexplained > factor * period
+        missing = np.rint(unexplained / period).astype(np.int64) - 1
         r.gap_drops = int(np.sum(missing[long]))
         at = t[first]
         r.gaps = [
@@ -534,7 +549,7 @@ def check_stream(
         long_enough = r.duration_s >= thresholds["video_rate_min_s"]
         if s.is_video and long_enough and r.measured_rate_hz < lowest:
             r.flag("FAIL", f"{r.measured_rate_hz:.2f} frames/s, the limit is {lowest:.2f}")
-        median = float(np.median(gaps))
+        median = float(np.median(gaps[~explained] if np.any(~explained) else gaps))
         error = abs(median - period) / period
         if error > thresholds["rate_tolerance"]:
             r.flag(
@@ -549,7 +564,7 @@ def check_stream(
         if dropped > (thresholds["video_edge_drops"] if at_an_end else 0):
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
     if not s.is_imu:
-        _check_validity(rec, label, r, thresholds, cover)
+        _check_validity(rec, label, r, thresholds)
     if label == "eye_gaze":
         _report_off_the_head(rec, r)
     _report_rates(rec, label, r, thresholds)
@@ -606,6 +621,12 @@ def check(
     if not clean:
         messages.append("FAIL: the recording was not stopped cleanly, so its end is missing")
         status = "FAIL"
+    for what, said in (("pause", "paused"), ("focus_lost", "out of focus")):
+        gaps = [g for g in app_gaps(rec) if g.what == what]
+        if gaps:
+            times = f" ({len(gaps)} times)" if len(gaps) > 1 else ""
+            total = sum(g.duration_s for g in gaps)
+            messages.append(f"PASS: the app was {said} for {total:.1f} s{times}: an expected gap")
     for event in recorder_events(rec):
         if event.name == "camera_still_closing":
             stream, waited = event.payload["stream"], event.payload["waited_s"]

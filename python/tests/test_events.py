@@ -25,7 +25,8 @@ def test_pairs_spans_and_keeps_open_ones(synthetic):
 
 
 def test_reads_states(synthetic):
-    assert [s.name for s in states(Recording(synthetic))] == ["focus_lost"]
+    names = [s.name for s in states(Recording(synthetic))]
+    assert names == ["focus_lost", "focus_gained", "pause", "resume"]
 
 
 def test_the_synthetic_recorder_did_nothing_of_note(synthetic):

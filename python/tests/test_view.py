@@ -254,7 +254,8 @@ def test_calibration_and_events(rec, show):
     assert trial["StateChange:state"] == [["trial"], [""]]
     assert np.diff(trial["t"]) == [10**9]
     assert out["/states/span/open"]["StateChange:state"] == [["open"]]
-    assert out["/states/app"]["StateChange:state"] == [["focus_lost"]]
+    states = [["focus_lost"], ["focus_gained"], ["pause"], ["resume"]]
+    assert out["/states/app"]["StateChange:state"] == states
     text = [row[0] for row in out["/events"]["TextLog:text"]]
     assert text == [
         'mark second {"n": 1}',
@@ -264,6 +265,9 @@ def test_calibration_and_events(rec, show):
         "begin open",
         "app focus_lost",
         'mark second {"n": 1}',
+        "app focus_gained",
+        "app pause",
+        "app resume",
     ]
 
 
