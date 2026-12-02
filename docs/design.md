@@ -612,7 +612,7 @@ Open decisions show the current recommendation in brackets.
    - **Typed app streams:** `RegisterStream(schema)` declares fields (name, type, unit) at runtime and becomes its own VRS stream through `ManualDataLayout`, with the same no-allocation write path as the built-in low-rate streams.
    - **Timing:** `t_ns` defaults to now (MONOTONIC). Events tied to what the wearer sees, such as stimulus onsets, should pass `Clock.PredictedDisplayTimeNs`, the time the frame actually appears.
    - **Storage:** marks and spans go to an `EventRecordableClass` stream. A payload is serialised only when the app passes one.
-   - **Positions:** marks, spans and app streams that carry positions or poses give them in Unity coordinates; the library converts them to OpenXR `world` before they are stored (decision 21).
+   - **Positions:** an app converts a position from Unity's coordinates to OpenXR `world` with `WorldSpace.TryFromUnity` before it puts it in a mark, a span or an app stream (decision 21).
    - A trial helper (`BeginTrial`, `Response`, ...) is left to study packages built on spans.
 9. **External sync with other devices** (EEG, a laptop, a second headset). **Settled 2026-11-29: required, but not in v0.1.**
    - **v0.1** defines the time-pair stream: Aria's `TimeSyncMetadata` layout, `TimeRecordableClass`, one instance per clock domain, with the domain in a stream tag. Only the local 1 Hz anchors write to it (MONOTONIC ↔ BOOTTIME, XrTime, Unity time, UTC). The reader already converts between domains by interpolating between bracketing pairs, so external sources add writers, not format changes.
@@ -662,10 +662,11 @@ Open decisions show the current recommendation in brackets.
    - the longer encoder wait.
 
    The registry, presets, events and the other v0.1 work follow. Image sensors, audio and the remaining streams keep their later milestones.
-21. **The `world` space: OpenXR everywhere.** **Direction settled 2026-12-01;** to be confirmed on the headset before it is built.
+21. **The `world` space: OpenXR everywhere.** **Direction settled 2026-12-01.** Built 2026-12-03, tested against a fake runtime only. Still to check on the headset: which space the runtime makes (Unbounded with the extension, Local without), what a recentre announces (its type, time and link) and what poses near it look like, whether an app's space and `world` stay fixed to each other between changes, and whether each frame's link between `world` and `mlworld` holds while the head moves.
    - `world` is an OpenXR reference space that the library creates itself: Unbounded if the runtime offers it, else Local. The file says which one.
    - The app's space is recorded as a transform to `world`, at the start and at every change, and every change event of `world` itself (a recentre) is recorded too. Data an app logged in Unity coordinates outside the API can then still be converted offline.
-   - Unity coordinates are converted in one place (Unity world, to tracking space through the XR Origin, to OpenXR axes, to `world`). Nothing is stored in Unity axes.
+   - Unity coordinates are converted in one place (Unity world, to tracking space through the XR Origin, to OpenXR axes, to `world`): `WorldSpace.TryFromUnity`, which apps call before they record a position. Nothing is stored in Unity axes.
+   - The live gaze an app gets stays in Unity's tracking space, put there through the same link.
    - Two things cannot be OpenXR: the camera pose, which comes from Magic Leap's perception API in `mlworld` and is linked to `world` per frame (decision 18), and the MLTime of Camera2, which is a clock of its own and is converted at capture.
    - Rejected: using whatever space the app hands over. OpenXR cannot tell which kind of space that is, and a swap would make poses jump in the middle of a file.
 22. **The time of an IMU batch.** **Settled 2026-12-01, revised 2026-12-02.**

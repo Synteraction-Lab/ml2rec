@@ -88,8 +88,8 @@ with:
 
 ## Known gaps
 
-- Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not the
-  OpenXR app space the gaze and head pose use. Relating the two comes later.
+- Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not `world`,
+  the OpenXR space the gaze and head pose use. Each frame records the head in both, which links them.
 - `gc_allocated_bytes` is the managed heap size, read once a second, not an allocation counter. Unity and its packages
   allocate about 1 KB per frame by themselves, so it is never flat; `mode heap` tests the recorder's
   own calls.
