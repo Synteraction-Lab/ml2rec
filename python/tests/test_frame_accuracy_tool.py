@@ -8,7 +8,13 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")  # the device tools need OpenCV; the package does not
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/device"))
-from frame_accuracy import counts, fit_timecode, read_markers, timecode_passes  # noqa: E402
+from frame_accuracy import (  # noqa: E402
+    counts,
+    find_recording,
+    fit_timecode,
+    read_markers,
+    timecode_passes,
+)
 from timecode_page import DICTIONARY, PERIOD, marker_ids  # noqa: E402
 
 RNG = np.random.default_rng(3)
@@ -63,3 +69,21 @@ def test_frames_one_frame_late_fail():
     fit = fit_timecode(readings(t_s - late, 5.0), t_s)
     assert fit["step_ms"] > 30
     assert not timecode_passes(fit)
+
+
+def test_finds_the_recording_of_a_run(tmp_path):
+    (tmp_path / "recording.vrs").touch()
+    assert find_recording(tmp_path) == tmp_path / "recording.vrs"
+
+
+def test_finds_the_recording_in_a_session_folder(tmp_path):
+    session = tmp_path / "20260102T030405Z_app_test"
+    session.mkdir()
+    (session / "recording.vrs").touch()
+    (tmp_path / "raw_rgb_cv").mkdir()
+    assert find_recording(tmp_path) == session / "recording.vrs"
+
+
+def test_says_when_there_is_no_recording(tmp_path):
+    with pytest.raises(SystemExit):
+        find_recording(tmp_path)

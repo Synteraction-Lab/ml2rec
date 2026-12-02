@@ -122,13 +122,24 @@ def timecode_passes(fit: dict) -> bool:
     )
 
 
+def find_recording(device: Path) -> Path:
+    """The run's recording: `recording.vrs` in the device folder, or in the session folder there."""
+    direct = device / "recording.vrs"
+    if direct.exists():
+        return direct
+    found = sorted(device.glob("*/recording.vrs"))
+    if len(found) != 1:
+        raise SystemExit(f"{device}: expected one recording, found {[str(f) for f in found]}")
+    return found[0]
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("run")
     p.add_argument("--label", default="rgb_cv")
     a = p.parse_args()
     device = Path(a.run) / "device"
-    rec = Recording(device / "recording.vrs")
+    rec = Recording(find_recording(device))
     video = rec.video(a.label)
     ok = True
 
