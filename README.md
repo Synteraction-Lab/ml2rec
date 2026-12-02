@@ -70,11 +70,11 @@ image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
 ## Roadmap
 
 **v0.1**
-- [ ] Gaze projected onto video (built in Python; the recording format change it needs is in progress)
+- [ ] Gaze projected onto video (built; its accuracy is not yet measured on the headset)
 - [x] Stream resampling and sync in Python
 - [x] Presets
-- [ ] Inspector configuration
-- [ ] Event API and live data access for your app
+- [x] Inspector configuration
+- [x] Event API and live data access for your app
 - [x] Full Rerun viewer and MP4 export
 
 **Later**

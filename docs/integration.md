@@ -9,8 +9,9 @@ This guide takes a Unity app from nothing to a recording that you read in Python
   Magic Leap 2 as Magic Leap's own guide describes.
 - Build the native library once: `unity/build_native.sh`. It needs the Android NDK that Unity ships and the
   Magic Leap C SDK (`native/AGENTS.md` says where).
-- Add the package from `unity/Packages/io.github.frostyalien.ml2rec`, by path or by git URL with
-  `?path=unity/Packages/io.github.frostyalien.ml2rec`. It brings Unity's Newtonsoft JSON package with it.
+- Add the package by path, from `unity/Packages/io.github.frostyalien.ml2rec` in the checkout where you built
+  the library. A git URL does not work yet: the library is built into your checkout and is not in git. The
+  package brings Unity's Newtonsoft JSON package with it.
 - In *Project Settings > XR Plug-in Management > OpenXR*, enable the features *Magic Leap 2* and
   *ml2rec recorder*. The second hands the runtime to the recorder and asks for the extensions it needs.
 
@@ -28,6 +29,9 @@ Every recording also has the clocks' time pairs, the app's frames, device status
 recorder's own statistics.
 
 ```csharp
+using Ml2Rec;
+using Ml2Rec.Native;   // Status, StreamStats, StreamState, Health
+
 var config = RecordingConfig.FromPreset("cv_mr")
     .Disable(Streams.RgbMr)                     // no mixed reality view
     .Set(Streams.HeadPose, "rate_hz", 120)
@@ -74,9 +78,12 @@ first. The file is synced to the disk every second.
 Stop on a background thread so the app keeps drawing, then free the recorder:
 
 ```csharp
-await recorder.StopAsync();    // or recorder.DiscardAsync() to delete everything
+await recorder.StopAsync();    // or recorder.DiscardAsync() to delete everything, also after a stop
 recorder.Dispose();
 ```
+
+The driver also stops the recording when the app quits. The recorder runs on the headset only: in the
+Editor `new Recorder()` throws `PlatformNotSupportedException`.
 
 One recording at a time. Keep the headset awake while recording (`Screen.sleepTimeout =
 SleepTimeout.NeverSleep`): a sleep stops the cameras.
@@ -125,7 +132,7 @@ cannot come back in this recording.
 pip install -e "python[view]"
 ml2rec check <session>/recording.vrs           # PASS, WARN or FAIL; details in <session>/derived/check
 ml2rec view <session>/recording.vrs --save view.rrd
-ml2rec export <session>/recording.vrs           # each stream as a table
+ml2rec export <session>/recording.vrs           # each stream as a table, in <session>/derived/tables
 ```
 
 ```python
