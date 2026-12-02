@@ -164,3 +164,28 @@ TEST(FrameMatcher, CountsTheFramesThatDoNotFit) {
   m.finish();
   expectCounts(c, 300, 0, 300);
 }
+
+TEST(FrameMatcher, CountsAFrameOnceWhoseMetadataWasPushedOut) {
+  StreamCounters c;
+  FrameMatcher m(c);
+  for (int64_t t = 0; t < 257; ++t) m.captured(t, meta(t + 1));
+  FrameMeta out;
+  EXPECT_FALSE(m.take(0, &out, milliseconds(2000)));  // and without waiting for it
+  for (int64_t t = 1; t < 257; ++t) {
+    ASSERT_TRUE(m.take(t, &out, kNoWait));
+    write(c);
+  }
+  m.finish();
+  expectCounts(c, 257, 256, 1);
+}
+
+TEST(FrameMatcher, CountsAFrameOnceWhoseMetadataComesLaterThanItsHistory) {
+  StreamCounters c;
+  FrameMatcher m(c);
+  FrameMeta out;
+  for (int64_t t = 1; t <= 65; ++t) EXPECT_FALSE(m.take(t, &out, kNoWait));
+  m.captured(1, meta(1));
+  m.captured(65, meta(65));
+  m.finish();
+  expectCounts(c, 65, 0, 65);
+}

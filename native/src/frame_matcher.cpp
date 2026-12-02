@@ -1,11 +1,27 @@
 #include "frame_matcher.h"
 
+#include <algorithm>
+
 namespace ml2rec {
 
-void FrameMatcher::push(int64_t ptsUs, const FrameMeta& meta) {
-  if (pending_.push({ptsUs, meta})) {
-    drop(1);  // the encoder never produced the oldest
+void FrameMatcher::settle(int64_t ptsUs) {
+  if (settled_.full()) {
+    forgottenUs_ = std::max(forgottenUs_, settled_.front());
   }
+  settled_.push(ptsUs);
+}
+
+bool FrameMatcher::counted(int64_t ptsUs) {
+  return settled_.remove(ptsUs) || ptsUs <= forgottenUs_;
+}
+
+void FrameMatcher::push(int64_t ptsUs, const FrameMeta& meta) {
+  if (pending_.full()) {
+    settle(pending_.front().ptsUs);  // the encoder has not produced the oldest yet, and may never
+    pending_.pop();
+    drop(1);
+  }
+  pending_.push({ptsUs, meta});
 }
 
 void FrameMatcher::add(int64_t ptsUs, const FrameMeta& meta) {
@@ -19,8 +35,8 @@ void FrameMatcher::add(int64_t ptsUs, const FrameMeta& meta) {
 void FrameMatcher::captured(int64_t ptsUs, const FrameMeta& meta) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (unmatched_.remove(ptsUs)) {
-      return;  // already counted when its encoded frame was dropped
+    if (counted(ptsUs)) {
+      return;  // when its encoded frame was dropped
     }
     counters_.framesIn++;
     push(ptsUs, meta);
@@ -35,6 +51,9 @@ void FrameMatcher::lost() {
 
 bool FrameMatcher::take(int64_t ptsUs, FrameMeta* out, std::chrono::milliseconds timeout) {
   std::unique_lock<std::mutex> lock(mutex_);
+  if (counted(ptsUs)) {
+    return false;  // when its metadata was pushed out
+  }
   const auto find = [&] {
     while (!pending_.empty() && pending_.front().ptsUs < ptsUs) {
       pending_.pop();
@@ -45,7 +64,7 @@ bool FrameMatcher::take(int64_t ptsUs, FrameMeta* out, std::chrono::milliseconds
   if (!added_.waitForNs(lock, std::chrono::nanoseconds(timeout).count(), find)) {
     counters_.framesIn++;
     drop(1);
-    unmatched_.push(ptsUs);
+    settle(ptsUs);
     return false;
   }
   *out = pending_.front().meta;

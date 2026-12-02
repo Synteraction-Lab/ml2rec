@@ -1,10 +1,15 @@
 // Pairs each encoded frame with the metadata of the capture it came from, and keeps a stream's
 // counters balanced: once finish() has run, frames in = frames written + frames dropped.
+//
+// Each picture is counted once. A picture counted as dropped with one half missing (its metadata
+// pushed out, or its frame given up on) is remembered while it is among the last 64, so that its
+// other half is not counted again. A half that comes later than that is not counted at all.
 #pragma once
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 
 #include "fixed_queue.h"
@@ -27,7 +32,7 @@ class FrameMatcher {
 
   // Finds the metadata of an encoded frame, waiting up to `timeout` for it. Frames captured before
   // it were skipped by the encoder and count as dropped. Without metadata the frame cannot be
-  // stamped: it counts as in and dropped, and false is returned.
+  // stamped: it counts as in and dropped, unless it was counted already, and false is returned.
   bool take(int64_t ptsUs, FrameMeta* out, std::chrono::milliseconds timeout);
 
   // No more encoded frames will come: what is still waiting was dropped.
@@ -40,13 +45,18 @@ class FrameMatcher {
   };
   void push(int64_t ptsUs, const FrameMeta& meta);
   void drop(size_t n) { counters_.framesDropped += n; }
+  // A picture counted as dropped whose other half may still come. Holds mutex_.
+  void settle(int64_t ptsUs);
+  // Whether a half of this picture was counted already. Holds mutex_.
+  bool counted(int64_t ptsUs);
 
   StreamCounters& counters_;
   std::mutex mutex_;
   MonotonicCondition added_;
   // Fixed: frames are added on camera callback threads, which must not allocate.
   FixedQueue<Pending, 256> pending_;
-  FixedQueue<int64_t, 64> unmatched_;  // frames take() gave up on; their results may still arrive
+  FixedQueue<int64_t, 64> settled_;
+  int64_t forgottenUs_ = std::numeric_limits<int64_t>::min();  // the newest no longer in settled_
 };
 
 }  // namespace ml2rec
