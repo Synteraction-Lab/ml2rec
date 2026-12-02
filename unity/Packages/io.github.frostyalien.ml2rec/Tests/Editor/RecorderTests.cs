@@ -45,7 +45,7 @@ namespace Ml2Rec.Tests
             Assert.IsTrue(recorder.IsRunning);
             recorder.Stop();
             Assert.AreEqual("complete", (string)Sidecar(recorder.FolderPath)["status"]);
-            Assert.AreEqual("imu", (string)Sidecar(recorder.FolderPath)["streams"][0]["label"]);
+            Assert.AreEqual("imu", (string)Sidecar(recorder.FolderPath)["recordings"][0]["streams"][0]["label"]);
             recorder.Dispose();
             CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
         }
@@ -147,7 +147,7 @@ namespace Ml2Rec.Tests
                 Assert.IsFalse(ends[0].Resumed);
                 JObject info = Sidecar(recorder.FolderPath);
                 Assert.AreEqual("ended_by_sleep", (string)info["status"]);
-                Assert.AreEqual(61.25, (double)info["asleep_s"], 1e-9);
+                Assert.AreEqual(61.25, (double)info["recordings"][0]["asleep_s"], 1e-9);
                 CollectionAssert.AreEqual(new[] { "start", "pause", "resume", "stop_after_sleep" }, fake.Lifecycle);
             }
             finally
@@ -156,6 +156,99 @@ namespace Ml2Rec.Tests
                 recorder.Dispose();
             }
             CollectionAssert.AreEqual(new[] { "start", "pause", "resume", "stop_after_sleep", "destroy" }, fake.Lifecycle);
+        }
+
+        // A recorder of two files, the second after a sleep, whose sessions are first and second.
+        Recorder SleptAndWentOn(FakeSession first, FakeSession second, RecorderDriver driver, List<SleepEnd> ends)
+        {
+            var recorder = new Recorder(first, () => second);
+            recorder.SetConsent(Consent.Obtained, "p");
+            recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+            Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
+            driver.Recorder = recorder;
+            driver.EndedBySleep += ends.Add;
+            Call(driver, "OnApplicationPause", true);
+            Call(driver, "OnApplicationPause", false);
+            Assert.IsTrue(recorder.StopAsync().Wait(5000));
+            Call(driver, "Update");
+            return recorder;
+        }
+
+        [Test]
+        public void WithResumeAfterSleepASleepGoesOnInTheNextFile()
+        {
+            var first = new FakeSession { AsleepNs = 61_250_000_000 };
+            var second = new FakeSession();
+            var go = new UnityEngine.GameObject("driver");
+            Recorder recorder = null;
+            try
+            {
+                var ends = new List<SleepEnd>();
+                recorder = SleptAndWentOn(first, second, go.AddComponent<RecorderDriver>(), ends);
+                Assert.IsTrue(recorder.IsRunning);
+                Assert.AreEqual(1, ends.Count);
+                Assert.IsTrue(ends[0].Resumed);
+                Assert.AreEqual(Path.Combine(recorder.FolderPath, "recording_2.vrs"), second.Path);
+                Assert.AreEqual(first.Config, second.Config);
+                Assert.AreEqual("recording.vrs", second.Tags["continues_file"]);
+                foreach (string tag in new[] { "consent", "protocol_id", "app_id", "requested_config_json" })
+                    Assert.AreEqual(first.Tags[tag], second.Tags[tag], tag);
+                Assert.IsFalse(first.Tags.ContainsKey("continues_file"));
+                JObject info = Sidecar(recorder.FolderPath);
+                Assert.AreEqual("recording", (string)info["status"]);
+                Assert.AreEqual("ended_by_sleep", (string)info["recordings"][0]["status"]);
+                Assert.AreEqual("recording.vrs", (string)info["recordings"][1]["continues"]);
+                recorder.Stop();
+                Assert.AreEqual("complete", (string)Sidecar(recorder.FolderPath)["status"]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder?.Dispose();
+            }
+            CollectionAssert.AreEqual(new[] { "start", "pause", "resume", "stop_after_sleep", "destroy" }, first.Lifecycle);
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, second.Lifecycle);
+        }
+
+        [Test]
+        public void WithoutResumeAfterSleepASleepEndsTheRecording()
+        {
+            var first = new FakeSession { AsleepNs = 1_000_000_000 };
+            var second = new FakeSession();
+            var recorder = new Recorder(first, () => second);
+            recorder.SetConsent(Consent.Obtained, "p");
+            recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).Resolve());
+            recorder.StartSession(root, "x");
+            recorder.Pause();
+            recorder.Resume();
+            Assert.IsTrue(recorder.StopAsync().Wait(5000));
+            Assert.IsFalse(recorder.IsRunning);
+            Assert.IsTrue(recorder.TakeSleepEnd(out SleepEnd end));
+            Assert.IsFalse(end.Resumed);
+            CollectionAssert.IsEmpty(second.Lifecycle);
+            recorder.Dispose();
+        }
+
+        [Test]
+        public void ALiveFrameGoesBackToTheFileItCameFrom()
+        {
+            var first = new FakeSession { AsleepNs = 1_000_000_000, LiveFrames = true };
+            var second = new FakeSession { LiveFrames = true };
+            var recorder = new Recorder(first, () => second);
+            recorder.SetConsent(Consent.Obtained, "p");
+            recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+            recorder.StartSession(root, "x");
+            Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame frame));
+            recorder.Pause();
+            recorder.Resume();
+            Assert.IsTrue(recorder.StopAsync().Wait(5000));
+            Assert.IsTrue(recorder.IsRunning);
+            recorder.Dispose();
+            Assert.IsFalse(first.Destroyed);
+            frame.Dispose();
+            Assert.AreEqual(0, first.Held);
+            Assert.AreEqual(0, first.BadReleases + second.BadReleases);
+            Assert.IsTrue(first.Destroyed && second.Destroyed);
         }
 
         [Test]
@@ -364,12 +457,25 @@ namespace Ml2Rec.Tests
             lock (Lifecycle) Lifecycle.Add(call);
         }
 
-        public int SetTag(string key, string value) => 0;
-        public int Configure(string json) => 0;
+        public readonly Dictionary<string, string> Tags = new Dictionary<string, string>();
+        public string Config, Path;
+
+        public int SetTag(string key, string value)
+        {
+            Tags[key] = value;
+            return 0;
+        }
+
+        public int Configure(string json)
+        {
+            Config = json;
+            return 0;
+        }
 
         public int Start(string vrsPath)
         {
             Note("start");
+            Path = vrsPath;
             return 0;
         }
 

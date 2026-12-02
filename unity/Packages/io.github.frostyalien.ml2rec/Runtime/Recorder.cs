@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -15,7 +16,16 @@ namespace Ml2Rec
     /// </summary>
     public sealed unsafe class Recorder : IDisposable
     {
-        readonly INativeSession native;
+        // The file being recorded; after a sleep with ResumeAfterSleep, the next one's. Those before are in ended.
+        volatile INativeSession native;
+        readonly List<INativeSession> ended = new List<INativeSession>();
+        readonly Func<INativeSession> nextSession;
+        // What every file of the recording gets.
+        readonly Dictionary<string, string> tags = new Dictionary<string, string>();
+        string configJson;
+        bool resumeAfterSleep;
+        string firstPath, path;
+        int files;
         // The any-thread calls under way; Closed is added when Dispose begins, which then waits for them.
         int calls;
         const int Closed = int.MinValue;
@@ -52,12 +62,29 @@ namespace Ml2Rec
             using (AndroidJavaObject context = UnityEngine.Android.AndroidApplication.currentContext.Call<AndroidJavaObject>("getApplicationContext"))
                 NativeMethods.ml2rec_android_set_context(AndroidJNI.GetJavaVM(), context.GetRawObject());
 #endif
-            Check(NativeSession.Create(out native), "create");
+            native = CreateSession();
+            nextSession = CreateSession;
         }
 
-        internal Recorder(INativeSession native) => this.native = native;
+        static INativeSession CreateSession()
+        {
+            int status = NativeSession.Create(out INativeSession session);
+            if (status != 0) throw new InvalidOperationException($"ml2rec create: {(Status)status} {session.LastError()}");
+            return session;
+        }
 
-        public void SetTag(string key, string value) => Check(native.SetTag(key, value), "set_tag");
+        // `next` makes the session of each file after a sleep.
+        internal Recorder(INativeSession native, Func<INativeSession> next = null)
+        {
+            this.native = native;
+            nextSession = next;
+        }
+
+        public void SetTag(string key, string value)
+        {
+            Check(native.SetTag(key, value), "set_tag");
+            tags[key] = value;
+        }
 
         /// <summary>The streams to record. Once, before Start. Throws a ConfigException with every mistake.</summary>
         public ResolvedConfig Configure(RecordingConfig config)
@@ -77,6 +104,8 @@ namespace Ml2Rec
             SetTag("os_version", SystemInfo.operatingSystem);
             SetTag("device_id", SystemInfo.deviceUniqueIdentifier);
             Check(native.Configure(config.Json), "configure");
+            configJson = config.Json;
+            resumeAfterSleep = config.ResumeAfterSleep;
         }
 
         /// <summary>
@@ -126,6 +155,8 @@ namespace Ml2Rec
             var status = (Status)native.Start(vrsPath);
             if (status == Status.IO || status == Status.State || status == Status.InvalidArg || status == Status.Internal)
                 throw new InvalidOperationException($"start: {status} {native.LastError()}");
+            firstPath = path = vrsPath;
+            files = 1;
             running = true;
             return status;
         }
@@ -224,8 +255,9 @@ namespace Ml2Rec
         }
 
         /// <summary>
-        /// The app resumed. After a sleep of the headset the recording ends: the file is closed on a background thread
-        /// without waiting for the cameras, and TakeSleepEnd tells it once it is.
+        /// The app resumed. After a sleep of the headset the file ends: it is closed on a background thread without
+        /// waiting for the cameras, and, with ResumeAfterSleep, the recording goes on in the next file. TakeSleepEnd
+        /// tells it once that is done.
         /// </summary>
         internal void Resume()
         {
@@ -250,9 +282,55 @@ namespace Ml2Rec
                 int status = native.StopAfterSleep();
                 bool closed = status == (int)Status.Ok && !FileFailed;
                 folder?.Write(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
-                lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, false);
-                Check(status, "stop after a sleep");
+                bool resumed = resumeAfterSleep && GoOn();
+                lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
+                if (!resumed) Check(status, "stop after a sleep");
             });
+        }
+
+        // Starts the next file, configured and tagged as the first, and tagged as going on from the one before. False if
+        // it does not start.
+        bool GoOn()
+        {
+            string before = System.IO.Path.GetFileName(path);
+            string next = folder != null
+                ? System.IO.Path.Combine(folder.Path, SessionFolder.FileName(files + 1))
+                : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(firstPath),
+                    System.IO.Path.GetFileNameWithoutExtension(firstPath) + "_" + (files + 1) + System.IO.Path.GetExtension(firstPath));
+            INativeSession session = null;
+            try
+            {
+                session = nextSession();
+                foreach (KeyValuePair<string, string> tag in tags) Expect(session, session.SetTag(tag.Key, tag.Value), "set_tag");
+                Expect(session, session.SetTag("continues_file", before), "set_tag");
+                Expect(session, session.Configure(configJson), "configure");
+                folder?.Begin(System.IO.Path.GetFileName(next), before);
+                var status = (Status)session.Start(next);
+                if (status == Status.IO || status == Status.State || status == Status.InvalidArg || status == Status.Internal)
+                    throw new InvalidOperationException($"start: {status} {session.LastError()}");
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("ml2rec: the recording does not go on after the sleep: " + e.Message);
+                if (folder != null && folder.Current == System.IO.Path.GetFileName(next)) folder.Write("failed");
+                session?.Destroy();
+                return false;
+            }
+            lock (leaseLock)
+            {
+                ended.Add(native);
+                native = session;
+            }
+            path = next;
+            ++files;
+            FileFailed = false;
+            running = true;
+            return true;
+        }
+
+        static void Expect(INativeSession session, int status, string what)
+        {
+            if (status != 0) throw new InvalidOperationException($"{what}: {(Status)status} {session.LastError()}");
         }
 
         /// <summary>How a sleep ended the recording, once its file is closed; once. RecorderDriver raises EndedBySleep with it.</summary>
@@ -392,12 +470,14 @@ namespace Ml2Rec
             try
             {
                 NativeLiveFrame n;
+                INativeSession session;
                 lock (leaseLock)
                 {
-                    if (native.AcquireLiveFrame(&n) != (int)Status.Ok) return false;
+                    session = native;
+                    if (session.AcquireLiveFrame(&n) != (int)Status.Ok) return false;
                     ++leases;
                 }
-                frame = new LiveFrame(this, n);
+                frame = new LiveFrame(this, session, n);
                 return true;
             }
             finally
@@ -406,13 +486,22 @@ namespace Ml2Rec
             }
         }
 
-        internal void ReleaseFrame(ulong lease)
+        // To the session of the file the frame came from.
+        internal void ReleaseFrame(INativeSession session, ulong lease)
         {
             lock (leaseLock)
             {
-                if (native.ReleaseLiveFrame(lease) != (int)Status.Ok) return;
-                if (--leases == 0 && destroyWhenReturned) native.Destroy();
+                if (session.ReleaseLiveFrame(lease) != (int)Status.Ok) return;
+                if (--leases == 0 && destroyWhenReturned) DestroySessions();
             }
+        }
+
+        // Under leaseLock.
+        void DestroySessions()
+        {
+            foreach (INativeSession session in ended) session.Destroy();
+            ended.Clear();
+            native.Destroy();
         }
 
         /// <summary>What became of the live frames since the start. False without them, and once disposed.</summary>
@@ -469,6 +558,7 @@ namespace Ml2Rec
             {
                 // A failed stop is deleted all the same.
                 if (stop != null) Finish(stop);
+                foreach (INativeSession before in ended) before.Discard();
                 int status = native.Discard();
                 folder?.Delete();
                 Check(status, "discard");
@@ -519,7 +609,7 @@ namespace Ml2Rec
                 lock (leaseLock)
                 {
                     if (leases > 0) destroyWhenReturned = true;
-                    else native.Destroy();
+                    else DestroySessions();
                 }
             }
         }

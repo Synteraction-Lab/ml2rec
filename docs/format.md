@@ -34,11 +34,23 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 - **Tags.** File tags: `device_type` = `MagicLeap2`, `ml2rec_version`, `time_domain`, `config_json` (the document the session was
   configured with: its streams and options, why each was added, the outputs it supports),
   `requested_config_json` (what that was made from), `app_id`, `app_version`, `unity_version`, `os_version`,
-  `device_id` (Unity's `deviceUniqueIdentifier`), `consent` (`obtained` or `not_required`), `protocol_id`, and what the app
+  `device_id` (Unity's `deviceUniqueIdentifier`), `consent` (`obtained` or `not_required`), `protocol_id`, `continues_file` (in a file that goes on after a sleep of the headset: the name of the file before it, in the same folder), and what the app
   sets. Every stream has a `label` tag, which readers use to find it, a `source_clock` tag (`XR_TIME`,
   `MLTIME`, `MONOTONIC`, or `CALLER` for frames that the app brought), and tags for its frames and timestamp meaning.
 - IMU streams have the tags `raw_time_clock`, `timestamp_meaning` (what a record's time is) and `axes`.
 - `units_unverified` stream tags list fields whose units the SDK does not document yet.
+
+## The session folder
+
+`Recorder.StartSession` records into a folder named after the UTC time, the app and a label. It holds
+`recording.vrs` (with its parts `recording.vrs_1` and so on) and `session.json`. When a sleep of the headset
+ends the file and the session option `resume_after_sleep` is on, the recording goes on in `recording_2.vrs`,
+then `recording_3.vrs`, each with the tag `continues_file`. `session.json` (version 2) has the app, the
+preset, the label, `started_utc`, `status` (that of the last file), `files` (every file of the
+recordings) and `recordings`, one entry per file in order: `file`, `continues` (the file before, if any),
+`started_utc`, `stopped_utc`, `status` (`recording`, `complete`, `ended_by_sleep` or `failed`; a file left
+at `recording` was cut off), `asleep_s` after a sleep, `parts`, and `streams` with each stream's final
+counters.
 
 ## The RGB camera's model
 

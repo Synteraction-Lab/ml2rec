@@ -101,6 +101,16 @@ namespace Ml2Rec
             return this;
         }
 
+        /// <summary>
+        /// Whether a recording that a sleep of the headset ended goes on, once the headset wakes, in the next file of its
+        /// folder: recording_2.vrs, then recording_3.vrs and so on. Off by default: the recording ends.
+        /// </summary>
+        public RecordingConfig ResumeAfterSleep(bool on = true)
+        {
+            json["resume_after_sleep"] = on;
+            return this;
+        }
+
         public string ToJson() => json.ToString(Formatting.None);
 
         /// <summary>The streams to record, or a ConfigException with every mistake.</summary>
@@ -129,6 +139,8 @@ namespace Ml2Rec
         public double BytesPerSecond { get; }
         /// <summary>The hardware encoder's sessions it takes.</summary>
         public int EncoderSessions { get; }
+        /// <summary>Whether a recording that a sleep ended goes on in the next file of its folder.</summary>
+        public bool ResumeAfterSleep { get; }
 
         internal ResolvedConfig(string requested, JObject json)
         {
@@ -140,6 +152,7 @@ namespace Ml2Rec
             SupportedOutputs = json["outputs"]["supported"].Values<string>().ToArray();
             UnsupportedOutputs = ((JObject)json["outputs"]["unsupported"]).Properties().ToDictionary(p => p.Name, p => p.Value.Values<string>().ToArray());
             Warnings = json["warnings"].Values<string>().ToArray();
+            ResumeAfterSleep = (bool?)json["resume_after_sleep"] ?? false;
             foreach (JProperty stream in ((JObject)json["streams"]).Properties())
             {
                 JToken entry = Registry.Document["streams"][stream.Name];

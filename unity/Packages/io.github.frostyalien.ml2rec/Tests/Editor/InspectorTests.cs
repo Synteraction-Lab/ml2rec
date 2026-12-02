@@ -88,6 +88,14 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(120, (int)Inspector.OptionValue(json, Streams.HeadPose, "rate_hz"));
             Assert.AreEqual(1440, (int)Inspector.OptionValue(json, Streams.RgbCv, "width"));
             Assert.AreEqual("library", (string)Inspector.SessionValue(json, "main_camera_owner"));
+            Assert.AreEqual(false, (bool)Inspector.SessionValue(json, "resume_after_sleep"));
+        }
+
+        [Test]
+        public void RefusesToShowGoingOnAfterASleepThatIsNotOnOrOff()
+        {
+            Assert.AreEqual("resume_after_sleep: must be true or false", Inspector.Unreadable(Json("{'version': 1, 'resume_after_sleep': 'yes'}")));
+            Assert.IsNull(Inspector.Unreadable(Json("{'version': 1, 'resume_after_sleep': true}")));
         }
     }
 }

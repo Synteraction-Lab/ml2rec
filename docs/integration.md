@@ -94,6 +94,11 @@ as ended by a sleep (in the file and in `session.json`), and then tells your app
 driver.EndedBySleep += end => Debug.Log($"a sleep of {end.AsleepS:F0} s ended the recording");
 ```
 
+With `RecordingConfig.ResumeAfterSleep()` (`"resume_after_sleep": true` in JSON, a checkbox in the
+Inspector) the recording goes on instead, in `recording_2.vrs` of the same folder, then `recording_3.vrs`
+and so on: the same configuration and tags, and the tag `continues_file` naming the file before.
+`end.Resumed` says whether it did. Its counters start again from zero.
+
 One recording at a time. The driver keeps the headset awake while it records (`Screen.sleepTimeout`); a
 sleep forced with the power button still comes.
 

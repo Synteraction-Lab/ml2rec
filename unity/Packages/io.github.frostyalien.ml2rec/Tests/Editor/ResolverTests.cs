@@ -45,8 +45,8 @@ namespace Ml2Rec.Tests
         public void TheBuilderMakesTheSameDocumentAsJson()
         {
             string built = RecordingConfig.FromPreset("cv_mr").Disable(Streams.RgbMr).Enable(Streams.RenderedPose)
-                .Set(Streams.HeadPose, "rate_hz", 500).Want("gaze_ray_in_world").ToJson();
-            var expected = JObject.Parse(@"{'version': 1, 'preset': 'cv_mr', 'outputs': ['gaze_ray_in_world'], 'streams': {
+                .Set(Streams.HeadPose, "rate_hz", 500).Want("gaze_ray_in_world").ResumeAfterSleep().ToJson();
+            var expected = JObject.Parse(@"{'version': 1, 'preset': 'cv_mr', 'outputs': ['gaze_ray_in_world'], 'resume_after_sleep': true, 'streams': {
                 'rgb_mr': {'enabled': false}, 'rendered_pose': {'enabled': true}, 'head_pose': {'rate_hz': 500}}}");
             Assert.IsTrue(JToken.DeepEquals(expected, JObject.Parse(built)), built);
         }
@@ -59,6 +59,14 @@ namespace Ml2Rec.Tests
             string[] all = config.Resolve().Streams.ToArray();
             JObject registry = JObject.Parse(File.ReadAllText(Path.Combine(RegistryFolder, "registry.json")));
             CollectionAssert.AreEqual(((JObject)registry["streams"]).Properties().Select(p => p.Name), all);
+        }
+
+        [Test]
+        public void TellsWhetherTheRecordingGoesOnAfterASleep()
+        {
+            Assert.IsFalse(RecordingConfig.FromPreset("cv_mr").Resolve().ResumeAfterSleep);
+            Assert.IsTrue(RecordingConfig.FromPreset("cv_mr").ResumeAfterSleep().Resolve().ResumeAfterSleep);
+            Assert.IsTrue(RecordingConfig.FromJson("{'version': 1, 'streams': {}, 'resume_after_sleep': true}").Resolve().ResumeAfterSleep);
         }
 
         [Test]

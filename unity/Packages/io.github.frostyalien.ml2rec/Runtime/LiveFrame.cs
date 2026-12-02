@@ -13,6 +13,7 @@ namespace Ml2Rec
     public unsafe struct LiveFrame : IDisposable
     {
         Recorder recorder;
+        INativeSession session;
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
         AtomicSafetyHandle safety;
 #endif
@@ -53,9 +54,10 @@ namespace Ml2Rec
             }
         }
 
-        internal LiveFrame(Recorder recorder, in NativeLiveFrame native)
+        internal LiveFrame(Recorder recorder, INativeSession session, in NativeLiveFrame native)
         {
             this.recorder = recorder;
+            this.session = session;
             Native = native;
             int luma = (int)(native.Width * native.Height);
             var y = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray<byte>(native.Data, luma, Allocator.None);
@@ -76,8 +78,9 @@ namespace Ml2Rec
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
             AtomicSafetyHandle.Release(safety);
 #endif
-            recorder.ReleaseFrame(Native.Lease);
+            recorder.ReleaseFrame(session, Native.Lease);
             recorder = null;
+            session = null;
         }
     }
 }

@@ -7,6 +7,7 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "eye_gaze": {},
           "head_pose": {"rate_hz": 500},
@@ -47,6 +48,46 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
+        "streams": {
+          "world_space": {},
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "device_status": {},
+          "events": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "world_space", "reason": "in every recording"},
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "device_status", "reason": "in every recording"},
+          {"stream": "events", "reason": "in every recording"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {
+          "wanted": [],
+          "supported": [],
+          "unsupported": {
+            "gaze_ray_in_world": ["eye_gaze", "head_pose"],
+            "gaze_point_in_rgb_cv": ["eye_gaze", "head_pose", "rgb_cv"],
+            "gaze_point_in_rgb_mr": ["eye_gaze", "head_pose", "rgb_mr"]
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "going on after a sleep",
+      "config": {"version": 1, "resume_after_sleep": true, "streams": {}},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "resume_after_sleep": true,
         "streams": {
           "world_space": {},
           "unity_frame": {},
@@ -86,6 +127,7 @@
         "version": 1,
         "preset": "cv_mr",
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 1440,
@@ -148,6 +190,7 @@
         "version": 1,
         "preset": "cv_mr",
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 1440,
@@ -206,6 +249,7 @@
         "version": 1,
         "preset": "cv_mr",
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 1440,
@@ -268,6 +312,7 @@
         "version": 1,
         "preset": "cv_only",
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 1440,
@@ -329,6 +374,7 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "world_space": {},
           "unity_frame": {},
@@ -367,6 +413,7 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "eye_gaze": {},
           "head_pose": {"rate_hz": 60},
@@ -431,6 +478,7 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 1440,
@@ -489,6 +537,7 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "app",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 1440,
@@ -540,6 +589,7 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 1440,
@@ -662,6 +712,7 @@
       "resolved": {
         "version": 1,
         "main_camera_owner": "library",
+        "resume_after_sleep": false,
         "streams": {
           "rgb_cv": {
             "width": 16,
@@ -727,6 +778,16 @@
       "name": "a boolean is no number",
       "config": {"version": 1, "streams": {"head_pose": {"rate_hz": true}}},
       "errors": ["streams.head_pose.rate_hz: must be a number from 1 to 1000"]
+    },
+    {
+      "name": "going on after a sleep is true or false",
+      "config": {"version": 1, "resume_after_sleep": "yes", "streams": {}},
+      "errors": ["resume_after_sleep: must be true or false"]
+    },
+    {
+      "name": "going on after a sleep is no number",
+      "config": {"version": 1, "resume_after_sleep": 1, "streams": {}},
+      "errors": ["resume_after_sleep: must be true or false"]
     },
     {
       "name": "a preset that is null",

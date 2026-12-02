@@ -1,6 +1,9 @@
 {
   "version": 1,
-  "session": {"main_camera_owner": {"type": "choice", "default": "library", "choices": ["library", "app"]}},
+  "session": {
+    "main_camera_owner": {"type": "choice", "default": "library", "choices": ["library", "app"]},
+    "resume_after_sleep": {"type": "boolean", "default": false}
+  },
   "streams": {
     "rgb_cv": {
       "vrs_class": 214,

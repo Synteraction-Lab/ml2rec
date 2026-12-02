@@ -158,7 +158,9 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 ```
 <UTC>_<app>_<session-label>/
   recording.vrs     every stream, raw and app-defined, in one file (Aria's video.vrs)
-  session.json      sidecar for listing sessions without opening VRS: versions, preset, streams, counters, status
+  recording_2.vrs   after a sleep of the headset, with resume_after_sleep: the recording goes on here
+  session.json      sidecar for listing sessions without opening VRS: versions, preset, and each file's
+                    streams, counters and status
   derived/<product>/            written offline: health check, re-located gaze, renders; each with summary.json
                                 (version, PASS/WARN/FAIL, warnings), as in Aria's MPS outputs
 ```
