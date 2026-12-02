@@ -65,7 +65,8 @@ def cmd_export_mp4(args) -> int:
 def cmd_view(args) -> int:
     from .view import view
 
-    view(args.path, max_frames=args.max_frames, save=args.save)
+    rec = _open(args)
+    view(rec, args.streams, args.subsample, args.skip_begin, args.skip_end, args.save)
     return 0
 
 
@@ -101,8 +102,13 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_export_mp4)
     p = sub.add_parser("view", help="open the recording in Rerun")
     p.add_argument("path")
-    p.add_argument("--max-frames", type=int, default=0, help="0 = all")
-    p.add_argument("--save", help="write an .rrd file instead of spawning the viewer")
+    p.add_argument("--streams", nargs="+", help="default: all")
+    p.add_argument(
+        "--subsample", type=int, default=1, help="keep every nth sample; video is kept whole"
+    )
+    p.add_argument("--skip-begin", type=float, default=0.0, help="seconds cut off the start")
+    p.add_argument("--skip-end", type=float, default=0.0, help="seconds cut off the end")
+    p.add_argument("--save", help="write an .rrd file instead of opening the viewer")
     p.set_defaults(func=cmd_view)
     args = parser.parse_args(argv)
     return args.func(args)
