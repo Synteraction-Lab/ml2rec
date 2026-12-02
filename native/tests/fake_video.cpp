@@ -24,6 +24,7 @@ std::vector<std::string> gEvents;
 std::atomic<int> gViolations{0};
 std::atomic<int> gEncodersWithInput{0};
 std::atomic<int> gDequeues{0};
+std::atomic<int> gHeldOutputs{0};
 std::atomic<int> gPoseLookups{0};
 
 Options options() {
@@ -86,6 +87,7 @@ class FakeEncoder : public ml2rec::Encoder {
   std::string name() const override { return "fake.hevc.encoder"; }
   void* inputSurface() const override { return const_cast<std::shared_ptr<Surface>*>(&surface_); }
   void requestSync() override {
+    if (gaveOutput_ && options().syncRequestThrows) throw std::runtime_error("sync request");
     std::lock_guard<std::mutex> lock(surface_->mutex);
     surface_->syncRequested = true;
   }
@@ -132,6 +134,7 @@ class FakeEncoder : public ml2rec::Encoder {
                    !(opt.encodersEndTogether && gEncodersWithInput > 0)) {
           out.kind = ml2rec::EncoderOutput::Kind::kFrame;
           out.end = true;
+          ++gHeldOutputs;
           return out;
         }
       }
@@ -144,6 +147,8 @@ class FakeEncoder : public ml2rec::Encoder {
         std::memcpy(data_.data(), nal, sizeof(nal));
         out.data = data_.data();
         out.size = data_.size();
+        ++gHeldOutputs;
+        gaveOutput_ = true;
         return out;
       }
       if (attempt == 0) {
@@ -152,12 +157,15 @@ class FakeEncoder : public ml2rec::Encoder {
     }
     return {};
   }
-  void release(const ml2rec::EncoderOutput&) override {}
+  void release(const ml2rec::EncoderOutput&) override {
+    if (--gHeldOutputs < 0) ++gViolations;
+  }
 
  private:
   ml2rec::VideoKind kind_ = ml2rec::VideoKind::kRgbCv;
   int gop_ = 30;
   int sinceKey_ = 1 << 20;  // the first frame is a keyframe
+  std::atomic<bool> gaveOutput_{false};
   std::shared_ptr<Surface> surface_ = std::make_shared<Surface>();
   std::vector<uint8_t> data_;
 };
@@ -246,6 +254,7 @@ Install::Install(const Options& options) {
   gViolations = 0;
   gEncodersWithInput = 0;
   gDequeues = 0;
+  gHeldOutputs = 0;
   gPoseLookups = 0;
 }
 
@@ -261,6 +270,7 @@ std::vector<std::string> events() {
 
 int violations() { return gViolations; }
 int dequeues() { return gDequeues; }
+int heldOutputs() { return gHeldOutputs; }
 int poseLookups() { return gPoseLookups; }
 
 ml2rec::Pose cameraPose(int64_t mlTime) {

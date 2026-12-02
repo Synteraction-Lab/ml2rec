@@ -489,6 +489,22 @@ TEST_F(VideoPipeline, DestroyStopsARunningSession) {
   EXPECT_FALSE(times("stats").empty());
 }
 
+// The encoder cannot reuse an output buffer until it is released.
+TEST_F(VideoPipeline, ADrainThatThrowsReleasesTheOutputItHolds) {
+  fake_video::Options options;
+  options.resultsStopAfterNs = 100000000;  // a frame without metadata asks for a keyframe
+  options.syncRequestThrows = true;
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  for (int i = 0; i < 3000 && stats(0).state != ML2REC_STREAM_FAILED; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_EQ(stats(0).state, ML2REC_STREAM_FAILED);
+  EXPECT_EQ(fake_video::heldOutputs(), 0);
+  EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+}
+
 TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {
   fake_video::Options options;
   options.encoderNeverEnds = true;

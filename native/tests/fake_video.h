@@ -27,6 +27,7 @@ struct Options {
   int64_t poseLookupNs = 0;        // each lookup of a frame's poses takes this long, in real time
   int64_t encoderLatencyNs = 0;    // each frame takes this long to encode, in real time
   bool poseLookupThrows = false;
+  bool syncRequestThrows = false;  // asking for a keyframe does, once there has been output
   bool cameraForbidsRuntimeCalls = false;  // counted in fake_xr::gForbiddenCalls; one camera only
   uint32_t frameBytes = 4096;
 };
@@ -49,6 +50,8 @@ std::vector<std::string> events();
 int violations();
 // How often encoders were asked for output.
 int dequeues();
+// Outputs taken from encoders and not released.
+int heldOutputs();
 // How often the poses of a frame were looked up in Magic Leap's world.
 int poseLookups();
 

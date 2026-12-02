@@ -248,6 +248,12 @@ void VideoPipeline::drainLoop() {
       stream_.fail();
       break;
     }
+    // Released on every way out, an exception too: the encoder cannot reuse the buffer until then.
+    const struct Release {
+      Encoder& encoder;
+      const EncoderOutput& out;
+      ~Release() { encoder.release(out); }
+    } release{*encoder_, out};
     const uint8_t* data = out.data;
     size_t size = out.size;
     const bool config = out.kind == EncoderOutput::Kind::kCodecConfig;
@@ -267,7 +273,6 @@ void VideoPipeline::drainLoop() {
              static_cast<long long>(out.ptsUs));
       }
     }
-    encoder_->release(out);
     if (out.end) {
       break;
     }
