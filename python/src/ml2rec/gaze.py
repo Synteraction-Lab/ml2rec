@@ -8,6 +8,7 @@ import numpy as np
 
 from .geometry import CameraModel, Pose, ProjectionFlag
 from .reader import Recording
+from .resolver import load_registry
 from .sync import column_valid, default_gap_ns, direction, linear, resample
 
 # eye_gaze confidence: 0 low, 1 medium, 2 high. An unworn headset reports valid gaze, always low.
@@ -20,6 +21,15 @@ TIME_FROM_SENSOR = 2
 
 class UnsupportedError(ValueError):
     """The recording lacks what an output needs. The message names it."""
+
+
+def _require_output(rec: Recording, key: str, output: str) -> None:
+    """The streams the registry says the output `key` needs; the requirement lives there only."""
+    entry = load_registry()["outputs"].get(key)
+    if entry is None:
+        raise UnsupportedError(f"{output}: the registry has no output {key}")
+    for label in entry["needs"]:
+        _require(rec, output, label)
 
 
 def _require(rec: Recording, output: str, label: str, *columns: str) -> None:
@@ -52,6 +62,7 @@ def gaze_in_world(
     The head pose is interpolated, never across a gap (`max_gap_ns`, by default 1.5 periods).
     """
     output = "gaze in world"
+    _require_output(rec, "gaze_ray_in_world", output)
     _require(rec, output, "eye_gaze", "gaze_origin_in_head_m", "gaze_direction_in_head")
     _require(rec, output, "head_pose", "T_world_head_txyz_m", "T_world_head_qxyzw")
     g = rec.table("eye_gaze")
@@ -106,9 +117,7 @@ def gaze_in_video(
     constant, and `ml2rec check` cannot tell.
     """
     output = f"gaze in {label}"
-    _require(rec, output, label)
-    if not rec.stream(label).is_video:
-        raise UnsupportedError(f"{output}: {label} is not a video stream")
+    _require_output(rec, f"gaze_point_in_{label}", output)
     _require(
         rec,
         output,

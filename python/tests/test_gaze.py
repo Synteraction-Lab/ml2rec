@@ -1,5 +1,7 @@
 """The gaze in the world has known answers, and gaps and bad samples give none."""
 
+import copy
+
 import numpy as np
 import pytest
 from synthetic_gaze import (
@@ -14,6 +16,7 @@ from synthetic_gaze import (
 )
 
 from ml2rec import Recording
+from ml2rec import gaze as gaze_module
 from ml2rec.gaze import (
     UnsupportedError,
     camera_in_world,
@@ -209,9 +212,9 @@ def test_gaze_in_video_names_what_is_missing(rec):
         gaze_in_video(rec, "rgb_cv", world_head)
     with pytest.raises(ValueError, match="one pose per frame"):
         gaze_in_video(rec, "rgb_cv", world_head[:-1], mlworld_head)
-    with pytest.raises(UnsupportedError, match="not a video stream"):
+    with pytest.raises(UnsupportedError, match="registry has no output gaze_point_in_head_pose"):
         gaze_in_video(rec, "head_pose", world_head, mlworld_head)
-    with pytest.raises(UnsupportedError, match="rgb_front, which was not recorded"):
+    with pytest.raises(UnsupportedError, match="registry has no output gaze_point_in_rgb_front"):
         gaze_in_video(rec, "rgb_front", world_head, mlworld_head)
     v = dict(rec.table("rgb_cv"))
     v["intrinsics_image_size_px"] = np.tile([1440.0, 1080], (90, 1))
@@ -221,6 +224,19 @@ def test_gaze_in_video_names_what_is_missing(rec):
     del v["T_mlworld_camera_txyz_m"]
     with pytest.raises(UnsupportedError, match="T_mlworld_camera_txyz_m in the stream rgb_cv"):
         gaze_in_video(rec, "rgb_cv", world_head, mlworld_head)
+
+
+@pytest.mark.parametrize("output", ["gaze_ray_in_world", "gaze_point_in_rgb_cv"])
+def test_an_output_needs_what_the_registry_says(rec, monkeypatch, output):
+    registry = copy.deepcopy(gaze_module.load_registry())
+    registry["outputs"][output]["needs"].append("lidar")
+    monkeypatch.setattr(gaze_module, "load_registry", lambda: registry)
+    world_head, mlworld_head = projecting_head(rec)
+    with pytest.raises(UnsupportedError, match="needs the stream lidar, which was not recorded"):
+        if output == "gaze_ray_in_world":
+            gaze_in_world(rec)
+        else:
+            gaze_in_video(rec, "rgb_cv", world_head, mlworld_head)
 
 
 def test_the_camera_in_world(rec):
