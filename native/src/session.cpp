@@ -153,6 +153,7 @@ int Session::startStreams(const std::string& path) {
     writer_.addRecordable(s.get());
   }
   events_ = host.events;
+  stats_ = host.stats;
   gaze_ = host.gaze;
   for (const auto& [key, value] : tags_) {
     writer_.setTag(key, value);
@@ -241,7 +242,11 @@ void Session::finishStreams() {
   }
 }
 
-int Session::stop() {
+int Session::stop() { return end(layout::EndReason::kStopped); }
+
+int Session::stopAfterSleep() { return end(layout::EndReason::kSleep); }
+
+int Session::end(layout::EndReason reason) {
   const std::lock_guard<std::mutex> stopping(stopMutex_);
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -251,6 +256,9 @@ int Session::stop() {
     state_ = State::kStopped;
   }
   const EndRecording end{state_};
+  // After a sleep the file is closed at once: ML2's mixed reality camera then took 7.9 s to close.
+  closeBoundNs_ = reason == layout::EndReason::kSleep ? 0 : kCameraCloseBoundNs;
+  if (stats_ != nullptr) stats_->setEndReason(reason);
   stopStreams();
   tick(Ticked::When::kEnd);
   finishStreams();

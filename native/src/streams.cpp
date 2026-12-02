@@ -689,6 +689,7 @@ StatsStream::StatsStream()
 
 void StatsStream::join(StreamHost& host) {
   host.ticked.push_back(this);
+  host.stats = this;
   streams_ = &host.streams;
   writerQueueBytes_ = host.writerQueueBytes;
 }
@@ -727,6 +728,8 @@ void StatsStream::tick(When when) {
   const bool complete = std::none_of(streams_->begin(), streams_->end(),
                                      [](const auto& s) { return s->stoppedIncomplete(); });
   data_.cleanStop.set(when == When::kEnd && complete);
+  data_.endReason.set(
+      static_cast<uint8_t>(when == When::kEnd ? endReason_.load() : layout::EndReason::kNone));
   writeData(tNs, data_);
 }
 

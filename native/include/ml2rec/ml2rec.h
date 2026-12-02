@@ -118,6 +118,10 @@ ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path)
  * not end its stream in time: its last frames are lost and counted, the stream is
  * ML2REC_STREAM_FAILED, and the file's last stats record says the stop was not clean. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
+/* As ml2rec_session_stop, for a recording that a sleep of the device ended, as
+ * ml2rec_session_resume tells: it does not wait for the cameras to close, and the file's last stats
+ * record says that a sleep ended it. */
+ML2REC_API int32_t ml2rec_session_stop_after_sleep(ml2rec_session* s);
 /* Deletes the recording, every part of its file: stops the session first if it runs, and works
  * after a stop too (it waits for one on another thread). ERR_STATE if the session never started, if
  * its recording was deleted already, or if another session records to the same path now. ERR_IO if

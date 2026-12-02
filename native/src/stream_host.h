@@ -13,6 +13,7 @@ namespace ml2rec {
 
 class EventStream;
 class GazeRing;
+class StatsStream;
 class Sampler;
 class SensorThread;
 class StreamBase;
@@ -58,6 +59,7 @@ struct StreamHost {
   // The stream that has one sets it.
   EventStream* events = nullptr;
   GazeRing* gaze = nullptr;
+  StatsStream* stats = nullptr;
 };
 
 }  // namespace ml2rec

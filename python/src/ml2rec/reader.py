@@ -51,6 +51,9 @@ class StreamInfo:
         return self.label != "stats" and not self.label.startswith("time_")
 
 
+# Stats' end_reason (docs/format.md).
+END_REASONS = {1: "stop", 2: "sleep"}
+
 # What a sample's time is, the first that a stream has.
 TIME_COLUMNS = ("capture_timestamp_ns", "tracker_timestamp_ns", "monotonic_timestamp_ns")
 
@@ -307,6 +310,15 @@ class Recording:
         all_times, all_which, all_index = map(np.concatenate, (times, which, index))
         for i in np.argsort(all_times, kind="stable"):
             yield Sample(self, labels[all_which[i]], int(all_index[i]), int(all_times[i]))
+
+    @cached_property
+    def end_reason(self) -> str | None:
+        """How the recording ended: `stop` if the app stopped it, `sleep` if a sleep of the
+        device ended it, None if it was cut off (a crash, a kill, a full disk)."""
+        if not self.has("stats") or self.count("stats") == 0:
+            return None
+        reasons = [int(r) for r in self.table("stats").get("end_reason", []) if r]
+        return END_REASONS.get(reasons[-1]) if reasons else None
 
     def final_counts(self) -> dict[str, dict[str, int]]:
         """The core's counters at the last stats record: stream label -> counter -> value."""

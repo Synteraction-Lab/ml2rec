@@ -46,6 +46,8 @@ class Session {
   // Throws AlreadyRecording, and may then be called again later.
   int start(const std::string& path);
   int stop();
+  // A stop that does not wait for the cameras, for a recording that a sleep ended.
+  int stopAfterSleep();
   // Stops if it runs, and deletes the file. After a stop too, unless another session records there
   // now.
   int discard();
@@ -86,6 +88,7 @@ class Session {
   VideoStream* video(int32_t stream);  // null if it is not a video stream
   void checkLiveFrames();
   int startStreams(const std::string& path);
+  int end(layout::EndReason reason);
   void stopStreams();
   void noteSlowSource(const StreamBase& stream);
   void finishStreams();
@@ -106,6 +109,7 @@ class Session {
   std::vector<Ticked*> ticked_;
   std::vector<FrameDriven*> frameDriven_;
   EventStream* events_ = nullptr;
+  StatsStream* stats_ = nullptr;
   const GazeRing* gaze_ = nullptr;
   VideoStream* liveVideo_ = nullptr;  // the stream with live frames
   float lastWriteFrameMs_ = layout::kNaNf;

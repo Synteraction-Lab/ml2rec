@@ -261,8 +261,11 @@ struct StatsConfig : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
+// Why a recording ended, in its last stats record.
+enum class EndReason : uint8_t { kNone = 0, kStopped = 1, kSleep = 2 };
+
 struct Stats : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 1;
+  static constexpr uint32_t kVersion = 2;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
   vrs::DataPieceVector<uint64_t> framesIn{"frames_in"};
   vrs::DataPieceVector<uint64_t> framesWritten{"frames_written"};
@@ -275,6 +278,7 @@ struct Stats : public vrs::AutoDataLayout {
   vrs::DataPieceValue<int64_t> processMaxRssKb{"process_max_rss_kb"};
   // True only in the record that Session::stop writes. A file without it was cut off.
   vrs::DataPieceValue<vrs::Bool> cleanStop{"clean_stop"};
+  vrs::DataPieceValue<uint8_t> endReason{"end_reason"};  // EndReason
   vrs::AutoDataLayoutEnd end;
 };
 

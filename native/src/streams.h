@@ -280,6 +280,8 @@ class StatsStream : public StreamBase, public Ticked {
   StatsStream();
   void join(StreamHost& host) override;
   void tick(When when) override;
+  // Before the stop's tick: what the record it writes says.
+  void setEndReason(layout::EndReason reason) { endReason_ = reason; }
   void tickFailed() override { fail(); }
 
  protected:
@@ -292,6 +294,7 @@ class StatsStream : public StreamBase, public Ticked {
   std::function<uint64_t()> writerQueueBytes_;
   layout::StatsConfig config_;
   layout::Stats data_;
+  std::atomic<layout::EndReason> endReason_{layout::EndReason::kNone};
 };
 
 }  // namespace ml2rec

@@ -367,6 +367,43 @@ TEST_F(VideoPipeline, AStopWaitsForASlowCameraOnlySoLong) {
   EXPECT_EQ(std::count(after.begin(), after.end(), "rgb_mr camera closed"), 1);
 }
 
+// A sleep ends the recording, and the file is closed at once.
+TEST_F(VideoPipeline, AStopAfterASleepDoesNotWaitForTheCameras) {
+  fake_video::Options options;
+  options.cameraCloseNs = 8000000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  withEvents_ = true;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(500);
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock.suspendNs(20000000000LL);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  ASSERT_GT(asleep, 0);
+  std::atomic<bool> done{false};
+  int result = 1;
+  std::thread stopper([&] {
+    result = ml2rec_session_stop_after_sleep(s_);
+    done = true;
+  });
+  int ms = 0;
+  for (; !done; ++ms) {
+    clock.advanceMs(1);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  stopper.join();
+  EXPECT_EQ(result, ML2REC_OK);
+  EXPECT_LT(ms, 300);
+  destroy();
+  const auto notes = events(4);
+  ASSERT_EQ(notes.size(), 2u);
+  EXPECT_EQ(notes[0].second, "{\"stream\": \"rgb_cv\", \"waited_s\": 0.000}");
+  finishClosing(clock);
+}
+
 TEST_F(VideoPipeline, ACameraOpensOnceTheOneBeforeHasClosed) {
   fake_video::Options options;
   options.cameraCloseNs = 5000000000;

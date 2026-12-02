@@ -324,7 +324,7 @@ As `ImuAccelerometer`.
 |---|---|---|
 | `stream_labels` | vector<string> |  |
 
-### Stats (version 1)
+### Stats (version 2)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -338,6 +338,7 @@ As `ImuAccelerometer`.
 | `process_system_cpu_s` | float64 |  |
 | `process_max_rss_kb` | int64 |  |
 | `clean_stop` | bool | True only in the record written when the recording was stopped, and false there too if a stream could not write what was in flight (a video whose encoder did not end its stream). A file without one was cut off (a crash, a kill, a full disk) or lost its end. |
+| `end_reason` | uint8 | 0 in every record but the one written when the recording ended; there 1 if the app stopped it, 2 if a sleep of the device ended it. After a sleep the file is closed without waiting for the cameras. |
 
 ### Event (version 1)
 

@@ -31,6 +31,18 @@ struct States : vrs::RecordFormatStreamPlayer {
   }
 };
 
+struct Ends : vrs::RecordFormatStreamPlayer {
+  std::vector<int> reasons;
+  std::vector<bool> clean;
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType == vrs::Record::Type::DATA) {
+      reasons.push_back(dl.findDataPieceValue<uint8_t>("end_reason")->get());
+      clean.push_back(dl.findDataPieceValue<vrs::Bool>("clean_stop")->get());
+    }
+    return true;
+  }
+};
+
 class PauseTest : public XrRecording {
  protected:
   void start() {
@@ -109,6 +121,36 @@ TEST_F(PauseTest, AResumeWithoutAPauseIsNothing) {
   const auto states = read<States>("events").all;
   ASSERT_EQ(states.size(), 1u);
   EXPECT_EQ(states[0].name, "pause");
+}
+
+TEST_F(PauseTest, TheLastStatsRecordSaysTheAppStoppedTheRecording) {
+  start();
+  clock_.advanceMs(2500);
+  stop();
+  const Ends ends = read<Ends>("stats");
+  ASSERT_GE(ends.reasons.size(), 3u);
+  EXPECT_EQ(ends.reasons.back(), 1);
+  EXPECT_TRUE(ends.clean.back());
+  EXPECT_TRUE(
+      std::all_of(ends.reasons.begin(), ends.reasons.end() - 1, [](int r) { return r == 0; }));
+}
+
+TEST_F(PauseTest, AStopAfterASleepSaysASleepEndedTheRecording) {
+  start();
+  clock_.advanceMs(1500);
+  EXPECT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock_.suspendNs(60000000000LL);
+  int64_t asleep = 0;
+  EXPECT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  EXPECT_GT(asleep, 0);
+  EXPECT_EQ(ml2rec_session_stop_after_sleep(s_), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_stop_after_sleep(s_), ML2REC_ERR_STATE);
+  ml2rec_session_destroy(s_);
+  s_ = nullptr;
+  const Ends ends = read<Ends>("stats");
+  ASSERT_FALSE(ends.reasons.empty());
+  EXPECT_EQ(ends.reasons.back(), 2);
+  EXPECT_TRUE(ends.clean.back());
 }
 
 TEST_F(PauseTest, IsRefusedWhenNotRecording) {

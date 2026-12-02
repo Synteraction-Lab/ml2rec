@@ -1023,3 +1023,30 @@ def test_a_stream_that_ends_at_a_pause_that_lasts_to_the_end_passes(synthetic, m
     without_samples(monkeypatch, "head_pose", lambda t: t["capture_timestamp_ns"] > pause.begin_ns)
     r = result(synthetic, "head_pose")
     assert not any("before the recording" in m for m in r.messages), r.messages
+
+
+def test_a_recording_that_a_sleep_ended_warns_and_is_whole(synthetic, monkeypatch):
+    def slept(t):
+        reasons = np.asarray(t["end_reason"]).copy()
+        reasons[-1] = 2
+        return {**t, "end_reason": reasons}
+
+    with_table(monkeypatch, "stats", slept)
+    with_table(
+        monkeypatch,
+        "events",
+        lambda t: {
+            **t,
+            "payload_json": [
+                '{"asleep_s": 61.250}' if n == "resume" else p
+                for n, p in zip(t["name"], t["payload_json"], strict=True)
+            ],
+        },
+    )
+    found = check(synthetic)
+    assert Recording(synthetic).end_reason == "sleep"
+    assert "WARN: ended by a sleep of the device after 61.2 s asleep; the file is whole" in (
+        found.messages
+    )
+    assert found.status == "WARN"
+    assert not any(m.startswith("FAIL") for m in found.messages)

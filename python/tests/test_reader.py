@@ -191,3 +191,13 @@ def test_the_span_is_found_without_reading_the_imu(rec):
     rec._tables.clear()
     assert rec.span_ns == (t.min(), t.max())
     assert not rec._tables
+
+
+def test_tells_that_the_app_stopped_the_recording(synthetic):
+    assert Recording(synthetic).end_reason == "stop"
+
+
+def test_a_recording_cut_off_has_no_end_reason(synthetic, tmp_path):
+    cut = tmp_path / "cut.vrs"
+    cut.write_bytes(synthetic.read_bytes()[: synthetic.stat().st_size // 2])
+    assert Recording(cut).end_reason is None

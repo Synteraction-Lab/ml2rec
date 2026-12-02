@@ -1,6 +1,7 @@
 """Health check for a recording, modelled on Aria's VrsHealthCheck.
 
 A recording that was not stopped cleanly fails: its end is missing, whatever the rest looks like.
+One that a sleep of the device ended warns, and is checked as a whole file.
 So does a stream with fewer records than the core wrote, and one that is not in the file at all.
 Each stream with a known rate is checked for gaps (a gap longer than gap_factor x the period
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
@@ -621,6 +622,11 @@ def check(
     if not clean:
         messages.append("FAIL: the recording was not stopped cleanly, so its end is missing")
         status = "FAIL"
+    if rec.end_reason == "sleep":
+        slept = [s.payload["asleep_s"] for s in states(rec) if s.name == "resume" and s.payload]
+        after = f" after {slept[-1]:.1f} s asleep" if slept else ""
+        messages.append(f"WARN: ended by a sleep of the device{after}; the file is whole")
+        status = max(status, "WARN", key=LEVELS.index)
     for what, said in (("pause", "paused"), ("focus_lost", "out of focus")):
         gaps = [g for g in app_gaps(rec) if g.what == what]
         if gaps:
