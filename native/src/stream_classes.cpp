@@ -47,6 +47,7 @@ const std::vector<StreamClass>& streamClasses() {
       {"imu_left_gyroscope", imu<1>},
       {"imu_right_accelerometer", imu<2>},
       {"imu_right_gyroscope", imu<3>},
+      {"world_space", plain<WorldSpaceStream>},
       {"unity_frame", plain<UnityFrameStream>},
       {"time_BOOTTIME", [](ConfigPart&) { return systemTime<boottimeNs>("BOOTTIME"); }},
       {"time_REALTIME", [](ConfigPart&) { return systemTime<realtimeNs>("REALTIME"); }},

@@ -22,6 +22,15 @@ PFN_xrPollEvent gRuntimePollEvent = nullptr;
 
 Vec3f toVec(const XrVector3f& v) { return {v.x, v.y, v.z}; }
 Quatf toQuat(const XrQuaternionf& q) { return {q.x, q.y, q.z, q.w}; }
+Pose toPose(const XrPosef& p) {
+  return {toVec(p.position), toQuat(p.orientation)};
+}
+
+// The poses of two reference spaces are fixed to each other: valid is all that can be asked.
+constexpr XrSpaceLocationFlags kLocated =
+    XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+// A failed link is looked for again after this long.
+constexpr int64_t kLinkRetryNs = 50000000;
 
 XRAPI_ATTR XrResult XRAPI_CALL hookedWaitFrame(XrSession session, const XrFrameWaitInfo* info,
                                                XrFrameState* state) {
@@ -67,6 +76,11 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedPollEvent(XrInstance instance, XrEventDataB
     } else if (event->type == XR_TYPE_EVENT_DATA_EYE_CALIBRATION_CHANGED_ML) {
       const auto* calibration = reinterpret_cast<const XrEventDataEyeCalibrationChangedML*>(event);
       XrReader::get().onEyeCalibration(static_cast<uint8_t>(calibration->status));
+    } else if (event->type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+      const auto* change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending*>(event);
+      XrReader::get().onSpaceChange(
+          reinterpret_cast<uint64_t>(change->session), change->referenceSpaceType,
+          change->changeTime, change->poseValid == XR_TRUE, toPose(change->poseInPreviousSpace));
     }
   }
   return result;
@@ -97,6 +111,8 @@ struct XrReader::Impl {
   XrSession session = XR_NULL_HANDLE;
   XrSpace appSpace = XR_NULL_HANDLE;
   XrSpace viewSpace = XR_NULL_HANDLE;
+  XrSpace worldSpace = XR_NULL_HANDLE;
+  XrReferenceSpaceType worldType = XR_REFERENCE_SPACE_TYPE_MAX_ENUM;
   XrEyeTrackerML eyeTracker = XR_NULL_HANDLE;
   int64_t nextEyeTrackerAttemptNs = 0;
 
@@ -114,6 +130,7 @@ struct XrReader::Impl {
 
   XrResult poses(XrSpace space, XrTime time, XrEyeTrackerPoseFlagsML flags,
                  XrEyeTrackerPosesML* out);
+  XrSpace createSpace(XrReferenceSpaceType type);
 
   template <typename F>
   void resolve(const char* name, F* out) {
@@ -147,9 +164,10 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
       x.session != reinterpret_cast<XrSession>(session)) {
     ++generation_;
     ++spaceEpoch_;
+    ++appLinkVersion_;
     predictedDisplayTime_ = 0;  // it was the old session's
   } else if (x.appSpace != reinterpret_cast<XrSpace>(appSpace)) {
-    ++spaceEpoch_;
+    ++appLinkVersion_;  // before appSpace_ changes: see onEndFrame()
   }
   if (x.instance != reinterpret_cast<XrInstance>(instance)) {
     x = Impl{};
@@ -160,6 +178,10 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
   }
   if (x.instance == XR_NULL_HANDLE) {
     x = Impl{};
+    session_ = 0;
+    appSpace_ = 0;
+    worldReferenceType_ = 0;
+    worldType_ = static_cast<uint8_t>(WorldType::kNone);
     return 0;
   }
   if (x.locateSpace == nullptr) {
@@ -188,20 +210,111 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     // A new session. The runtime destroyed the old one's space and tracker with it.
     x.session = reinterpret_cast<XrSession>(session);
     x.viewSpace = XR_NULL_HANDLE;
+    x.worldSpace = XR_NULL_HANDLE;
+    x.worldType = XR_REFERENCE_SPACE_TYPE_MAX_ENUM;
     x.eyeTracker = XR_NULL_HANDLE;
   }
+  session_ = session;
   x.appSpace = reinterpret_cast<XrSpace>(appSpace);
   appSpace_ = appSpace;
-  if (x.session != XR_NULL_HANDLE && x.viewSpace == XR_NULL_HANDLE &&
-      x.createReferenceSpace != nullptr) {
-    XrReferenceSpaceCreateInfo info{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
-    info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
-    info.poseInReferenceSpace.orientation.w = 1.0f;
-    if (XR_FAILED(x.createReferenceSpace(x.session, &info, &x.viewSpace))) {
-      x.viewSpace = XR_NULL_HANDLE;
+  if (x.session != XR_NULL_HANDLE && x.viewSpace == XR_NULL_HANDLE) {
+    x.viewSpace = x.createSpace(XR_REFERENCE_SPACE_TYPE_VIEW);
+  }
+  if (x.session != XR_NULL_HANDLE && x.worldSpace == XR_NULL_HANDLE) {
+    // UNBOUNDED needs XR_MSFT_unbounded_reference_space, which the app may not have enabled.
+    for (const XrReferenceSpaceType type :
+         {XR_REFERENCE_SPACE_TYPE_UNBOUNDED_MSFT, XR_REFERENCE_SPACE_TYPE_LOCAL}) {
+      x.worldSpace = x.createSpace(type);
+      if (x.worldSpace != XR_NULL_HANDLE) {
+        x.worldType = type;
+        break;
+      }
     }
   }
+  const bool unbounded = x.worldType == XR_REFERENCE_SPACE_TYPE_UNBOUNDED_MSFT;
+  worldReferenceType_ = x.worldSpace != XR_NULL_HANDLE ? static_cast<int32_t>(x.worldType) : 0;
+  worldType_ = static_cast<uint8_t>(x.worldSpace == XR_NULL_HANDLE ? WorldType::kNone
+                                    : unbounded                    ? WorldType::kUnbounded
+                                                                   : WorldType::kLocal);
   return 0;
+}
+
+XrSpace XrReader::Impl::createSpace(XrReferenceSpaceType type) {
+  XrReferenceSpaceCreateInfo info{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+  info.referenceSpaceType = type;
+  info.poseInReferenceSpace.orientation.w = 1.0f;
+  XrSpace space = XR_NULL_HANDLE;
+  if (createReferenceSpace == nullptr || XR_FAILED(createReferenceSpace(session, &info, &space))) {
+    return XR_NULL_HANDLE;
+  }
+  return space;
+}
+
+XrWorld XrReader::world() {
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  return {generation_, static_cast<WorldType>(worldType_.load())};
+}
+
+bool XrReader::appInWorld(XrAppLink* out) {
+  const uint64_t version = appLinkVersion_;
+  {
+    std::lock_guard<std::mutex> lock(linkMutex_);
+    if (link_.version == version && (linkKnown_ || monotonicNs() < nextLinkAttemptNs_)) {
+      *out = link_;
+      return linkKnown_;
+    }
+  }
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  Impl& x = *impl();
+  if (x.appSpace == XR_NULL_HANDLE || x.worldSpace == XR_NULL_HANDLE || x.locateSpace == nullptr) {
+    return false;
+  }
+  const int64_t tNs = monotonicNs();
+  XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
+  const XrTime xrTime = toXrTime(tNs);
+  const bool located = xrTime > 0 &&
+                       XR_SUCCEEDED(x.locateSpace(x.appSpace, x.worldSpace, xrTime, &location)) &&
+                       (location.locationFlags & kLocated) == kLocated;
+  std::lock_guard<std::mutex> linkLock(linkMutex_);
+  if (appLinkVersion_ != version) {
+    return false;  // a space changed while it was located, and the hook does not wait for this lock
+  }
+  link_ = {located ? toPose(location.pose) : Pose::unknown(), tNs, version};
+  linkKnown_ = located;
+  nextLinkAttemptNs_ = tNs + kLinkRetryNs;
+  *out = link_;
+  return located;
+}
+
+void XrReader::captureWorldChanges() {
+  XrWorldChange old;
+  while (worldChanges_.pop(&old)) {
+  }
+  worldChangeDrops_ = 0;
+}
+
+void XrReader::onSpaceChange(uint64_t session, int32_t referenceSpaceType, int64_t changeXrTime,
+                             bool poseValid, const Pose& oldFromNew) {
+  if (session == 0 || session != session_) {
+    return;
+  }
+  // Read first: a link located after the change is then no older than it.
+  const int64_t tNs = monotonicNs();
+  ++appLinkVersion_;  // the app's space may be of that type
+  if (referenceSpaceType != worldReferenceType_) {
+    return;
+  }
+  ++spaceEpoch_;
+  XrWorldChange change;
+  change.tNs = tNs;
+  change.changeXrTime = changeXrTime;
+  change.type = static_cast<WorldType>(worldType_.load());
+  if (poseValid) {
+    change.newFromOld = inverse(oldFromNew);
+  }
+  if (!worldChanges_.push(change)) {
+    ++worldChangeDrops_;
+  }
 }
 
 // Only the eye streams come here: a session without them must not start the eye tracker.
@@ -335,7 +448,9 @@ void XrReader::onEndFrame(int64_t displayXrTime, uint64_t space, XrRenderedSampl
   sample->generation = generation_;
   sample->displayXrTime = displayXrTime;
   sample->submitTNs = monotonicNs();
+  // In this order: setHandles() changes the version first, so a new space has a new version.
   sample->inAppSpace = space == appSpace_;
+  sample->appLinkVersion = appLinkVersion_;
   if (!rendered_.push(*sample)) {
     ++renderedDrops_;
   }
@@ -392,9 +507,9 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
       targets[i]->tNs = toMonotonicNs(p.time);
       targets[i]->confidence = static_cast<uint8_t>(p.confidence);
     }
-    if (x.appSpace != XR_NULL_HANDLE) {
+    if (x.worldSpace != XR_NULL_HANDLE) {
       XrEyeTrackerPosesML inWorld;
-      if (XR_SUCCEEDED(x.poses(x.appSpace, xrTime, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &inWorld)) &&
+      if (XR_SUCCEEDED(x.poses(x.worldSpace, xrTime, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &inWorld)) &&
           inWorld.pose[0].valid == XR_TRUE &&
           // The next sample can have arrived between the two calls.
           std::llabs(inWorld.pose[0].time - poses.pose[0].time) < kSameSampleNs) {
@@ -477,7 +592,7 @@ bool XrReader::readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out) 
 bool XrReader::readHeadLocked(int64_t xrTime, XrHeadSample* out) {
   Impl& x = *impl();
   if (x.session == XR_NULL_HANDLE || x.viewSpace == XR_NULL_HANDLE ||
-      x.appSpace == XR_NULL_HANDLE || x.locateSpace == nullptr || xrTime <= 0) {
+      x.worldSpace == XR_NULL_HANDLE || x.locateSpace == nullptr || xrTime <= 0) {
     return false;
   }
   XrSpaceVelocity velocity{XR_TYPE_SPACE_VELOCITY};
@@ -485,7 +600,7 @@ bool XrReader::readHeadLocked(int64_t xrTime, XrHeadSample* out) {
   location.next = &velocity;
   *out = XrHeadSample{};
   out->xrTime = xrTime;
-  out->result = x.locateSpace(x.viewSpace, x.appSpace, xrTime, &location);
+  out->result = x.locateSpace(x.viewSpace, x.worldSpace, xrTime, &location);
   if (XR_SUCCEEDED(out->result)) {
     out->locationFlags = location.locationFlags;
     out->velocityFlags = velocity.velocityFlags;
@@ -515,6 +630,10 @@ XrReader::HeadLookup XrReader::headPoseAt(int64_t tNs, uint64_t spaceEpoch, Pose
   XrHeadSample sample;
   if (!readHeadLocked(toXrTime(tNs), &sample) || (sample.locationFlags & kTracked) != kTracked) {
     return HeadLookup::kUntracked;
+  }
+  // A change of `world` comes from the app's thread, without handles_.
+  if (spaceEpoch != spaceEpoch_) {
+    return HeadLookup::kSpaceChanged;
   }
   *out = {sample.position, sample.orientation};
   return HeadLookup::kTracked;

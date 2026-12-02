@@ -123,6 +123,13 @@
       "rate_hz": 1024,
       "bytes_per_sample": 30
     },
+    "world_space": {
+      "vrs_class": 320,
+      "flavor": "ml2rec/world_space",
+      "source_clock": "MONOTONIC",
+      "always": true,
+      "bytes_per_sample": 80
+    },
     "unity_frame": {
       "vrs_class": 320,
       "flavor": "ml2rec/unity_frame",

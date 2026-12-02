@@ -49,7 +49,8 @@ bool isJson(const char* text) {
 EyeGazeStream::EyeGazeStream()
     : StreamBase(RecordableTypeId::GazeRecordableClass, "magicleap2/eye_gaze", "eye_gaze", kXrTime) {
   setTag("head_frame", "OpenXR VIEW space, right-handed, metres");
-  setTag("world_frame", "OpenXR app space, right-handed, metres");
+  setTag("world_frame",
+         "world: the core's OpenXR reference space (see world_space), right-handed, metres");
   setTag("timestamp_meaning", "eye tracker sample time (gaze pose time), CLOCK_MONOTONIC");
   setTag("units_unverified", "pupil_diameter, openness, eye_in_skull_xy");
   addLayout(Record::Type::CONFIGURATION, config_);
@@ -64,6 +65,7 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
   newer_.follow(now.generation);
   const int64_t xrTime = xr.latestGazeXrTime(now.generation, now.xrTime);
   if (xrTime != 0 && newer_(xrTime)) {
+    const uint64_t linkVersion = xr.appLinkVersion();
     XrEyeSample sample;
     if (xr.readEye(now.generation, now.xrTime, &sample) && now.generation == xr.generation()) {
       writeStaticData(now);
@@ -72,7 +74,7 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
       if (sample.gaze.tNs != 0 && newer_(sample.gaze.xrTime)) {
         newer_.last = sample.gaze.xrTime;
         if (!beforeStart(sample.gaze.tNs)) {
-          write(sample, now);
+          write(sample, now, linkVersion);
         }
       }
     }
@@ -97,7 +99,7 @@ const Record* EyeGazeStream::createConfigurationRecord() {
   return writeConfiguration(configTimeS_, config_);
 }
 
-void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
+void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now, uint64_t linkVersion) {
   const int64_t tNs = s.gaze.tNs;
   counters_.framesIn++;
   data_.trackerTimestampNs.set(tNs);
@@ -144,13 +146,21 @@ void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
   const auto copy = [](const Vec3f& v, float* out) { out[0] = v.x, out[1] = v.y, out[2] = v.z; };
   copy(s.gaze.position, live.origin_in_head_m);
   copy(forward(s.gaze.orientation), live.direction_in_head);
-  copy(s.worldOrigin, live.origin_in_world_m);
-  copy(s.worldDirection, live.direction_in_world);
+  // The app gets the gaze in its own space, which Unity's tracking space is.
+  XrAppLink link;
+  const bool inAppSpace =
+      s.worldValid && XrReader::get().appInWorld(&link) && link.version == linkVersion;
+  if (inAppSpace) {
+    const Pose appFromWorld = inverse(link.worldFromApp);
+    copy(compose(appFromWorld, {s.worldOrigin, {}}).position, live.origin_in_world_m);
+    copy(rotate(appFromWorld.orientation, s.worldDirection), live.direction_in_world);
+  }
   for (int i = 0; i < 2; ++i) {
     live.openness[i] = s.geometricValid[i] ? s.openness[i] : layout::kNaNf;
     live.pupil_diameter[i] = s.pupilValid[i] ? s.pupilDiameter[i] : layout::kNaNf;
   }
-  live.flags = (s.gaze.valid ? ML2REC_GAZE_VALID : 0u) | (s.worldValid ? ML2REC_GAZE_IN_WORLD_VALID : 0u);
+  live.flags =
+      (s.gaze.valid ? ML2REC_GAZE_VALID : 0u) | (inAppSpace ? ML2REC_GAZE_IN_WORLD_VALID : 0u);
   live.confidence = s.gaze.confidence;
   ring_.add(live);
 }
@@ -201,7 +211,9 @@ void GazeBehaviorStream::write(const XrGazeBehaviorSample& s) {
 HeadPoseStream::HeadPoseStream(double rateHz)
     : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/head", "head_pose", kXrTime),
       rateHz_(rateHz) {
-  setTag("pose", "T_world_head: OpenXR VIEW space located in the app space, right-handed, metres");
+  setTag(
+      "pose",
+      "T_world_head: OpenXR VIEW space located in world (see world_space), right-handed, metres");
   setTag("timestamp_meaning", "the time the pose was located at, which had passed by then");
   setPeriodNs(static_cast<int64_t>(1e9 / rateHz_));
   addLayout(Record::Type::CONFIGURATION, config_);
@@ -291,7 +303,9 @@ void HeadPoseStream::write(const XrHeadSample& s, int64_t tNs, int64_t queryTNs)
 
 RenderedPoseStream::RenderedPoseStream()
     : StreamBase(RecordableTypeId::PoseRecordableClass, "magicleap2/rendered", "rendered_pose", kXrTime) {
-  setTag("pose", "the views submitted to xrEndFrame, in the app space, right-handed, metres");
+  setTag("pose",
+         "the views submitted to xrEndFrame, in world (see world_space) if in_world, right-handed, "
+         "metres");
   setTag("timestamp_meaning", "the display time they were rendered for");
   addLayout(Record::Type::DATA, data_);
 }
@@ -314,6 +328,8 @@ void RenderedPoseStream::drain() {
   counters_.framesIn += lost;
   counters_.framesDropped += lost;
   XrRenderedSample s;
+  XrAppLink link;
+  bool linked = false;
   while (xr.nextRendered(&s)) {
     const int64_t tNs = xr.cachedMonotonicNs(s.displayXrTime);
     if (s.generation != xr.generation() || beforeStart(tNs) || s.displayXrTime <= lastXrTime_) {
@@ -321,10 +337,21 @@ void RenderedPoseStream::drain() {
     }
     lastXrTime_ = s.displayXrTime;
     counters_.framesIn++;
+    if (s.inAppSpace && !linked) {
+      linked = xr.appInWorld(&link);  // a runtime call only after a change
+    }
+    // Two reference spaces stay put against each other until one changes, so the link of the
+    // submission is the link at the display time.
+    const bool inWorld = s.inAppSpace && linked && link.version == s.appLinkVersion;
+    for (uint32_t v = 0; inWorld && v < 2; ++v) {
+      const Pose view = compose(link.worldFromApp, {s.views[v].position, s.views[v].orientation});
+      s.views[v].position = view.position;
+      s.views[v].orientation = view.orientation;
+    }
     data_.captureTimestampNs.set(tNs);
     data_.xrTimeNs.set(s.displayXrTime);
     data_.submitTimestampNs.set(s.submitTNs);
-    data_.inAppSpace.set(s.inAppSpace);
+    data_.inWorld.set(inWorld);
     data_.viewCount.set(s.viewCount);
     data_.tWorldLeftTxyz.set(p3(s.views[0].position));
     data_.tWorldLeftQxyzw.set(q4(s.views[0].orientation));
@@ -334,6 +361,105 @@ void RenderedPoseStream::drain() {
     data_.rightFovRad.set(s.views[1].fov, 4);
     writeData(tNs, data_);
   }
+}
+
+// ---- World -----------------------------------------------------------------------------------
+
+namespace {
+
+// How soon a change of `world` is written: the change records keep their own times.
+constexpr int64_t kWorldPollNs = 50000000;
+
+const char* typeName(WorldType type) {
+  switch (type) {
+    case WorldType::kUnbounded:
+      return "UNBOUNDED";
+    case WorldType::kLocal:
+      return "LOCAL";
+    case WorldType::kNone:
+      break;
+  }
+  return "";
+}
+
+}  // namespace
+
+WorldSpaceStream::WorldSpaceStream()
+    : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/world_space", "world_space",
+                 kMonotonic) {
+  setTag("world_frame",
+         "an OpenXR reference space of the core's own: UNBOUNDED if offered, else LOCAL");
+  setTag("timestamp_meaning", "when the core saw it: a change, when the app polled it");
+  addLayout(Record::Type::DATA, data_);
+}
+
+int WorldSpaceStream::start() {
+  StreamBase::start();
+  XrReader::get().captureWorldChanges();
+  generation_ = 0;
+  type_ = WorldType::kNone;
+  worldTNs_ = 0;
+  linkVersion_ = 0;
+  update(monotonicNs());
+  return ML2REC_OK;
+}
+
+int64_t WorldSpaceStream::sample(const SampleTime& now) {
+  update(now.tNs);
+  return now.tNs + kWorldPollNs;
+}
+
+void WorldSpaceStream::update(int64_t nowNs) {
+  XrReader& xr = XrReader::get();
+  const XrWorld world = xr.world();
+  if (world.type != WorldType::kNone && (world.generation != generation_ || world.type != type_)) {
+    worldTNs_ = nowNs;
+    write(layout::WorldRecordKind::kWorld, world.type, nowNs);
+  }
+  generation_ = world.generation;
+  type_ = world.type;
+  const uint64_t lost = xr.takeWorldChangeDrops();
+  counters_.framesIn += lost;
+  counters_.framesDropped += lost;
+  XrWorldChange change;
+  while (xr.nextWorldChange(&change)) {
+    if (beforeStart(change.tNs)) {
+      continue;
+    }
+    data_.changeXrTimeNs.set(change.changeXrTime);
+    data_.changeTimestampNs.set(xr.cachedMonotonicNs(change.changeXrTime));
+    data_.tNewOldTxyz.set(p3(change.newFromOld.position));
+    data_.tNewOldQxyzw.set(q4(change.newFromOld.orientation));
+    write(layout::WorldRecordKind::kChange, change.type, change.tNs);
+  }
+  XrAppLink link;
+  if (xr.appInWorld(&link) && link.version != linkVersion_) {
+    linkVersion_ = link.version;
+    data_.tWorldAppTxyz.set(p3(link.worldFromApp.position));
+    data_.tWorldAppQxyzw.set(q4(link.worldFromApp.orientation));
+    // Found before the start or before `world` was recorded, it holds from then.
+    write(layout::WorldRecordKind::kAppSpace, type_, std::max({link.tNs, configTNs_, worldTNs_}));
+  }
+}
+
+// Fills what the kind leaves out, writes, and empties the fields of the others.
+void WorldSpaceStream::write(layout::WorldRecordKind kind, WorldType type, int64_t tNs) {
+  const Pose unknown = Pose::unknown();
+  if (kind != layout::WorldRecordKind::kChange) {
+    data_.changeXrTimeNs.set(0);
+    data_.changeTimestampNs.set(0);
+    data_.tNewOldTxyz.set(p3(unknown.position));
+    data_.tNewOldQxyzw.set(q4(unknown.orientation));
+  }
+  if (kind != layout::WorldRecordKind::kAppSpace) {
+    data_.tWorldAppTxyz.set(p3(unknown.position));
+    data_.tWorldAppQxyzw.set(q4(unknown.orientation));
+  }
+  counters_.framesIn++;
+  data_.captureTimestampNs.set(tNs);
+  data_.kind.set(static_cast<uint8_t>(kind));
+  data_.worldSpaceType.stage(typeName(type));
+  writeData(tNs, data_);
 }
 
 // ---- Time pairs -------------------------------------------------------------------------------

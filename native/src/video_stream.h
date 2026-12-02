@@ -28,7 +28,7 @@ struct FrameMeta {
   bool poseValid = false;
   Vec3f position;
   Quatf orientation;
-  // The head at the capture time, in OpenXR's app space and in Magic Leap's world. NaN where unknown.
+  // The head at the capture time, in `world` and in Magic Leap's world. NaN where unknown.
   Pose headInWorld = Pose::unknown();
   Pose headInMlworld = Pose::unknown();
   // The poses above come from the pose thread. Missing: the lookup was late or found no room.

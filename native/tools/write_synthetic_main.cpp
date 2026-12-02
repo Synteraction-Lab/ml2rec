@@ -71,8 +71,8 @@ int main(int argc, char** argv) {
   test_config::Config config;
   config
       .xr(test_config::kEyeGaze | test_config::kGazeBehavior | test_config::kHeadPose |
-          test_config::kTimePairs | test_config::kRenderedPose |
-          test_config::kCalibration)
+          test_config::kTimePairs | test_config::kRenderedPose | test_config::kCalibration |
+          test_config::kWorldSpace)
       .imu()
       .stream("events")
       .stream("device_status")
@@ -106,6 +106,9 @@ int main(int argc, char** argv) {
     if (i == 90) check(ml2rec_session_end_span(s, trial, nullptr, 0), "end of span");
     if (i == 100) check(ml2rec_session_begin_span(s, "open", nullptr, 0, &open), "open span");
     if (i == 110) check(ml2rec_session_note_state(s, "focus_lost", nullptr), "state");
+    // A recentre that leaves `world` where it was, so that every pose stays as it is.
+    if (i == 120)
+      fake_xr::changeSpace(static_cast<XrReferenceSpaceType>(fake_xr::gWorldType.load()), {});
     while (nextVideo < cv.size() && t0 + static_cast<int64_t>(nextVideo / fps * 1e9) <= now) {
       ml2rec_encoded_frame f{};
       f.capture_t_ns = t0 + static_cast<int64_t>(nextVideo / fps * 1e9);

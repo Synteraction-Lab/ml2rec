@@ -20,14 +20,14 @@ struct FramePoses {
   bool cameraValid = false;
   Vec3f cameraPosition;
   Quatf cameraOrientation;
-  // The head in OpenXR's app space and in Magic Leap's world, which link gaze to the camera.
+  // The head in `world` and in Magic Leap's world, which link gaze to the camera.
   Pose headInWorld = Pose::unknown();
   Pose headInMlworld = Pose::unknown();
-  bool spaceChanged = false;  // the app space changed after the exposure: headInWorld is unknown
+  bool spaceChanged = false;  // `world` changed after the exposure: headInWorld is unknown
 };
 
-// The runtime calls, at a frame's capture time on CLOCK_MONOTONIC and in MLTime, in the app space
-// of `spaceEpoch` (XrReader::spaceEpoch). They take locks.
+// The runtime calls, at a frame's capture time on CLOCK_MONOTONIC and in MLTime, in `world` as it
+// was at `spaceEpoch` (XrReader::spaceEpoch). They take locks.
 FramePoses lookUpPoses(int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch);
 
 // What became of the lookups, since the start.

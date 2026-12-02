@@ -15,6 +15,7 @@ enum XrStreams : uint32_t {
   kTimePairs = 1u << 3,
   kRenderedPose = 1u << 4,
   kCalibration = 1u << 5,
+  kWorldSpace = 1u << 6,
 };
 
 constexpr const char* kCv = "rgb_cv";
@@ -34,6 +35,7 @@ class Config {
     if (streams & kCalibration) stream("calibration");
     if (streams & kTimePairs) stream("time_XR_TIME");
     if (streams & kRenderedPose) stream("rendered_pose");
+    if (streams & kWorldSpace) stream("world_space");
     return *this;
   }
   Config& imu() {

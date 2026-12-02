@@ -41,6 +41,7 @@ def expand(layout: str, layouts: dict) -> set[str]:
         ("events", "Event"),
         ("device_status", "DeviceStatus"),
         ("calibration", "Calibration"),
+        ("world_space", "WorldSpace"),
         ("head_pose", "HeadPose"),
         ("rendered_pose", "RenderedPose"),
         ("rgb_cv", "ImageData"),

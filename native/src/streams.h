@@ -1,4 +1,5 @@
-// The low-rate streams: eye gaze, gaze behaviour, head pose, time pairs, Unity frames and stats.
+// The low-rate streams: eye gaze, gaze behaviour, head pose, `world`, time pairs, Unity frames
+// and stats.
 #pragma once
 
 #include <functional>
@@ -46,7 +47,8 @@ class EyeGazeStream : public StreamBase, public Sampled {
   const vrs::Record* createConfigurationRecord() override;
 
  private:
-  void write(const XrEyeSample& sample, const SampleTime& now);
+  // `linkVersion`: XrReader::appLinkVersion() before the sample was read.
+  void write(const XrEyeSample& sample, const SampleTime& now, uint64_t linkVersion);
   // Writes another configuration record, which replaces the first, once the tracker gives its limits.
   void writeStaticData(const SampleTime& now);
 
@@ -114,6 +116,29 @@ class RenderedPoseStream : public StreamBase, public Sampled {
  private:
   int64_t lastXrTime_ = 0;
   layout::RenderedPose data_;
+};
+
+// What `world` is, every change of it the runtime announces, and the app space's link to it: at
+// the start and whenever it changes.
+class WorldSpaceStream : public StreamBase, public Sampled {
+ public:
+  WorldSpaceStream();
+  void join(StreamHost& host) override { host.sampler.add(this); }
+  int start() override;
+  void stopSource() override { update(monotonicNs()); }
+  void updateHealth(int64_t) override {}  // it has as many records as there are changes
+  int64_t sample(const SampleTime& now) override;
+  void sampleFailed() override { fail(); }
+
+ private:
+  void update(int64_t nowNs);
+  void write(layout::WorldRecordKind kind, WorldType type, int64_t tNs);
+
+  uint64_t generation_ = 0;
+  WorldType type_ = WorldType::kNone;
+  int64_t worldTNs_ = 0;  // of the last record of `world`
+  uint64_t linkVersion_ = 0;
+  layout::WorldSpace data_;
 };
 
 // Pairs of (t_ns on MONOTONIC, the same instant in another clock domain), once a second.

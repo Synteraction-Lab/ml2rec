@@ -10,18 +10,22 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
   says otherwise (`*_xr_time_ns` is OpenXR's XrTime; `raw_capture_timestamp_ns` is in the clock the
   stream tag `raw_time_clock` describes). A record's VRS timestamp is its sample time in seconds on the
   same clock; an IMU record's is its newest sample's. Time-pair streams map the other clocks.
-- **Frames.** `head` is OpenXR's VIEW space and `world` the OpenXR app space, both right-handed, in
-  metres. `mlworld` is Magic Leap's perception world. `T_a_b` maps b into a and is stored as
-  `T_a_b_txyz_m` plus `T_a_b_qxyzw`. Directions are unit vectors along the pose's -Z axis.
-- **Axes are OpenXR's, not Unity's.** In `head` and `world`, x is right, y is up and z points
+- **Frames.** `head` is OpenXR's VIEW space. `world` is an OpenXR reference space the core makes
+  itself: UNBOUNDED if the runtime offers it, else LOCAL. `app` is the space the app renders in,
+  which Unity's tracking space is. All three are right-handed, in metres. The `world_space` stream
+  says which space `world` is, records each change of it, and links `app` to it. `mlworld` is Magic
+  Leap's perception world. `T_a_b` maps b into a and is stored as `T_a_b_txyz_m` plus `T_a_b_qxyzw`.
+  Directions are unit vectors along the pose's -Z axis.
+- **Axes are OpenXR's, not Unity's.** In `head`, `world` and `app`, x is right, y is up and z points
   backwards. Unity is left-handed, with z forwards; nothing is stored in its axes. To convert, in
   either direction:
   - positions, directions and linear velocities: (x, y, z) to (x, y, -z);
   - quaternions: (x, y, z, w) to (-x, -y, z, w);
   - angular velocities: (x, y, z) to (-x, -y, z).
 
-  The result is in Unity's tracking space. Unity world coordinates also need the XR Origin's
-  transform (with its camera offset), which is not recorded. Anything an app logs in Unity
+  The result is in Unity's tracking space, which is `app`: `T_world_app` in `world_space` puts it in
+  `world` (`ml2rec.world.unity_to_world` does both steps). Unity world coordinates also need the XR
+  Origin's transform (with its camera offset), which is not recorded. Anything an app logs in Unity
   coordinates says so in its name, for example `target_position_unity_m`.
 - **Names** are snake_case with units (`_ns`, `_s`, `_m`, `_px`, `_deg`, `_m_per_s`, `_rad_per_s`).
   Fields named after VRS's DataLayout conventions (`image_*`) keep VRS's names.
@@ -64,6 +68,7 @@ them changes nothing measurable.
 | `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `calibration` | 320-n | `magicleap2/calibration` | none | `Calibration` (one when the recording starts, then one for each change) |
+| `world_space` | 320-n | `ml2rec/world_space` | none | `WorldSpace` (when the recording starts, then for each change) |
 | `device_status` | 320-n | `magicleap2/device_status` | none | `DeviceStatus` (every 5 s) |
 | `events` | 320-n | `ml2rec/events` | none | `Event` |
 | `stats` | 320-n | `ml2rec/stats` | `StatsConfig` | `Stats` (once a second; vectors are indexed like `stream_labels`) |
@@ -118,7 +123,7 @@ their `label`.
 | `pose_valid` | bool |  |
 | `T_mlworld_camera_txyz_m` | float32[3] |  |
 | `T_mlworld_camera_qxyzw` | float32[4] |  |
-| `T_world_head_txyz_m` | float32[3] | The head at the frame's capture time. With the next pose it links `world` to `mlworld`: `T_world_camera = T_world_head * inverse(T_mlworld_head) * T_mlworld_camera`. NaN if the head was not tracked, and for frames without an MLTime. |
+| `T_world_head_txyz_m` | float32[3] | The head at the frame's capture time. With the next pose it links `world` to `mlworld`: `T_world_camera = T_world_head * inverse(T_mlworld_head) * T_mlworld_camera`. NaN if the head was not tracked, for frames without an MLTime, and if `world` changed between the capture and the lookup, which can be 270 ms later. |
 | `T_world_head_qxyzw` | float32[4] |  |
 | `T_mlworld_head_txyz_m` | float32[3] | The same head at the same time, as Magic Leap's perception gives it. |
 | `T_mlworld_head_qxyzw` | float32[4] |  |
@@ -169,7 +174,7 @@ their `label`.
 | `fixation_valid` | bool |  |
 | `fixation_confidence` | uint8 |  |
 | `fixation_point_in_head_m` | float32[3] |  |
-| `gaze_in_world_valid` | bool | The combined gaze in the app space, placed by the runtime with the head pose at the tracker's sample time (measured). False also if the runtime already gave the next sample for it. |
+| `gaze_in_world_valid` | bool | The combined gaze in `world`, placed by the runtime with the head pose at the tracker's sample time (measured in the app's space). False also if the runtime already gave the next sample for it. |
 | `gaze_origin_in_world_m` | float32[3] |  |
 | `gaze_direction_in_world` | float32[3] |  |
 | `poses_xr_result` | int32 |  |
@@ -202,7 +207,9 @@ their `label`.
 ### HeadPose (version 2)
 
 Each pose is located at a time that has passed, not predicted. Whether the runtime keeps real samples or
-interpolates between them is not known.
+interpolates between them is not known. A pose is in `world` as it was when the pose was asked for: one
+whose time is before a change of `world` and whose `query_timestamp_ns` is after it may be in the new
+`world`.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -217,18 +224,18 @@ interpolates between them is not known.
 | `angular_velocity_in_world_rad_per_s` | float32[3] |  |
 | `xr_result` | int32 | Of `xrLocateSpace`. If it failed, the flags are 0 and the pose is not set. |
 
-### RenderedPose (version 1)
+### RenderedPose (version 2)
 
 The two views the app submitted to `xrEndFrame`, in its first projection layer. They are a prediction for
 the display time, not the measured head pose, and the runtime may not have shown them. In `world` only if
-`in_app_space` is true.
+`in_world` is true; otherwise in the space the app rendered in.
 
 | Field | Type | Notes |
 |---|---|---|
 | `capture_timestamp_ns` | int64 | The display time they were rendered for. |
 | `xr_time_ns` | int64 |  |
 | `submit_timestamp_ns` | int64 |  |
-| `in_app_space` | bool | Whether the app rendered in the app space. |
+| `in_world` | bool | Whether the app rendered in `app` and its link to `world` held from the submission to the record. |
 | `view_count` | uint32 |  |
 | `T_world_leftview_txyz_m` | float32[3] |  |
 | `T_world_leftview_qxyzw` | float32[4] |  |
@@ -348,6 +355,29 @@ As `ImuAccelerometer`.
 | `capture_timestamp_ns` | int64 | When the app polled the change, so up to a frame late; OpenXR's own event time is not usable. |
 | `headset_fit` | uint8 | 0 unknown, 1 not worn, 2 good, 3 bad (`XrHeadsetFitStatusML`) |
 | `eye_calibration` | uint8 | 0 unknown, 1 none, 2 coarse, 3 fine (`XrEyeCalibrationStatusML`) |
+
+### WorldSpace (version 1)
+
+One record for each thing the core sees, by `kind`. Fields that another kind fills are NaN or 0.
+
+- 0, `world`: which space `world` is, when the recording starts and for each new OpenXR session.
+- 1, a change of `world`, such as a recentre, as the runtime announced it
+  (`XrEventDataReferenceSpaceChangePending`). Poses jump there.
+- 2, where `app` lies in `world`: when the recording starts, after another app space or a change of
+  any space, and once the runtime can locate it. It holds until the next record of any kind; between a
+  change and the next link there is none.
+
+| Field | Type | Notes |
+|---|---|---|
+| `capture_timestamp_ns` | int64 | When the core saw it: a change, when the app polled it. |
+| `kind` | uint8 | 0 `world`, 1 a change of `world`, 2 the link of `app` |
+| `world_space_type` | string | `UNBOUNDED` or `LOCAL` |
+| `change_timestamp_ns` | int64 | A change: from when the runtime's poses follow it, as it said; 0 if unknown. |
+| `change_xr_time_ns` | int64 | The same, as XrTime. |
+| `T_newworld_oldworld_txyz_m` | float32[3] | A change: the old `world` in the new one. NaN if the runtime did not say. |
+| `T_newworld_oldworld_qxyzw` | float32[4] |  |
+| `T_world_app_txyz_m` | float32[3] | The link: `app` in `world`. |
+| `T_world_app_qxyzw` | float32[4] |  |
 
 ### DeviceStatus (version 1)
 

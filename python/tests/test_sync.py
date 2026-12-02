@@ -190,7 +190,7 @@ def test_the_default_gap_is_one_and_a_half_periods(rec, monkeypatch):
         ("eye_gaze", "left/eye_in_skull_xy", "left/geometric_valid"),
         ("gaze_behavior", "behavior_type", "valid"),
         ("gaze_behavior", "amplitude", "meta_valid"),
-        ("rendered_pose", "T_world_leftview_qxyzw", "in_app_space"),
+        ("rendered_pose", "T_world_leftview_qxyzw", "in_world"),
         ("rgb_cv", "T_mlworld_camera_txyz_m", "pose_valid"),
         ("rgb_mr", "focal_length_px", "intrinsics_valid"),
         ("rgb_cv", "distortion_k1_k2_p1_p2_k3", "intrinsics_valid"),

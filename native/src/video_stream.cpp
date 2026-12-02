@@ -57,8 +57,9 @@ VideoStream::VideoStream(const VideoConfig& config)
   setTag("raw_time_clock", cfg_.source == VideoSource::kCamera2
                                ? "Camera2 SENSOR_TIMESTAMP, source UNKNOWN"
                                : "given by the caller");
-  setTag("pose_frame", "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world); "
-                       "T_world_head in the OpenXR app space, T_mlworld_head from MLSnapshotGetTransform");
+  setTag("pose_frame",
+         "T_mlworld_camera from MLCVCameraGetFramePose (ML perception world); "
+         "T_world_head in world (see world_space), T_mlworld_head from MLSnapshotGetTransform");
   setTag("intrinsics_order", "ML2 order: width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3");
   addLayout(Record::Type::CONFIGURATION, config_);
   addLayout(Record::Type::DATA, data_, vrs::ContentBlock(vrs::ImageFormat::VIDEO));

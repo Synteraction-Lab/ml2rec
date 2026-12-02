@@ -98,7 +98,9 @@ def test_head_pose_follows_the_fake_head(synthetic):
 def test_rendered_pose_is_what_the_app_submitted(synthetic):
     r = Recording(synthetic).table("rendered_pose")
     assert len(r["capture_timestamp_ns"]) > 170
-    assert np.all(r["in_app_space"])
+    # Those the app submitted before the recentre and the core took after it are not.
+    in_world = np.asarray(r["in_world"], bool)
+    assert 1 <= np.sum(~in_world) <= 3
     assert np.all(r["view_count"] == 2)
     np.testing.assert_allclose(r["T_world_leftview_txyz_m"][:, 0], -0.032, atol=1e-6)
     ahead = r["capture_timestamp_ns"] - r["submit_timestamp_ns"]

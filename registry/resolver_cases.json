@@ -11,6 +11,7 @@
           "eye_gaze": {},
           "head_pose": {"rate_hz": 500},
           "calibration": {},
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -22,6 +23,7 @@
         },
         "added": [
           {"stream": "calibration", "reason": "streams.eye_gaze"},
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -46,6 +48,7 @@
         "version": 1,
         "main_camera_owner": "library",
         "streams": {
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -55,6 +58,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -107,6 +111,7 @@
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
           "imu_right_gyroscope": {},
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -118,6 +123,7 @@
         },
         "added": [
           {"stream": "calibration", "reason": "streams.eye_gaze"},
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -159,6 +165,7 @@
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
           "imu_right_gyroscope": {},
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -170,6 +177,7 @@
         },
         "added": [
           {"stream": "calibration", "reason": "streams.eye_gaze"},
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -223,6 +231,7 @@
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
           "imu_right_gyroscope": {},
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -234,6 +243,7 @@
         },
         "added": [
           {"stream": "calibration", "reason": "streams.eye_gaze"},
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -283,6 +293,7 @@
           "imu_left_gyroscope": {},
           "imu_right_accelerometer": {},
           "imu_right_gyroscope": {},
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -294,6 +305,7 @@
         },
         "added": [
           {"stream": "calibration", "reason": "streams.eye_gaze"},
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -318,6 +330,7 @@
         "version": 1,
         "main_camera_owner": "library",
         "streams": {
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -327,6 +340,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -357,6 +371,7 @@
           "eye_gaze": {},
           "head_pose": {"rate_hz": 60},
           "calibration": {},
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -369,6 +384,7 @@
         "added": [
           {"stream": "head_pose", "reason": "outputs.gaze_ray_in_world"},
           {"stream": "calibration", "reason": "streams.eye_gaze"},
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -424,6 +440,7 @@
             "keyframe_interval_frames": 0,
             "live_frame_interval_frames": 1
           },
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -433,6 +450,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -480,6 +498,7 @@
             "keyframe_interval_frames": 0,
             "live_frame_interval_frames": 0
           },
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -489,6 +508,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -537,6 +557,7 @@
             "keyframe_interval_frames": 0,
             "capture_mode": "mixed_reality"
           },
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -546,6 +567,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},
@@ -650,6 +672,7 @@
             "live_frame_interval_frames": 60
           },
           "head_pose": {"rate_hz": 1000},
+          "world_space": {},
           "unity_frame": {},
           "time_BOOTTIME": {},
           "time_REALTIME": {},
@@ -660,6 +683,7 @@
           "stats": {}
         },
         "added": [
+          {"stream": "world_space", "reason": "in every recording"},
           {"stream": "unity_frame", "reason": "in every recording"},
           {"stream": "time_BOOTTIME", "reason": "in every recording"},
           {"stream": "time_REALTIME", "reason": "in every recording"},

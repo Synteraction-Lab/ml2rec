@@ -256,10 +256,11 @@ TEST(PoseThreadStream, CountsTheFramesWrittenWithoutPoses) {
   EXPECT_EQ(stream.framesWithoutPoses(), c.framesWritten.load());
 }
 
-// A pose in the app space is not taken from the space that replaced it during the delay.
-TEST(PoseWorker, GivesNoWorldPoseOnceTheAppSpaceHasChanged) {
+// A frame exposed before a change of `world` and looked up after it gets no pose in `world`: the
+// pose would be in the new one, while the frame's time belongs to the old.
+TEST(PoseWorker, GivesNoWorldPoseOnceWorldHasChanged) {
   fake_video::Options options;
-  options.poseLookupNs = 200000000;  // after the lookup in the app space
+  options.poseLookupNs = 200000000;  // after the lookup in `world`
   fake_video::Install fakes(options);
   fake_xr::install();
   ml2rec::XrReader& xr = ml2rec::XrReader::get();
@@ -270,13 +271,15 @@ TEST(PoseWorker, GivesNoWorldPoseOnceTheAppSpaceHasChanged) {
   ASSERT_TRUE(worker.request(1, t, t + fake_video::kMlTimeOffsetNs, epoch));
   ASSERT_TRUE(worker.request(2, t + 1000, t + 1000 + fake_video::kMlTimeOffsetNs, epoch));
   std::this_thread::sleep_for(50ms);  // the first is in its Magic Leap lookup
-  fake_xr::setHandles(0x2, 0x4);      // the same session, another app space
+  const ml2rec::Pose recentre{{0.5f, 0, 0}, {0, 0, 0, 1}};
+  fake_xr::changeSpace(static_cast<XrReferenceSpaceType>(fake_xr::gWorldType.load()), recentre);
   EXPECT_NE(xr.spaceEpoch(), epoch);
   std::this_thread::sleep_for(600ms);  // both are looked up; a take is final, so it is made once
   ml2rec::FramePoses first, second;
   EXPECT_TRUE(worker.take(1, &first));
   EXPECT_TRUE(worker.take(2, &second));
   worker.stop();
+  fake_xr::setAppInWorld({});
   EXPECT_FALSE(first.spaceChanged);
   EXPECT_FALSE(std::isnan(first.headInWorld.position.x));
   EXPECT_TRUE(second.spaceChanged);
@@ -286,7 +289,40 @@ TEST(PoseWorker, GivesNoWorldPoseOnceTheAppSpaceHasChanged) {
   const ml2rec::PoseCounts c = worker.counts();
   EXPECT_EQ(c.spaceChanged, 1u);
   EXPECT_EQ(c.worldUnknown, 0u);
-  fake_xr::setHandles(0x2);
+}
+
+// The app's space is not `world`: replacing it, or a change of its own, moves no pose.
+TEST(PoseWorker, KeepsTheWorldPoseWhenTheAppSpaceChanges) {
+  fake_video::Options options;
+  options.poseLookupNs = 200000000;
+  fake_video::Install fakes(options);
+  fake_xr::install();
+  fake_xr::gUnboundedUnsupported = false;
+  fake_xr::setHandles(0x2b, 0x3);  // a session whose `world` is UNBOUNDED, and the app's LOCAL
+  ASSERT_EQ(fake_xr::gWorldType, XR_REFERENCE_SPACE_TYPE_UNBOUNDED_MSFT);
+  ml2rec::XrReader& xr = ml2rec::XrReader::get();
+  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
+  worker.start();
+  const int64_t t = ml2rec::monotonicNs();
+  const uint64_t epoch = xr.spaceEpoch();
+  for (int i = 0; i < 3; ++i) {
+    ASSERT_TRUE(worker.request(i, t + i * 1000, t + i * 1000 + fake_video::kMlTimeOffsetNs, epoch));
+  }
+  std::this_thread::sleep_for(50ms);
+  fake_xr::setHandles(0x2b, 0x4);  // another app space
+  fake_xr::changeSpace(XR_REFERENCE_SPACE_TYPE_LOCAL, {{0.5f, 0, 0}, {0, 0, 0, 1}}, true, 0x2b);
+  EXPECT_EQ(xr.spaceEpoch(), epoch);
+  std::this_thread::sleep_for(800ms);
+  for (int i = 0; i < 3; ++i) {
+    ml2rec::FramePoses p;
+    EXPECT_TRUE(worker.take(i, &p)) << i;
+    EXPECT_FALSE(p.spaceChanged) << i;
+    EXPECT_FALSE(std::isnan(p.headInWorld.position.x)) << i;
+  }
+  worker.stop();
+  fake_xr::setAppInWorld({});
+  fake_xr::setHandles(fake_xr::kSession);
+  EXPECT_EQ(worker.counts().spaceChanged, 0u);
 }
 
 // A result that comes after its frame was written is not taken by a later frame.

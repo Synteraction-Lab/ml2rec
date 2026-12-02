@@ -20,31 +20,6 @@ namespace {
 constexpr int64_t kIdleWaitNs = 20000000;
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
-Quatf multiply(const Quatf& a, const Quatf& b) {
-  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-          a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-          a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
-}
-
-Vec3f rotate(const Quatf& q, const Vec3f& v) {
-  const Quatf p = multiply(multiply(q, {v.x, v.y, v.z, 0}), {-q.x, -q.y, -q.z, q.w});
-  return {p.x, p.y, p.z};
-}
-
-// a * b: b's frame mapped by a.
-Pose compose(const Pose& a, const Pose& b) {
-  const Vec3f t = rotate(a.orientation, b.position);
-  return {{a.position.x + t.x, a.position.y + t.y, a.position.z + t.z},
-          multiply(a.orientation, b.orientation)};
-}
-
-Pose inverse(const Pose& a) {
-  const Quatf q{-a.orientation.x, -a.orientation.y, -a.orientation.z, a.orientation.w};
-  const Vec3f t = rotate(q, a.position);
-  return {{-t.x, -t.y, -t.z}, q};
-}
-
 void put(const Pose& pose, float* txyz, float* qxyzw) {
   txyz[0] = pose.position.x;
   txyz[1] = pose.position.y;

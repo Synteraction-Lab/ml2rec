@@ -159,12 +159,13 @@ def test_the_gaze_rays(rec, show):
 
 def test_the_rendered_views(rec, show):
     r = rec.table("rendered_pose")
-    r["in_app_space"][3] = False
+    r["in_world"][3] = False
     out = show()
     right = out["/world/rendered_pose/right"]
     q = np.array([row[0] for row in right["Transform3D:quaternion"]])
-    np.testing.assert_allclose(q[4:], r["T_world_rightview_qxyzw"][4:], atol=1e-7)
-    assert not q[3].any()
+    shown = np.asarray(r["in_world"], bool)
+    np.testing.assert_allclose(q[shown], r["T_world_rightview_qxyzw"][shown], atol=1e-7)
+    assert not q[~shown].any()
 
 
 @pytest.mark.parametrize("label", ["rgb_cv", "rgb_mr"])

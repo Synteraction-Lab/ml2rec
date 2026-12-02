@@ -180,7 +180,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - **Our own layouts, shaped to what ML2 provides.** Each stream has one ml2rec layout, specified in `docs/format.md` and versioned on its own. There are no fields that ML2 never fills.
 - **VRS's own pieces are kept:** its standard stream class IDs, and its DataLayout conventions for image size, pixel format, codec and key frames, which VRS's video handling relies on.
 - **Labels** are snake_case and say their units (`_ns`, `_m`, `_px`, `_rad_per_s`); transforms are named `T_a_b` (mapping b into a) with `_txyz_m` and `_qxyzw` parts.
-- **Frames:** `head` is OpenXR's VIEW space, `world` is the OpenXR app space (from v0.1 an OpenXR space of the library's own, decision 21), and `mlworld` is Magic Leap's perception world. Poses are stored as the runtime gives them, right-handed; nothing is converted to Unity's left-handed frame, and positions an app gives in Unity coordinates are converted to `world` before they are stored.
+- **Frames:** `head` is OpenXR's VIEW space, `world` is an OpenXR reference space of the library's own (decision 21), the app's space is linked to it in the `world_space` stream, and `mlworld` is Magic Leap's perception world. Poses are stored as the runtime gives them, right-handed; nothing is converted to Unity's left-handed frame, and positions an app gives in Unity coordinates are converted to `world` before they are stored.
 - projectaria_tools is not a target (settled 2026-11-29): it is not used to read ml2rec data. The layouts borrow Aria's naming habits, not its field sets.
 
 **Stream map.**
@@ -299,8 +299,8 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - **Sensor thread** for pushed sensors (headset IMU and the other Android sensors): writes batches.
 - **Drain threads** for encoded video, and their own threads for blocking image sensors and audio.
 - **Pose threads,** one per video stream (2026-12-02, on trial): each looks up its frames' camera and head poses at their exposure times, which the runtime answers up to 400 ms back. A lookup on the callback thread could stall it past the drain's 200 ms wait for capture metadata, and the frame was lost.
-  - The camera's callback hands the metadata to the matcher at once, and queues the frame's times and the app space's epoch for the pose thread (lock-free, 8 frames).
-  - The drain thread never waits for the poses: a frame whose poses are not looked up when it is written, or that found the queue full, has NaN poses. A pose in `world` is NaN too if the app space was replaced after the frame arrived.
+  - The camera's callback hands the metadata to the matcher at once, and queues the frame's times and the epoch of `world` for the pose thread (lock-free, 8 frames).
+  - The drain thread never waits for the poses: a frame whose poses are not looked up when it is written, or that found the queue full, has NaN poses. A pose in `world` is NaN too if `world` changed (a new OpenXR session, a recentre) after the frame arrived; replacing the app's space changes nothing.
   - At stop the log counts each outcome: queue full, not ready, `world` unknown, Magic Leap failed, space changed.
 - **No collector thread:** streams batch at the source and write to VRS directly.
 - **Time:** raw time is always kept; IMU times are MLTime and are converted as the batch arrives (decision 22).

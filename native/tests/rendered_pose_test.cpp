@@ -20,7 +20,7 @@ struct Rendered : vrs::RecordFormatStreamPlayer {
     if (r.recordType != vrs::Record::Type::DATA) return true;
     times.push_back(dl.findDataPieceValue<int64_t>("capture_timestamp_ns")->get());
     submits.push_back(dl.findDataPieceValue<int64_t>("submit_timestamp_ns")->get());
-    inAppSpace.push_back(dl.findDataPieceValue<vrs::Bool>("in_app_space")->get());
+    inAppSpace.push_back(dl.findDataPieceValue<vrs::Bool>("in_world")->get());
     leftX.push_back(dl.findDataPieceValue<vrs::Point3Df>("T_world_leftview_txyz_m")->get().x());
     rightX.push_back(dl.findDataPieceValue<vrs::Point3Df>("T_world_rightview_txyz_m")->get().x());
     orientations.push_back(dl.findDataPieceValue<vrs::Point4Df>("T_world_leftview_qxyzw")->get());

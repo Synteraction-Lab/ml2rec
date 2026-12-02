@@ -1,6 +1,9 @@
 // A fake OpenXR runtime for host tests: just enough of the API for XrReader, with a gaze that
 // sweeps sideways and a head that turns slowly. XrTime is CLOCK_MONOTONIC + gXrOffsetNs.
 //
+// The head and the gaze move in the app's space. The UNBOUNDED and LOCAL spaces are one world, in
+// which the app's space lies at gAppInWorld: the identity unless a test moves it.
+//
 // Time comes from the core's clock, so a test's ManualClock drives the runtime too.
 //
 // The eye tracker behaves like ML2's: it keeps only its latest 60 Hz sample, which becomes
@@ -13,6 +16,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <deque>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 
@@ -21,6 +26,7 @@
 #include <XR_ML_eye_tracker.h>
 
 #include "ml2rec/ml2rec.h"
+#include "xr_reader.h"
 
 namespace fake_xr {
 
@@ -47,6 +53,22 @@ inline std::atomic<int> gEveryThirdBehaviorIsOld{0};
 inline std::atomic<int> gReads{0};
 inline std::atomic<int> gBehaviorReads{0};
 constexpr uintptr_t kViewSpace = 0x51;
+constexpr uintptr_t kUnboundedSpace = 0x52;
+constexpr uintptr_t kLocalSpace = 0x53;
+constexpr uint64_t kSession = 0x2;
+// The runtime does not offer UNBOUNDED, as without XR_MSFT_unbounded_reference_space.
+inline std::atomic<bool> gUnboundedUnsupported{false};
+// The type of the last world space made.
+inline std::atomic<int> gWorldType{0};
+// Locating the app's space in the world fails, as while tracking is lost.
+inline std::atomic<bool> gAppNotLocated{false};
+inline std::atomic<int> gAppLocateCalls{0};
+// The next pose located in the world sees `world` change while it is located, as when the app polls
+// a recentre on its own thread meanwhile.
+inline std::atomic<bool> gChangeWorldWhileLocating{false};
+inline void changeWorldNow();
+inline std::mutex gWorldMutex;
+inline ml2rec::Pose gAppInWorld;  // guarded by gWorldMutex
 // Calls made with a destroyed instance.
 inline std::atomic<bool> gInstanceAlive{true};
 inline std::atomic<int> gCallsAfterDestroy{0};
@@ -88,24 +110,76 @@ inline XrQuaternionf yaw(float rad) { return {0, std::sin(rad / 2), 0, std::cos(
 inline float gazeYaw(XrTime t) { return 0.3f * std::sin(static_cast<float>(t) * 1e-9f); }
 inline float headYaw(XrTime t) { return 0.1f * static_cast<float>(t) * 1e-9f; }
 
-inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpaceCreateInfo*,
+inline XrResult XRAPI_CALL createReferenceSpace(XrSession, const XrReferenceSpaceCreateInfo* info,
                                                 XrSpace* out) {
   countCall();
-  *out = reinterpret_cast<XrSpace>(kViewSpace);
+  switch (info->referenceSpaceType) {
+    case XR_REFERENCE_SPACE_TYPE_VIEW:
+      *out = reinterpret_cast<XrSpace>(kViewSpace);
+      return XR_SUCCESS;
+    case XR_REFERENCE_SPACE_TYPE_UNBOUNDED_MSFT:
+      if (gUnboundedUnsupported) return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+      *out = reinterpret_cast<XrSpace>(kUnboundedSpace);
+      break;
+    case XR_REFERENCE_SPACE_TYPE_LOCAL:
+      *out = reinterpret_cast<XrSpace>(kLocalSpace);
+      break;
+    default:
+      return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+  }
+  gWorldType = info->referenceSpaceType;
   return XR_SUCCESS;
+}
+
+inline bool isWorld(XrSpace space) {
+  const auto s = reinterpret_cast<uintptr_t>(space);
+  return s == kUnboundedSpace || s == kLocalSpace;
+}
+inline ml2rec::Pose appInWorld() {
+  std::lock_guard<std::mutex> lock(gWorldMutex);
+  return gAppInWorld;
+}
+// Moves the app's space in the world. Tell the reader by new handles or a change event.
+inline void setAppInWorld(const ml2rec::Pose& pose) {
+  std::lock_guard<std::mutex> lock(gWorldMutex);
+  gAppInWorld = pose;
+}
+inline ml2rec::Pose toPose(const XrPosef& p) {
+  return {{p.position.x, p.position.y, p.position.z},
+          {p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w}};
+}
+inline XrPosef toXr(const ml2rec::Pose& p) {
+  XrPosef out;
+  out.position = {p.position.x, p.position.y, p.position.z};
+  out.orientation = {p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
+  return out;
+}
+// A pose in the app's space, in `base`.
+inline XrPosef inSpace(XrSpace base, const XrPosef& pose) {
+  return isWorld(base) ? toXr(ml2rec::compose(appInWorld(), toPose(pose))) : pose;
 }
 
 inline std::atomic<int> gLocateCalls{0};
 inline std::atomic<bool> gLocateThrows{false};
 inline std::atomic<bool> gConvertThrows{false};
-inline XrResult XRAPI_CALL locateSpace(XrSpace, XrSpace, XrTime t, XrSpaceLocation* loc) {
+inline XrResult XRAPI_CALL locateSpace(XrSpace space, XrSpace base, XrTime t,
+                                       XrSpaceLocation* loc) {
   countCall();
   ++gLocateCalls;
   if (gLocateThrows) throw std::runtime_error("locate");
+  if (isWorld(base) && gChangeWorldWhileLocating.exchange(false)) changeWorldNow();
   loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
                        XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
-  loc->pose.orientation = yaw(headYaw(t));
-  loc->pose.position = {0, 1.6f, 0};
+  if (reinterpret_cast<uintptr_t>(space) != kViewSpace) {  // the app's space
+    ++gAppLocateCalls;
+    if (gAppNotLocated) loc->locationFlags = 0;
+    loc->pose = toXr(isWorld(base) ? appInWorld() : ml2rec::Pose{});
+    return XR_SUCCESS;
+  }
+  XrPosef head;
+  head.orientation = yaw(headYaw(t));
+  head.position = {0, 1.6f, 0};
+  loc->pose = inSpace(base, head);
   if (loc->next != nullptr) {
     auto* v = static_cast<XrSpaceVelocity*>(loc->next);
     v->velocityFlags = XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
@@ -226,6 +300,7 @@ inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoM
     p.confidence = XR_EYE_TRACKER_CONFIDENCE_HIGH_ML;
     p.pose.orientation = yaw(gazeYaw(sampleTime));
     p.pose.position = {offsets[i], 0, i == 3 ? -1.0f : 0.0f};
+    p.pose = inSpace(info->baseSpace, p.pose);
   }
   return XR_SUCCESS;
 }
@@ -245,6 +320,8 @@ inline XrResult XRAPI_CALL endFrame(XrSession, const XrFrameEndInfo*) {
 inline std::atomic<int> gCalibrationEnabled{0};
 inline std::atomic<int> gFit{0}, gCalibration{0};
 inline std::atomic<bool> gFitPending{false}, gCalibrationPending{false};
+// Changes of reference spaces that wait for the app to poll them. Guarded by gWorldMutex.
+inline std::deque<XrEventDataReferenceSpaceChangePending> gSpaceChanges;
 inline XrResult XRAPI_CALL enableCalibrationEvents(XrInstance, const XrUserCalibrationEnableEventsInfoML* info) {
   gCalibrationEnabled += info->enabled == XR_TRUE;
   return XR_SUCCESS;
@@ -260,6 +337,19 @@ inline XrResult XRAPI_CALL pollEvent(XrInstance, XrEventDataBuffer* event) {
     auto* e = reinterpret_cast<XrEventDataEyeCalibrationChangedML*>(event);
     *e = {XR_TYPE_EVENT_DATA_EYE_CALIBRATION_CHANGED_ML};
     e->status = static_cast<XrEyeCalibrationStatusML>(gCalibration.load());
+    return XR_SUCCESS;
+  }
+  std::lock_guard<std::mutex> lock(gWorldMutex);
+  if (!gSpaceChanges.empty()) {
+    const XrEventDataReferenceSpaceChangePending change = gSpaceChanges.front();
+    gSpaceChanges.pop_front();
+    *reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(event) = change;
+    // The change applies as it is polled. The new origin lies at the pose in the old space.
+    const ml2rec::Pose oldFromNew = toPose(change.poseInPreviousSpace);
+    gAppInWorld =
+        change.referenceSpaceType == gWorldType
+            ? ml2rec::compose(ml2rec::inverse(oldFromNew), gAppInWorld)  // the world moves
+            : ml2rec::compose(gAppInWorld, oldFromNew);                  // the app's space
     return XR_SUCCESS;
   }
   return XR_EVENT_UNAVAILABLE;
@@ -342,6 +432,27 @@ inline void poll() {
   XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
   while (gHookedPollEvent(nullptr, &event) == XR_SUCCESS) event = {XR_TYPE_EVENT_DATA_BUFFER};
 }
+// A space of `type` changes (a recentre): its new origin lies at `oldFromNew` in the old one. The
+// app polls it.
+inline void changeSpace(XrReferenceSpaceType type, const ml2rec::Pose& oldFromNew,
+                        bool poseValid = true, uint64_t session = kSession) {
+  {
+    std::lock_guard<std::mutex> lock(gWorldMutex);
+    XrEventDataReferenceSpaceChangePending e{XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING};
+    e.session = reinterpret_cast<XrSession>(session);
+    e.referenceSpaceType = type;
+    e.changeTime = ml2rec_clock_monotonic_ns() + gXrOffsetNs;
+    e.poseValid = poseValid ? XR_TRUE : XR_FALSE;
+    e.poseInPreviousSpace = toXr(oldFromNew);
+    gSpaceChanges.push_back(e);
+  }
+  poll();
+}
+
+inline void changeWorldNow() {
+  changeSpace(static_cast<XrReferenceSpaceType>(gWorldType.load()), {{0.1f, 0, 0}, {0, 0, 0, 1}});
+}
+
 // The fit or the calibration changes, and the app polls that.
 inline void changeFit(XrHeadsetFitStatusML fit) {
   gFit = fit;
@@ -367,7 +478,8 @@ inline PFN_xrWaitFrame install() {
   PFN_xrVoidFunction pollFunction = nullptr;
   hooked(reinterpret_cast<XrInstance>(0x1), "xrPollEvent", &pollFunction);
   gHookedPollEvent = reinterpret_cast<PFN_xrPollEvent>(pollFunction);
-  setHandles(0x2);
+  setHandles(kSession, 0);  // the app space's link to the world is looked up again
+  setHandles(kSession);
   return reinterpret_cast<PFN_xrWaitFrame>(wait);
 }
 

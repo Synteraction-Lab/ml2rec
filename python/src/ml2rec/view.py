@@ -199,7 +199,7 @@ class _View:
         r = rec.table(label)
         t = rec.times_ns(label)
         i = self._kept(t, label)
-        valid = np.asarray(r["in_app_space"], bool)[i]
+        valid = np.asarray(r["in_world"], bool)[i]
         for side in ("left", "right"):
             pose = Pose.from_columns(r, f"T_world_{side}view")[i]
             self._poses(f"world/rendered_pose/{side}", t[i], pose, valid, 0.05)

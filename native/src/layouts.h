@@ -15,7 +15,8 @@ constexpr float kNaNf = std::numeric_limits<float>::quiet_NaN();
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // ml2rec format v1. Field names say their units and frames: "head" is the OpenXR VIEW space,
-// "world" is the OpenXR app space, "mlworld" is Magic Leap's perception world. Image, codec and
+// "world" is an OpenXR reference space of the core's own (the world_space stream says which),
+// "app" is the app's OpenXR space, "mlworld" is Magic Leap's perception world. Image, codec and
 // key-frame fields use VRS's own DataLayout conventions, which VRS's video handling relies on.
 // Never change an existing field; add new ones and bump the layout's version. docs/format.md is
 // the specification.
@@ -127,8 +128,8 @@ struct EyeGaze : public vrs::AutoDataLayout {
   vrs::DataPieceValue<vrs::Bool> fixationValid{"fixation_valid"};
   vrs::DataPieceValue<uint8_t> fixationConfidence{"fixation_confidence"};
   vrs::DataPieceValue<vrs::Point3Df> fixationPointInHeadM{"fixation_point_in_head_m"};
-  // The combined gaze in the app space, placed by the runtime with the head pose at the tracker's
-  // sample time (measured).
+  // The combined gaze in `world`, placed by the runtime with the head pose at the tracker's sample
+  // time (measured).
   vrs::DataPieceValue<vrs::Bool> gazeInWorldValid{"gaze_in_world_valid"};
   vrs::DataPieceValue<vrs::Point3Df> gazeOriginInWorldM{"gaze_origin_in_world_m"};
   vrs::DataPieceValue<vrs::Point3Df> gazeDirectionInWorld{"gaze_direction_in_world"};
@@ -162,7 +163,7 @@ struct HeadPoseConfig : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
-// T_world_head: the OpenXR VIEW space located in the app space. Velocities are in the app space.
+// T_world_head: the OpenXR VIEW space located in `world`. Velocities are in `world`.
 struct HeadPose : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 2;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
@@ -178,13 +179,14 @@ struct HeadPose : public vrs::AutoDataLayout {
   vrs::AutoDataLayoutEnd end;
 };
 
-// The poses and fields of view the app rendered with. `T_world_*` only if in_app_space is true.
+// The poses and fields of view the app rendered with. `T_world_*` only if in_world is true;
+// otherwise they are in the space the app rendered in.
 struct RenderedPose : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 1;
+  static constexpr uint32_t kVersion = 2;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
   vrs::DataPieceValue<int64_t> xrTimeNs{"xr_time_ns"};
   vrs::DataPieceValue<int64_t> submitTimestampNs{"submit_timestamp_ns"};
-  vrs::DataPieceValue<vrs::Bool> inAppSpace{"in_app_space"};
+  vrs::DataPieceValue<vrs::Bool> inWorld{"in_world"};
   vrs::DataPieceValue<uint32_t> viewCount{"view_count"};
   vrs::DataPieceValue<vrs::Point3Df> tWorldLeftTxyz{"T_world_leftview_txyz_m"};
   vrs::DataPieceValue<vrs::Point4Df> tWorldLeftQxyzw{"T_world_leftview_qxyzw"};
@@ -273,6 +275,23 @@ struct Stats : public vrs::AutoDataLayout {
   vrs::DataPieceValue<int64_t> processMaxRssKb{"process_max_rss_kb"};
   // True only in the record that Session::stop writes. A file without it was cut off.
   vrs::DataPieceValue<vrs::Bool> cleanStop{"clean_stop"};
+  vrs::AutoDataLayoutEnd end;
+};
+
+enum class WorldRecordKind : uint8_t { kWorld = 0, kChange = 1, kAppSpace = 2 };
+
+// What `world` is, its changes and the app space's link to it.
+struct WorldSpace : public vrs::AutoDataLayout {
+  static constexpr uint32_t kVersion = 1;
+  vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
+  vrs::DataPieceValue<uint8_t> kind{"kind"};  // WorldRecordKind
+  vrs::DataPieceString worldSpaceType{"world_space_type"};
+  vrs::DataPieceValue<int64_t> changeTimestampNs{"change_timestamp_ns"};
+  vrs::DataPieceValue<int64_t> changeXrTimeNs{"change_xr_time_ns"};
+  vrs::DataPieceValue<vrs::Point3Df> tNewOldTxyz{"T_newworld_oldworld_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tNewOldQxyzw{"T_newworld_oldworld_qxyzw"};
+  vrs::DataPieceValue<vrs::Point3Df> tWorldAppTxyz{"T_world_app_txyz_m"};
+  vrs::DataPieceValue<vrs::Point4Df> tWorldAppQxyzw{"T_world_app_qxyzw"};
   vrs::AutoDataLayoutEnd end;
 };
 

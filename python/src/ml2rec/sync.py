@@ -120,7 +120,7 @@ _COLUMNS = [
     ("eye_gaze", r"gaze_(confidence|.*_in_head.*)", None, "gaze_valid"),
     ("gaze_behavior", r"amplitude|direction|velocity", None, "meta_valid"),
     ("gaze_behavior", r"behavior_type|onset_timestamp_ns|duration_s", None, "valid"),
-    ("rendered_pose", r"T_world_.*", None, "in_app_space"),
+    ("rendered_pose", r"T_world_.*", None, "in_world"),
     ("rgb_.*", r"T_mlworld_camera_.*", None, "pose_valid"),
     ("rgb_.*", r"intrinsics_image_size_px|focal_length_px|principal_point_px|field_of_view_deg"
      r"|distortion_.*", None, "intrinsics_valid"),

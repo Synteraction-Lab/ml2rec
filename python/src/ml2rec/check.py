@@ -11,6 +11,8 @@ Video is decoded in a sample of its keyframe groups, or all of it on request.
 A clock that steps against the recording's own is a warning.
 A stream that recorded nothing, misses the start or the end of the recording, or holds mostly blank
 pictures or invalid samples fails, and so does one whose times are far from when the core got them.
+Poses need the file to say which space `world` is; a LOCAL `world` and an app space never located
+in it are warnings, and the changes of `world` (recentres) are listed.
 Thresholds live in versioned JSON files; results are PASS, WARN or FAIL (exit codes 0, 1, 2).
 """
 
@@ -27,6 +29,7 @@ import numpy as np
 from .reader import Recording
 from .resolver import load_registry
 from .sync import head_tracked
+from .world import APP_SPACE, world_changes, world_type
 
 LEVELS = ("PASS", "WARN", "FAIL")
 
@@ -98,7 +101,9 @@ class CheckResult:
 
 
 # Streams that say nothing until something happens.
-IRREGULAR = ("calibration", "events")
+IRREGULAR = ("calibration", "events", "world_space")
+# Streams whose poses are in `world`.
+IN_WORLD = ("eye_gaze", "head_pose", "rendered_pose", "rgb_cv", "rgb_mr")
 IMU_MEASUREMENTS = ("acceleration_m_per_s2", "angular_velocity_rad_per_s")
 
 
@@ -250,6 +255,26 @@ def _check_calibration(rec: Recording, r: StreamResult) -> None:
             r.flag("WARN", f"the {what} was {states} at some time")
 
 
+def _check_world(rec: Recording, r: StreamResult) -> None:
+    """Poses are of little use without knowing their space, and jump where it changed."""
+    kind = world_type(rec)
+    if kind is None:
+        posed = [label for label in IN_WORLD if rec.has(label) and rec.count(label)]
+        if posed:
+            r.flag("FAIL", f"the file does not say which space `world` is, the space of {posed[0]}")
+        return
+    if kind != "UNBOUNDED":
+        r.flag("WARN", f"`world` is {kind}: the runtime offered no UNBOUNDED space")
+    changes = world_changes(rec).t_ns
+    if len(changes):
+        span = rec.span_ns
+        start = span[0] if span else changes[0]
+        at = ", ".join(f"{(t - start) * 1e-9:.1f}" for t in changes[:5])
+        r.flag("PASS", f"`world` changed {len(changes)} times, at {at} s: poses jump there")
+    if not np.any(np.asarray(rec.table("world_space")["kind"]) == APP_SPACE):
+        r.flag("WARN", "the app's space was never located in `world`")
+
+
 def _check_pupils(rec: Recording, r: StreamResult, thresholds: dict) -> None:
     t = rec.table("eye_gaze")
     low, high = thresholds["pupil_diameter"]
@@ -396,6 +421,8 @@ def check_stream(
     r.samples = len(t)
     if label == "calibration" and len(t):
         _check_calibration(rec, r)
+    if label == "world_space":
+        _check_world(rec, r)
     if label in IRREGULAR:
         return r
     rate = _nominal_rate(rec, label)
