@@ -49,6 +49,7 @@ set(ML2REC_SOURCES
   src/streams.cpp
   src/file_sync.cpp
   src/frame_matcher.cpp
+  src/pose_worker.cpp
   src/gaze_ring.cpp
   src/hevc_sps.cpp
   src/imu.cpp
@@ -102,6 +103,7 @@ if(ML2REC_BUILD_TESTS)
     tests/hevc_sps_test.cpp
     tests/video_stream_test.cpp
     tests/video_pipeline_test.cpp
+    tests/pose_thread_test.cpp
     tests/calibration_test.cpp
     tests/capi_test.cpp
     tests/config_test.cpp

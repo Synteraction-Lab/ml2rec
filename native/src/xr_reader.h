@@ -127,6 +127,9 @@ class XrReader {
   // Counts the OpenXR instances and sessions. Take it before the times a read uses: a read for a
   // generation that has passed gives nothing, and a sample from one is not written.
   uint64_t generation() const { return generation_.load(); }
+  // Changes with the generation and whenever the app space is replaced: a pose located after it is
+  // in another space. Never waits.
+  uint64_t spaceEpoch() const { return spaceEpoch_.load(); }
 
   // The XrTime of the tracker's latest gaze sample, from one cheap call; 0 when there is none.
   int64_t latestGazeXrTime(uint64_t generation, int64_t xrTime);
@@ -136,6 +139,9 @@ class XrReader {
   bool readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out);
   // The head's pose in the app space at a time on CLOCK_MONOTONIC; unknown unless it was tracked.
   Pose headPoseAt(int64_t tNs);
+  enum class HeadLookup { kTracked, kUntracked, kSpaceChanged };
+  // The same, in the app space of `spaceEpoch`. Unknown if the space has changed since.
+  HeadLookup headPoseAt(int64_t tNs, uint64_t spaceEpoch, Pose* out);
   bool staticData(uint64_t generation, float* eyeWidthMax, float* eyeHeightMax);
   // The next read starts the tracker again.
   void releaseEyeTracker();
@@ -167,6 +173,7 @@ class XrReader {
   // With handles_ held.
   int64_t toMonotonicNs(int64_t xrTime);
   int64_t toXrTime(int64_t tNs);
+  bool readHeadLocked(int64_t xrTime, XrHeadSample* out);
 
   struct Impl;
   Impl* impl();
@@ -187,6 +194,7 @@ class XrReader {
   SpscQueue<XrUserState, 32> userStates_;
   SpscQueue<XrRenderedSample, 64> rendered_;
   std::atomic<uint64_t> generation_{0};  // changes while handles_ is held exclusively
+  std::atomic<uint64_t> spaceEpoch_{0};  // the same
 };
 
 }  // namespace ml2rec

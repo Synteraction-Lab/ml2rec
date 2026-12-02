@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ml2rec/ml2rec.h"
+#include "xr_reader.h"
 
 namespace fake_video {
 
@@ -23,6 +24,10 @@ struct Options {
   bool encodersEndTogether = false;  // no end-of-stream until every encoder's input has ended
   bool encoderFails = false;       // the encoder breaks on its first frame
   int64_t resultsStopAfterNs = 0;  // frames arrive without capture results from then on; 0: never
+  int64_t poseLookupNs = 0;        // each lookup of a frame's poses takes this long, in real time
+  int64_t encoderLatencyNs = 0;    // each frame takes this long to encode, in real time
+  bool poseLookupThrows = false;
+  bool cameraForbidsRuntimeCalls = false;  // counted in fake_xr::gForbiddenCalls; one camera only
   uint32_t frameBytes = 4096;
 };
 
@@ -44,5 +49,10 @@ std::vector<std::string> events();
 int violations();
 // How often encoders were asked for output.
 int dequeues();
+// How often the poses of a frame were looked up in Magic Leap's world.
+int poseLookups();
+
+// The camera's pose in Magic Leap's world at an MLTime.
+ml2rec::Pose cameraPose(int64_t mlTime);
 
 }  // namespace fake_video

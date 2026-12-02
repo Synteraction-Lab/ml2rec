@@ -146,7 +146,9 @@ TEST_F(VideoPipeline, LinksTheTwoWorldsInEveryFrame) {
       return true;
     }
   } poses;
-  fake_video::Install fakes;
+  fake_video::Options options;
+  options.encoderLatencyNs = 20000000;  // the poses are looked up meanwhile
+  fake_video::Install fakes(options);
   ml2rec::ManualClock clock;
   fake_xr::install();
   create(1);

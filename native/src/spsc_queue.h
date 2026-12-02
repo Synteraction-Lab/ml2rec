@@ -32,6 +32,11 @@ class SpscQueue {
     return true;
   }
 
+  // Consumer.
+  bool empty() const {
+    return head_.load(std::memory_order_relaxed) == tail_.load(std::memory_order_acquire);
+  }
+
  private:
   std::array<T, Capacity> items_{};
   std::atomic<size_t> head_{0};

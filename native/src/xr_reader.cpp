@@ -146,7 +146,10 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
   if (x.instance != reinterpret_cast<XrInstance>(instance) ||
       x.session != reinterpret_cast<XrSession>(session)) {
     ++generation_;
+    ++spaceEpoch_;
     predictedDisplayTime_ = 0;  // it was the old session's
+  } else if (x.appSpace != reinterpret_cast<XrSpace>(appSpace)) {
+    ++spaceEpoch_;
   }
   if (x.instance != reinterpret_cast<XrInstance>(instance)) {
     x = Impl{};
@@ -463,8 +466,12 @@ bool XrReader::readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out) 
 
 bool XrReader::readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out) {
   std::shared_lock<std::shared_mutex> lock(handles_);
+  return generation == generation_ && readHeadLocked(xrTime, out);
+}
+
+bool XrReader::readHeadLocked(int64_t xrTime, XrHeadSample* out) {
   Impl& x = *impl();
-  if (generation != generation_ || x.session == XR_NULL_HANDLE || x.viewSpace == XR_NULL_HANDLE ||
+  if (x.session == XR_NULL_HANDLE || x.viewSpace == XR_NULL_HANDLE ||
       x.appSpace == XR_NULL_HANDLE || x.locateSpace == nullptr || xrTime <= 0) {
     return false;
   }
@@ -486,16 +493,26 @@ bool XrReader::readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out) 
 }
 
 Pose XrReader::headPoseAt(int64_t tNs) {
+  Pose pose;
+  headPoseAt(tNs, spaceEpoch(), &pose);
+  return pose;
+}
+
+XrReader::HeadLookup XrReader::headPoseAt(int64_t tNs, uint64_t spaceEpoch, Pose* out) {
   constexpr XrSpaceLocationFlags kTracked =
       XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
       XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
-  const uint64_t generation = this->generation();
-  XrHeadSample sample;
-  if (!readHead(generation, monotonicNsToXrTime(tNs), &sample) ||
-      (sample.locationFlags & kTracked) != kTracked) {
-    return Pose::unknown();
+  *out = Pose::unknown();
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  if (spaceEpoch != spaceEpoch_) {
+    return HeadLookup::kSpaceChanged;
   }
-  return {sample.position, sample.orientation};
+  XrHeadSample sample;
+  if (!readHeadLocked(toXrTime(tNs), &sample) || (sample.locationFlags & kTracked) != kTracked) {
+    return HeadLookup::kUntracked;
+  }
+  *out = {sample.position, sample.orientation};
+  return HeadLookup::kTracked;
 }
 
 }  // namespace ml2rec

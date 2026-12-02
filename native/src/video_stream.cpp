@@ -192,6 +192,9 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
   data_.tWorldHeadQxyzw.set(q4(meta.headInWorld.orientation));
   data_.tMlworldHeadTxyz.set(p3(meta.headInMlworld.position));
   data_.tMlworldHeadQxyzw.set(q4(meta.headInMlworld.orientation));
+  if (meta.posesMissing) {
+    ++framesWithoutPoses_;
+  }
   const vrs::DataSourceChunk picture(data, size);
   if (keyframe && !codecConfig_.empty() && firstNalType(data, size) != kVps) {
     writeData(meta.captureTNs, data_, vrs::DataSourceChunk(codecConfig_), picture);

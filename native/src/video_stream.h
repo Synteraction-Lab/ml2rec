@@ -1,6 +1,7 @@
 // An RGB video stream: H.265 frames as VRS image/video records.
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,6 +31,9 @@ struct FrameMeta {
   // The head at the capture time, in OpenXR's app space and in Magic Leap's world. NaN where unknown.
   Pose headInWorld = Pose::unknown();
   Pose headInMlworld = Pose::unknown();
+  // The poses above come from the pose thread. Missing: the lookup was late or found no room.
+  bool posesRequested = false;
+  bool posesMissing = false;
 };
 
 // ML2's Camera2 ids: 1 is the CV stream, 3 the mixed reality composite.
@@ -61,6 +65,8 @@ class VideoStream : public StreamBase {
   void setEncoderName(const std::string& name) { encoderName_ = name; }
 
   const VideoConfig& config() const { return cfg_; }
+  // Frames written whose pose lookup was late or found no room. Any thread.
+  uint64_t framesWithoutPoses() const { return framesWithoutPoses_.load(); }
 
  protected:
   // writeEncoded() has asked already, before it moved its key frame on.
@@ -81,6 +87,7 @@ class VideoStream : public StreamBase {
   int64_t lastPtsUs_ = -1;
   int64_t lastCaptureTNs_ = 0;
   bool syncRequested_ = false;
+  std::atomic<uint64_t> framesWithoutPoses_{0};
   std::unique_ptr<VideoPipeline> pipeline_;
 };
 

@@ -3,6 +3,7 @@
 #include "fake_openxr.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -23,10 +24,21 @@ std::vector<std::string> gEvents;
 std::atomic<int> gViolations{0};
 std::atomic<int> gEncodersWithInput{0};
 std::atomic<int> gDequeues{0};
+std::atomic<int> gPoseLookups{0};
 
 Options options() {
   std::lock_guard<std::mutex> lock(gMutex);
   return gOptions.value_or(Options{});
+}
+
+// A lookup in Magic Leap's world. The head's is the one the options slow down.
+void lookUp(bool head) {
+  if (fake_xr::gForbiddenThread.load() == std::this_thread::get_id()) ++fake_xr::gForbiddenCalls;
+  if (!head) return;
+  ++gPoseLookups;
+  const Options opt = options();
+  if (opt.poseLookupThrows) throw std::runtime_error("pose lookup");
+  if (opt.poseLookupNs > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(opt.poseLookupNs));
 }
 
 std::string label(ml2rec::VideoKind kind) { return kind == ml2rec::VideoKind::kRgbMr ? "rgb_mr" : "rgb_cv"; }
@@ -124,6 +136,9 @@ class FakeEncoder : public ml2rec::Encoder {
         }
       }
       if (out.kind == ml2rec::EncoderOutput::Kind::kFrame) {
+        if (opt.encoderLatencyNs > 0) {
+          std::this_thread::sleep_for(std::chrono::nanoseconds(opt.encoderLatencyNs));
+        }
         data_.assign(opt.frameBytes, 0xab);
         const uint8_t nal[] = {0, 0, 0, 1, static_cast<uint8_t>((out.keyframe ? 32 : 1) << 1), 1};
         std::memcpy(data_.data(), nal, sizeof(nal));
@@ -183,6 +198,8 @@ class FakeCamera : public ml2rec::Camera {
 
  private:
   void run() {
+    std::optional<fake_xr::ForbidCalls> forbid;
+    if (options_.cameraForbidsRuntimeCalls) forbid.emplace();
     const int64_t startNs = ml2rec::monotonicNs();
     const int64_t periodNs = static_cast<int64_t>(1e9 / config_.fps);
     uint64_t n = 0;
@@ -229,6 +246,7 @@ Install::Install(const Options& options) {
   gViolations = 0;
   gEncodersWithInput = 0;
   gDequeues = 0;
+  gPoseLookups = 0;
 }
 
 Install::~Install() {
@@ -243,6 +261,13 @@ std::vector<std::string> events() {
 
 int violations() { return gViolations; }
 int dequeues() { return gDequeues; }
+int poseLookups() { return gPoseLookups; }
+
+ml2rec::Pose cameraPose(int64_t mlTime) {
+  const float t = static_cast<float>(mlTime % 1000000000000LL) * 1e-9f;
+  const XrQuaternionf q = fake_xr::yaw(0.2f * t);
+  return {{0.03f * t, 1.6f, -0.01f * t}, {q.x, q.y, q.z, q.w}};
+}
 
 bool installed() {
   std::lock_guard<std::mutex> lock(gMutex);
@@ -260,8 +285,15 @@ std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec::Vid
   return std::make_unique<fake_video::FakeCamera>(listener, config);
 }
 void prepareMlPerception() {}
-bool rgbCameraPose(int64_t, Vec3f*, Quatf*) { return false; }
+bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation) {
+  fake_video::lookUp(false);
+  const Pose p = fake_video::cameraPose(mlTime);
+  *position = p.position;
+  *orientation = p.orientation;
+  return true;
+}
 Pose mlHeadPose(int64_t mlTime) {
+  fake_video::lookUp(true);
   // As the fake runtime turns the head.
   const XrTime t = mlTime - fake_video::kMlTimeOffsetNs + fake_xr::gXrOffsetNs;
   const XrQuaternionf q = fake_xr::yaw(fake_xr::headYaw(t) + fake_video::kMlworldYaw);

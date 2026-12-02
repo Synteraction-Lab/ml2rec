@@ -9,6 +9,7 @@
 
 #include "frame_matcher.h"
 #include "ml2rec/ml2rec.h"
+#include "pose_worker.h"
 #include "video_platform.h"
 #include "video_stream.h"
 
@@ -33,6 +34,10 @@ class VideoPipeline : private CameraListener {
   void onCaptureLost() override;
   void onCameraFailed() override;
   void drainLoop();
+  // Never waits: on a camera's callback thread, or the caller's.
+  void requestPoses(int64_t ptsUs, FrameMeta* meta);
+  // On the drain thread.
+  void addPoses(int64_t ptsUs, FrameMeta* meta);
   void startCamera();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
@@ -44,6 +49,7 @@ class VideoPipeline : private CameraListener {
   std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 
   FrameMatcher matcher_;
+  PoseWorker poses_;
 
   enum class State {
     kNew,         // nothing runs

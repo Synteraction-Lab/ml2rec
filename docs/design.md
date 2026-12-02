@@ -298,6 +298,10 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - **Sampler thread** for polled and queryable streams (gaze, head pose): wakes every 2 ms while the eye tracker is recorded, whatever else is, so that the recorded rate is the tracker's (revised 2026-12-01). Sleeping until the next sample is due was built, measured (table below) and removed: it saved 2 % of one core.
 - **Sensor thread** for pushed sensors (headset IMU and the other Android sensors): writes batches.
 - **Drain threads** for encoded video, and their own threads for blocking image sensors and audio.
+- **Pose threads,** one per video stream (2026-12-02, on trial): each looks up its frames' camera and head poses at their exposure times, which the runtime answers up to 400 ms back. A lookup on the callback thread could stall it past the drain's 200 ms wait for capture metadata, and the frame was lost.
+  - The camera's callback hands the metadata to the matcher at once, and queues the frame's times and the app space's epoch for the pose thread (lock-free, 8 frames).
+  - The drain thread never waits for the poses: a frame whose poses are not looked up when it is written, or that found the queue full, has NaN poses. A pose in `world` is NaN too if the app space was replaced after the frame arrived.
+  - At stop the log counts each outcome: queue full, not ready, `world` unknown, Magic Leap failed, space changed.
 - **No collector thread:** streams batch at the source and write to VRS directly.
 - **Time:** raw time is always kept; IMU times are MLTime and are converted as the batch arrives (decision 22).
 
@@ -342,7 +346,7 @@ Open: whether a Unity frame's recorded display time is one frame early; whether 
    - the codec goes in the content block (`image/video/codec=H.265`);
    - the frame's own `t_ns`, keyframe timestamp and keyframe index go in the data layout, following VRS's conventions;
    - frames are matched back to their capture metadata through the presentation time, which we set to the capture `t_ns`/1000.
-5. **Never block the camera callback.** If the codec has no free input buffer, drop the frame and count it.
+5. **Never block the camera callback.** If the codec has no free input buffer, drop the frame and count it. The frame's poses are looked up on the stream's pose thread, not in the callback.
 6. **Stop and recover:** at stop, signal end-of-stream and drain the codec. After a crash, everything up to the last keyframe and the frames after it are still decodable. Draining must never block Unity's main thread.
 
 **Encoding does not move frames in time, but it can break the frame ↔ metadata link.**
@@ -472,7 +476,7 @@ An output has `needs` and `improved_by`. The registry lists what can be recorded
 | Output | Needs | Improves with | Capture-time items |
 |---|---|---|---|
 | Gaze ray in world | eye poses, head pose | — | head pose at the eye sample time; Unbounded origin |
-| Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose taken inside the frame callback (Perception Snapshots, Unbounded); intrinsics per frame; the head pose in `world` and in `mlworld` at the exposure time, which links the camera pose to the frame gaze uses (decision 18) |
+| Gaze point in RGB CV video | gaze ray in world; RGB CV frames; per-frame intrinsics and distortion; `T_world_camera` per frame | mesh or depth (later tiers); otherwise the vergence point | frame pose looked up at the exposure time while the frame is captured (Perception Snapshots, Unbounded); intrinsics per frame; the head pose in `world` and in `mlworld` at the exposure time, which links the camera pose to the frame gaze uses (decision 18) |
 | Gaze point in MR video | gaze ray in world; MR frames; MR intrinsics and pose | same | MR reuses the CV pose call, which returns a valid pose for MR frames; it is not checked against a real target |
 | Live frame leases | RGB CV recorded by the library, MR not recorded (decision 7) | — | — |
 | Health check | whatever was recorded | — | — |

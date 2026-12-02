@@ -32,18 +32,13 @@ int64_t toMonotonic(int64_t raw, uint32_t source) {
   }
 }
 
-// Links the world of the gaze to the world of the camera's pose, which no call converts.
-void addHeadPoses(FrameMeta* meta) {
-  if (meta->captureMlTimeNs != 0) {
-    meta->headInWorld = XrReader::get().headPoseAt(meta->captureTNs);
-    meta->headInMlworld = mlHeadPose(meta->captureMlTimeNs);
-  }
-}
-
 }  // namespace
 
 VideoPipeline::VideoPipeline(VideoStream& stream)
-    : stream_(stream), cfg_(stream.config()), matcher_(stream.counters()) {}
+    : stream_(stream),
+      cfg_(stream.config()),
+      matcher_(stream.counters()),
+      poses_([this] { stream_.fail(); }) {}
 
 VideoPipeline::~VideoPipeline() {
   stopInput();
@@ -66,6 +61,7 @@ int VideoPipeline::start() {
     return status;
   }
   state_ = State::kRunning;
+  poses_.start();
   drainThread_ = std::thread([this] {
     guardThread("encoder thread", [this] { drainLoop(); },
                 [this] {
@@ -113,9 +109,22 @@ void VideoPipeline::stopInput() {
 }
 
 void VideoPipeline::drain() {
-  if (drainThread_.joinable()) {
+  const bool drained = drainThread_.joinable();
+  if (drained) {
     drainThread_.join();
     state_ = State::kDrained;
+  }
+  // The camera is closed and the drain thread has ended: no request comes, and none is taken.
+  poses_.stop();
+  if (drained) {
+    const PoseCounts c = poses_.counts();
+    LOGI("%s: %llu frames written without poses (queue full %llu, not ready %llu); lookups: world "
+         "unknown %llu, Magic Leap failed %llu, space changed %llu",
+         stream_.label().c_str(), static_cast<unsigned long long>(stream_.framesWithoutPoses()),
+         static_cast<unsigned long long>(c.queueFull), static_cast<unsigned long long>(c.notReady),
+         static_cast<unsigned long long>(c.worldUnknown),
+         static_cast<unsigned long long>(c.mlFailed),
+         static_cast<unsigned long long>(c.spaceChanged));
   }
   matcher_.finish();  // frames that arrived after the drain thread had ended
 }
@@ -133,7 +142,6 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   meta.captureTNs = toMonotonic(f.raw_capture_time_ns, f.time_source);
   if (f.time_source == ML2REC_TIME_MLTIME) {
     meta.captureMlTimeNs = f.raw_capture_time_ns;
-    meta.poseValid = rgbCameraPose(f.raw_capture_time_ns, &meta.position, &meta.orientation);
   }
   meta.frameNumber = f.frame_number;
   meta.exposureS = f.exposure_s;
@@ -144,7 +152,6 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
     c.framesDropped++;
     return ML2REC_ERR_STATE;
   }
-  addHeadPoses(&meta);
   const ptrdiff_t buffer = encoder_->fillInput(f);
   if (buffer < 0) {
     c.framesDropped++;
@@ -152,6 +159,7 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
     return buffer == ML2REC_ERR_STATE ? ML2REC_OK : static_cast<int>(buffer);
   }
   const int64_t ptsUs = meta.captureTNs / 1000;
+  requestPoses(ptsUs, &meta);
   matcher_.add(ptsUs, meta);
   encoder_->queueInput(buffer, ptsUs);
   return ML2REC_OK;
@@ -164,11 +172,36 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
   }
   guardThread("capture result",
               [&] {
-                FrameMeta withPoses = meta;
-                addHeadPoses(&withPoses);
-                matcher_.captured(ptsUs, withPoses);
+                FrameMeta requested = meta;
+                requestPoses(ptsUs, &requested);
+                matcher_.captured(ptsUs, requested);
               },
               [this] { stream_.fail(); });
+}
+
+void VideoPipeline::requestPoses(int64_t ptsUs, FrameMeta* meta) {
+  if (meta->captureMlTimeNs == 0) {
+    return;  // no time to look them up at
+  }
+  meta->posesRequested = poses_.request(ptsUs, meta->captureTNs, meta->captureMlTimeNs,
+                                        XrReader::get().spaceEpoch());
+  meta->posesMissing = !meta->posesRequested;
+}
+
+void VideoPipeline::addPoses(int64_t ptsUs, FrameMeta* meta) {
+  if (!meta->posesRequested) {
+    return;
+  }
+  FramePoses p;
+  if (!poses_.take(ptsUs, &p)) {
+    meta->posesMissing = true;
+    return;
+  }
+  meta->poseValid = p.cameraValid;
+  meta->position = p.cameraPosition;
+  meta->orientation = p.cameraOrientation;
+  meta->headInWorld = p.headInWorld;
+  meta->headInMlworld = p.headInMlworld;
 }
 
 void VideoPipeline::onCaptureLost() { matcher_.lost(); }
@@ -192,7 +225,6 @@ const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size
 
 void VideoPipeline::drainLoop() {
   nameThread("ml2rec-encode");
-  prepareMlPerception();
   const auto metaWait = stream_.source() == VideoSource::kCamera2 ? kCaptureResultWait
                                                                 : std::chrono::milliseconds(0);
   while (true) {
@@ -226,6 +258,7 @@ void VideoPipeline::drainLoop() {
     } else if (size > 0) {
       FrameMeta meta;
       if (matcher_.take(out.ptsUs, &meta, metaWait)) {
+        addPoses(out.ptsUs, &meta);  // what is ready: the frame never waits for its poses
         stream_.writeEncoded(data, size, out.keyframe, out.ptsUs, meta);
       } else {
         stream_.encodedFrameLost();

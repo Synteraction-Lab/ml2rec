@@ -228,8 +228,7 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
   if (centreMlTime > 0) {
     meta.captureTNs = mlTimeToMonotonicNs(centreMlTime);
     meta.captureTimeSource = layout::CaptureTimeSource::kCentreOfExposure;
-    meta.captureMlTimeNs = centreMlTime;
-    meta.poseValid = rgbCameraPose(centreMlTime, &meta.position, &meta.orientation);
+    meta.captureMlTimeNs = centreMlTime;  // the pipeline looks up the poses at it
   }
   if (meta.captureTNs == 0) {
     // No vendor time: the sensor timestamp, BOOTTIME-based when the source is REALTIME.

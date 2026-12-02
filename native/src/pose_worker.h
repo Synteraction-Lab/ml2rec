@@ -1,0 +1,90 @@
+// Looks up the poses of a video stream's frames at their exposure times, on a thread of its own:
+// the runtime calls can stall, and a camera's callback thread must never wait (native/AGENTS.md).
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <thread>
+
+#include "fixed_queue.h"
+#include "monotonic_condition.h"
+#include "spsc_queue.h"
+#include "xr_reader.h"
+
+namespace ml2rec {
+
+// What a frame records about where it was taken. NaN where unknown.
+struct FramePoses {
+  bool cameraValid = false;
+  Vec3f cameraPosition;
+  Quatf cameraOrientation;
+  // The head in OpenXR's app space and in Magic Leap's world, which link gaze to the camera.
+  Pose headInWorld = Pose::unknown();
+  Pose headInMlworld = Pose::unknown();
+  bool spaceChanged = false;  // the app space changed after the exposure: headInWorld is unknown
+};
+
+// The runtime calls, at a frame's capture time on CLOCK_MONOTONIC and in MLTime, in the app space
+// of `spaceEpoch` (XrReader::spaceEpoch). They take locks.
+FramePoses lookUpPoses(int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch);
+
+// What became of the lookups, since the start.
+struct PoseCounts {
+  uint64_t queueFull = 0;
+  uint64_t notReady = 0;      // not looked up yet when the drain thread wrote the frame
+  uint64_t worldUnknown = 0;  // OpenXR did not track the head, or failed
+  uint64_t mlFailed = 0;      // the camera's or the head's pose in Magic Leap's world
+  uint64_t spaceChanged = 0;
+};
+
+class PoseWorker {
+ public:
+  // `failed` runs on the worker's thread if a lookup throws; it must not throw.
+  explicit PoseWorker(std::function<void()> failed) : failed_(std::move(failed)) {}
+  ~PoseWorker() { stop(); }
+
+  void start();
+  // Refuses requests from then on, ends the thread after the lookup under way and frees the
+  // results. Call it once no producer runs.
+  void stop();
+
+  // One producer, such as a camera's callback thread: never waits, locks or allocates. False if
+  // the queue is full; the frame then gets no poses.
+  bool request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch);
+  // One consumer; never waits. The poses of a requested frame, if they have been looked up. Results
+  // of the frames before it are dropped, and a result that comes later is never taken.
+  bool take(int64_t ptsUs, FramePoses* out);
+
+  PoseCounts counts() const;
+
+ private:
+  struct Request {
+    int64_t ptsUs = 0;
+    int64_t captureTNs = 0;
+    int64_t mlTimeNs = 0;
+    uint64_t spaceEpoch = 0;
+  };
+  struct Result {
+    int64_t ptsUs = 0;
+    FramePoses poses;
+  };
+  void run();
+  void count(const FramePoses& poses);
+
+  std::function<void()> failed_;
+  // About 270 ms of frames at 30 fps: the runtime answers for times up to 400 ms back.
+  SpscQueue<Request, 8> requests_;
+  std::mutex mutex_;
+  MonotonicCondition requested_;  // signalled without mutex_, which request() must not take
+  FixedQueue<Result, 32> results_;  // guarded by mutex_
+  int64_t lastTakenPtsUs_ = INT64_MIN;  // guarded by mutex_
+  std::atomic<bool> closed_{false};
+  std::atomic<bool> stopping_{false};
+  std::atomic<uint64_t> queueFull_{0}, notReady_{0}, worldUnknown_{0}, mlFailed_{0},
+      spaceChanged_{0};
+  std::thread thread_;
+};
+
+}  // namespace ml2rec
