@@ -16,8 +16,9 @@ namespace Ml2Rec
         /// <summary>In the XR Origin's tracking space. With an XR Origin that is moved, transform it by that.</summary>
         public Vector3 OriginInTrackingSpace, DirectionInTrackingSpace;
         public bool TrackingSpaceValid;
+        /// <summary>NaN if not valid. About 80 ms older than the gaze: the tracker's eye data comes later.</summary>
         public float LeftOpenness, RightOpenness;
-        /// <summary>Its unit is not documented by the SDK.</summary>
+        /// <summary>Like the openness. Its unit is not documented by the SDK.</summary>
         public float LeftPupilDiameter, RightPupilDiameter;
 
         internal static unsafe GazeSample From(in NativeGazeSample n)
