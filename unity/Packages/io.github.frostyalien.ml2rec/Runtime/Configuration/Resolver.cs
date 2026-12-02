@@ -109,7 +109,12 @@ namespace Ml2Rec
         {
             JToken name = config["preset"];
             if (name == null) return config;
-            if (name.Type != JTokenType.String || !(presets[(string)name] is JObject preset))
+            if (name.Type != JTokenType.String)
+            {
+                errors.Add("preset: must be a string");
+                return config;
+            }
+            if (!(presets[(string)name] is JObject preset))
             {
                 errors.Add($"preset: no preset {name}");
                 return config;
@@ -148,8 +153,8 @@ namespace Ml2Rec
                 if (p.Name != "version" && p.Name != "preset" && p.Name != "streams" && p.Name != "outputs" && !sessionOptions.ContainsKey(p.Name))
                     errors.Add(p.Name + ": unknown");
             }
-            JToken version = config["version"];
-            if (version == null || version.Type != JTokenType.Integer || (long)version != Version) errors.Add($"version: must be {Version}");
+            // Compared as tokens: a number beyond 64 bits is a BigInteger, which (long) would throw on.
+            if (!JToken.DeepEquals(config["version"], Version)) errors.Add($"version: must be {Version}");
             session = new JObject();
             foreach (JProperty o in sessionOptions.Properties())
             {
@@ -197,14 +202,12 @@ namespace Ml2Rec
             wanted = new List<string>();
             JToken outputs = config["outputs"];
             if (outputs == null) return;
-            if (!(outputs is JArray list))
-            {
-                errors.Add("outputs: must be a list");
-                return;
-            }
+            var list = outputs as JArray ?? new JArray();
+            if (!(outputs is JArray) || list.Any(o => o.Type != JTokenType.String)) errors.Add("outputs: must be a list of strings");
             foreach (JToken o in list)
             {
-                if (o.Type != JTokenType.String || registry["outputs"][(string)o] == null) errors.Add("outputs: no output " + o);
+                if (o.Type != JTokenType.String) continue;
+                if (registry["outputs"][(string)o] == null) errors.Add("outputs: no output " + o);
                 else wanted.Add((string)o);
             }
         }

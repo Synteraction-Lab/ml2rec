@@ -46,7 +46,10 @@ namespace Ml2Rec
             return config;
         }
 
-        /// <summary>Throws if it is not a JSON object. What it says is checked by Resolve.</summary>
+        /// <summary>
+        /// Throws if it is not a JSON object, and a ConfigException if a key is given twice. What it says is
+        /// checked by Resolve.
+        /// </summary>
         public static RecordingConfig FromJson(string json) => new RecordingConfig(Registry.Parse(json));
 
         /// <summary>The presets' names.</summary>
@@ -172,8 +175,38 @@ namespace Ml2Rec
         // Without Newtonsoft's guessing: a string that looks like a date stays a string.
         public static JObject Parse(string json)
         {
+            RefuseKeysGivenTwice(json);
             using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
-                return JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+                return JObject.Load(reader);
         }
+
+        // Names the first key given twice, in document order, with its path as resolver.py names it.
+        static void RefuseKeysGivenTwice(string json)
+        {
+            var open = new Stack<(HashSet<string> keys, string path)>();
+            string key = null;
+            using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None })
+                while (reader.Read())
+                {
+                    switch (reader.TokenType)
+                    {
+                        case JsonToken.StartObject:
+                        case JsonToken.StartArray:
+                            string path = open.Count == 0 ? "" : open.Peek().keys == null ? open.Peek().path : Join(open.Peek().path, key);
+                            open.Push((reader.TokenType == JsonToken.StartObject ? new HashSet<string>() : null, path));
+                            break;
+                        case JsonToken.EndObject:
+                        case JsonToken.EndArray:
+                            open.Pop();
+                            break;
+                        case JsonToken.PropertyName:
+                            key = (string)reader.Value;
+                            if (!open.Peek().keys.Add(key)) throw new ConfigException(new[] { Join(open.Peek().path, key) + ": given twice" });
+                            break;
+                    }
+                }
+        }
+
+        static string Join(string path, string key) => path.Length == 0 ? key : path + "." + key;
     }
 }

@@ -31,7 +31,34 @@ def load_presets() -> dict:
 
 
 def _data(name: str) -> dict:
-    return json.loads(resources.files("ml2rec").joinpath("data", name).read_text())
+    return parse(resources.files("ml2rec").joinpath("data", name).read_text())
+
+
+class _Pairs(list):
+    pass
+
+
+def parse(text: str) -> dict:
+    """A configuration read from JSON. Raises ConfigError for a key given twice, as C# does."""
+    config = _unique(json.loads(text, object_pairs_hook=_Pairs), "")
+    if not isinstance(config, dict):
+        raise ConfigError(["must be a JSON object"])
+    return config
+
+
+# In document order, so that the first key given twice is the one C#'s reader meets first.
+def _unique(value, path: str):
+    if isinstance(value, _Pairs):
+        out = {}
+        for key, item in value:
+            at = f"{path}.{key}" if path else key
+            if key in out:
+                raise ConfigError([f"{at}: given twice"])
+            out[key] = _unique(item, at)
+        return out
+    if isinstance(value, list):
+        return [_unique(item, path) for item in value]
+    return value
 
 
 def resolve(config: dict, registry: dict | None = None, presets: dict | None = None) -> dict:
@@ -101,8 +128,11 @@ def resolve(config: dict, registry: dict | None = None, presets: dict | None = N
 
 def _with_preset(config: dict, presets: dict, errors: list[str]) -> dict:
     """The preset's values, replaced by the configuration's own."""
-    name = config.get("preset")
-    if name is None:
+    if "preset" not in config:
+        return config
+    name = config["preset"]
+    if not isinstance(name, str):
+        errors.append("preset: must be a string")
         return config
     if name not in presets:
         errors.append(f"preset: no preset {name}")
@@ -160,11 +190,11 @@ def _checked(config: dict, registry: dict, errors: list[str]) -> tuple[dict, dic
         if options.get("enabled", True) is not False:
             streams[name] = {k: v for k, v in options.items() if k != "enabled"}
     wanted = config.get("outputs", [])
-    if not isinstance(wanted, list):
-        errors.append("outputs: must be a list")
-        wanted = []
-    errors += [f"outputs: no output {o}" for o in wanted if o not in registry["outputs"]]
-    return streams, session, wanted
+    names = [o for o in wanted if isinstance(o, str)] if isinstance(wanted, list) else []
+    if not isinstance(wanted, list) or len(names) < len(wanted):
+        errors.append("outputs: must be a list of strings")
+    errors += [f"outputs: no output {o}" for o in names if o not in registry["outputs"]]
+    return streams, session, names
 
 
 def _problem(value, option: dict) -> str | None:

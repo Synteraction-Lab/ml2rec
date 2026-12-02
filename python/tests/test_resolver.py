@@ -6,7 +6,7 @@ import json
 import pytest
 from conftest import REPO
 
-from ml2rec.resolver import ConfigError, load_presets, load_registry, resolve
+from ml2rec.resolver import ConfigError, load_presets, load_registry, parse, resolve
 
 REGISTRY = REPO / "registry"
 CASES = json.loads((REGISTRY / "resolver_cases.json").read_text())["cases"]
@@ -14,12 +14,15 @@ CASES = json.loads((REGISTRY / "resolver_cases.json").read_text())["cases"]
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_resolves_as_the_shared_case_says(case):
+    def config():
+        return parse(case["json"]) if "json" in case else case["config"]
+
     if "errors" in case:
         with pytest.raises(ConfigError) as e:
-            resolve(case["config"])
+            resolve(config())
         assert e.value.errors == case["errors"]
     else:
-        resolved = resolve(case["config"])
+        resolved = resolve(config())
         assert resolved == case["resolved"]
         assert list(resolved["streams"]) == list(case["resolved"]["streams"])
 

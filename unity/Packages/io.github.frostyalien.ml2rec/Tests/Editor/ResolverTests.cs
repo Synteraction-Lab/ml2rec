@@ -22,14 +22,14 @@ namespace Ml2Rec.Tests
         [TestCaseSource(nameof(Cases))]
         public void ResolvesAsTheSharedCaseSays(JToken c)
         {
-            RecordingConfig config = RecordingConfig.FromJson(c["config"].ToString());
+            string json = (string)c["json"] ?? c["config"].ToString();
             if (c["errors"] != null)
             {
-                var e = Assert.Throws<ConfigException>(() => config.Resolve());
+                var e = Assert.Throws<ConfigException>(() => RecordingConfig.FromJson(json).Resolve());
                 CollectionAssert.AreEqual(c["errors"].Values<string>(), e.Errors);
                 return;
             }
-            JObject resolved = JObject.Parse(config.Resolve().Json);
+            JObject resolved = JObject.Parse(RecordingConfig.FromJson(json).Resolve().Json);
             Assert.AreEqual(c["resolved"].ToString(), resolved.ToString());
         }
 
@@ -98,12 +98,6 @@ namespace Ml2Rec.Tests
             JObject config = JObject.Parse("{'version': 1, 'streams': {'eye_gaze': {}, 'head_pose': {}}, 'outputs': ['gaze_ray_in_world']}");
             JObject resolved = Resolver.Resolve(config, registry, Registry.Presets);
             CollectionAssert.AreEqual(new[] { "outputs.gaze_ray_in_world: better with imu_left_gyroscope" }, resolved["warnings"].Values<string>());
-        }
-
-        [Test]
-        public void AKeyGivenTwiceIsRefused()
-        {
-            Assert.Catch(() => RecordingConfig.FromJson("{\"version\": 1, \"streams\": {}, \"streams\": {}}"));
         }
     }
 }

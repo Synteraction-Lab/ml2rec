@@ -425,7 +425,7 @@
     {
       "name": "outputs that are no list",
       "config": {"version": 1, "streams": {}, "outputs": "gaze_ray_in_world"},
-      "errors": ["outputs: must be a list"]
+      "errors": ["outputs: must be a list of strings"]
     },
     {
       "name": "limits",
@@ -494,6 +494,50 @@
       "name": "a boolean is no number",
       "config": {"version": 1, "streams": {"head_pose": {"rate_hz": true}}},
       "errors": ["streams.head_pose.rate_hz: must be a number from 1 to 1000"]
+    },
+    {
+      "name": "a preset that is null",
+      "config": {"version": 1, "preset": null, "streams": {}},
+      "errors": ["preset: must be a string"]
+    },
+    {
+      "name": "a preset that is a list",
+      "config": {"version": 1, "preset": ["cv_mr"], "streams": {}},
+      "errors": ["preset: must be a string"]
+    },
+    {
+      "name": "a preset that is an object",
+      "config": {"version": 1, "preset": {"cv_mr": {}}, "streams": {}},
+      "errors": ["preset: must be a string"]
+    },
+    {
+      "name": "outputs that are not names",
+      "config": {
+        "version": 1,
+        "streams": {"eye_gaze": {}, "head_pose": {}},
+        "outputs": ["gaze_ray_in_world", ["gaze_ray_in_world"], {"a": 1}, 3, "smell"]
+      },
+      "errors": ["outputs: must be a list of strings", "outputs: no output smell"]
+    },
+    {
+      "name": "a version beyond 64 bits",
+      "config": {"version": 99999999999999999999, "streams": {}},
+      "errors": ["version: must be 1"]
+    },
+    {
+      "name": "an option beyond 64 bits",
+      "config": {"version": 1, "streams": {"rgb_cv": {"width": 99999999999999999999}}},
+      "errors": ["streams.rgb_cv.width: must be an integer from 16 to 4096"]
+    },
+    {
+      "name": "a key given twice",
+      "json": "{\"version\": 1, \"streams\": {\"head_pose\": {\"rate_hz\": 30}, \"eye_gaze\": {}, \"head_pose\": {\"rate_hz\": 60}}}",
+      "errors": ["streams.head_pose: given twice"]
+    },
+    {
+      "name": "a key given twice in a stream",
+      "json": "{\"version\": 1, \"streams\": {\"head_pose\": {\"rate_hz\": 30, \"rate_hz\": 60}}, \"version\": 1}",
+      "errors": ["streams.head_pose.rate_hz: given twice"]
     }
   ]
 }
