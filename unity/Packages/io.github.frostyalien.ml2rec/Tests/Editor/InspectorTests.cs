@@ -25,6 +25,23 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void SwitchesAStreamOffAfterItsOptionsChanged()
+        {
+            JObject json = Json("{'version': 1, 'streams': {}}");
+            Inspector.SetEnabled(json, Streams.RgbCv, true);
+            Inspector.SetOption(json, Streams.RgbCv, "width", 1280);
+            Inspector.SetEnabled(json, Streams.RgbCv, false);
+            Assert.IsFalse(Inspector.IsEnabled(json, Streams.RgbCv));
+            Assert.IsFalse(Records(json, Streams.RgbCv));
+
+            json = Json("{'version': 1, 'preset': 'cv_mr'}");
+            Inspector.SetOption(json, Streams.RgbMr, "width", 1280);
+            Inspector.SetEnabled(json, Streams.RgbMr, false);
+            Assert.IsFalse(Inspector.IsEnabled(json, Streams.RgbMr));
+            Assert.IsFalse(Records(json, Streams.RgbMr));
+        }
+
+        [Test]
         public void ShowsTheAssetsValueOverThePresetsAndTheRegistrys()
         {
             JObject json = Json("{'version': 1, 'streams': {'head_pose': {'rate_hz': 120}}}");

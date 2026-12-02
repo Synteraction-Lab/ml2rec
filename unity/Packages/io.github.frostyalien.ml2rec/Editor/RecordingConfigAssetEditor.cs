@@ -100,9 +100,16 @@ namespace Ml2Rec.Editor
         {
             JObject streams = Streams(json);
             bool inPreset = PresetStreams(json)[stream] != null;
+            if (!on)
+            {
+                // Not just without "enabled": an entry with options is recorded.
+                if (inPreset) streams[stream] = new JObject { ["enabled"] = false };
+                else streams.Remove(stream);
+                return;
+            }
             if (!(streams[stream] is JObject own)) streams[stream] = own = new JObject();
-            if (on == inPreset) own.Remove("enabled");
-            else own["enabled"] = on;
+            if (inPreset) own.Remove("enabled");
+            else own["enabled"] = true;
             if (!own.HasValues) streams.Remove(stream);
         }
 
