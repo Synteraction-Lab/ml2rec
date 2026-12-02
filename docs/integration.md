@@ -192,6 +192,20 @@ for trial in spans(rec, "trial"):
     image, i = rec.video("rgb_cv").frame_at(trial.begin_ns)
 ```
 
+A folder that went on after a sleep reads as one recording, with the sleep a gap:
+
+```python
+from ml2rec import Session
+from ml2rec.lifecycle import not_worn
+
+session = Session("<session>")           # recording.vrs, recording_2.vrs, ...
+gaze = session.table("eye_gaze")
+gaps = session.gaps()                    # pauses, losses of focus, and the sleeps between the files
+off = not_worn(session.recordings[0])    # when the headset was off the head
+```
+
+`ml2rec check <session>` checks each file of a folder.
+
 Times are nanoseconds on the headset's CLOCK_MONOTONIC. `rec.get(label, t_ns, domain, query)` also takes
 UTC, the boot clock, OpenXR's and Unity's times.
 

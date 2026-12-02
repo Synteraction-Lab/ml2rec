@@ -4,10 +4,16 @@
 //
 // Time is simulated, so the file does not depend on how busy the machine is.
 //
-// usage: ml2rec_write_synthetic out.vrs packets.bin fps [packets_mr.bin]
+// usage: ml2rec_write_synthetic out.vrs packets.bin fps [packets_mr.bin] [--after-s S]
+//            [--continues FILE] [--sleep]
+//   --after-s S      start S seconds later on CLOCK_MONOTONIC
+//   --continues FILE tag the file as going on from FILE after a sleep
+//   --sleep          end it as a sleep of the device does: a pause, 30 s asleep, the resume, the stop
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <string>
 #include <vector>
 
 #include "ml2rec/ml2rec.h"
@@ -51,13 +57,29 @@ int check(int status, const char* what) {
 
 int main(int argc, char** argv) {
   if (argc < 4) {
-    std::fprintf(stderr, "usage: %s out.vrs packets.bin fps [packets_mr.bin]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s out.vrs packets.bin fps [packets_mr.bin] [--after-s S] "
+                 "[--continues FILE] [--sleep]\n", argv[0]);
     return 2;
   }
   const std::vector<Packet> cv = readPackets(argv[2]);
-  const std::vector<Packet> mr = argc > 4 ? readPackets(argv[4]) : std::vector<Packet>{};
+  std::vector<Packet> mr;
+  double afterS = 0;
+  std::string continues;
+  bool sleep = false;
+  for (int a = 4; a < argc; ++a) {
+    if (std::strcmp(argv[a], "--after-s") == 0 && a + 1 < argc) {
+      afterS = std::strtod(argv[++a], nullptr);
+    } else if (std::strcmp(argv[a], "--continues") == 0 && a + 1 < argc) {
+      continues = argv[++a];
+    } else if (std::strcmp(argv[a], "--sleep") == 0) {
+      sleep = true;
+    } else {
+      mr = readPackets(argv[a]);
+    }
+  }
   const float fps = std::strtof(argv[3], nullptr);
   ml2rec::ManualClock clock;
+  clock.advanceNs(static_cast<int64_t>(afterS * 1e9));
   PFN_xrWaitFrame waitFrame = fake_xr::install();
   fake_sensors::Options sensorOptions;
   sensorOptions.clockDriftPpm = 15;
@@ -68,6 +90,7 @@ int main(int argc, char** argv) {
   check(ml2rec_session_set_tag(s, "app", "ml2rec_write_synthetic"), "tag");
   check(ml2rec_session_set_tag(s, "consent", "not_required"), "tag");
   check(ml2rec_session_set_tag(s, "protocol_id", "synthetic"), "tag");
+  if (!continues.empty()) check(ml2rec_session_set_tag(s, "continues_file", continues.c_str()), "tag");
   test_config::Config config;
   config
       .xr(test_config::kEyeGaze | test_config::kGazeBehavior | test_config::kHeadPose |
@@ -134,7 +157,16 @@ int main(int argc, char** argv) {
       ++nextVideo;
     }
   }
-  check(ml2rec_session_stop(s), "stop");
+  if (sleep) {
+    check(ml2rec_session_pause(s), "pause");
+    clock.advanceMs(20);
+    clock.suspendNs(30000000000LL);
+    int64_t asleep = 0;
+    check(ml2rec_session_resume(s, &asleep), "resume");
+    check(ml2rec_session_stop_after_sleep(s), "stop after sleep");
+  } else {
+    check(ml2rec_session_stop(s), "stop");
+  }
   ml2rec_session_destroy(s);
   std::printf("wrote %s: %zu video frames\n", argv[1], nextVideo);
   return 0;

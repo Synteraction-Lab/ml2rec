@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import check as check_mod
 from .export import WRITERS, export_tables, output_dir
 from .gaze import UnsupportedError
 from .mp4 import export_mp4
 from .reader import Recording
+from .session import recording_files
 
 
 def _open(args) -> Recording:
@@ -33,16 +35,25 @@ def cmd_info(args) -> int:
 
 def cmd_check(args) -> int:
     thresholds = check_mod.load_thresholds(args.thresholds)
-    try:
-        result = check_mod.check(args.path, thresholds, args.every_frame)
-    except Exception as e:  # a file that cannot be read fails; it must not look like a warning
-        message = f"FAIL: cannot be read: {e}"
-        result = check_mod.CheckResult(args.path, "FAIL", thresholds["version"], [], [message])
-    print(check_mod.format_result(result))
-    out_dir = args.out or check_mod.output_dir(args.path)
-    if out_dir:
-        result.write(out_dir)
-    return check_mod.LEVELS.index(result.status)
+    folder = Path(args.path)
+    paths = recording_files(folder) if folder.is_dir() else [folder]
+    if not paths:
+        print(f"FAIL  {args.path}\n  FAIL: no recording in the folder")
+        return check_mod.LEVELS.index("FAIL")
+    worst = 0
+    for path in paths:
+        try:
+            result = check_mod.check(path, thresholds, args.every_frame)
+        except Exception as e:  # a file that cannot be read fails; it must not look like a warning
+            message = f"FAIL: cannot be read: {e}"
+            result = check_mod.CheckResult(str(path), "FAIL", thresholds["version"], [], [message])
+        print(check_mod.format_result(result))
+        out_dir = args.out or check_mod.output_dir(path)
+        if out_dir:
+            # A folder that went on after a sleep has a result for each of its files.
+            result.write(Path(out_dir) / path.stem if len(paths) > 1 else out_dir)
+        worst = max(worst, check_mod.LEVELS.index(result.status))
+    return worst
 
 
 def cmd_export(args) -> int:
@@ -78,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("path")
     p.set_defaults(func=cmd_info)
     p = sub.add_parser("check", help="health check: exit 0 PASS, 1 WARN, 2 FAIL")
-    p.add_argument("path")
+    p.add_argument("path", help="a recording, or a session folder: each of its files")
     p.add_argument("--thresholds", help="thresholds JSON (default: the packaged v2)")
     p.add_argument(
         "--out",
