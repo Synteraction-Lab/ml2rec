@@ -91,6 +91,8 @@ class Session {
   int end(layout::EndReason reason);
   void stopStreams();
   void noteSlowSource(const StreamBase& stream);
+  // A video whose encoder did not end its stream in time: its last frames are lost.
+  void noteNotDrained(const StreamBase& stream);
   void finishStreams();
   void checkFile();
   void housekeeping();

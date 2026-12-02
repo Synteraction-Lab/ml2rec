@@ -725,9 +725,7 @@ void StatsStream::tick(When when) {
   data_.processUserCpuS.set(usage.ru_utime.tv_sec + usage.ru_utime.tv_usec * 1e-6);
   data_.processSystemCpuS.set(usage.ru_stime.tv_sec + usage.ru_stime.tv_usec * 1e-6);
   data_.processMaxRssKb.set(usage.ru_maxrss);
-  const bool complete = std::none_of(streams_->begin(), streams_->end(),
-                                     [](const auto& s) { return s->stoppedIncomplete(); });
-  data_.cleanStop.set(when == When::kEnd && complete);
+  data_.cleanStop.set(when == When::kEnd);
   data_.endReason.set(
       static_cast<uint8_t>(when == When::kEnd ? endReason_.load() : layout::EndReason::kNone));
   writeData(tNs, data_);

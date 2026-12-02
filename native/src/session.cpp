@@ -220,6 +220,9 @@ void Session::stopStreams() {
   for (auto& s : streams_) {
     s->drain();
   }
+  for (auto& s : streams_) {
+    if (s->stoppedIncomplete()) noteNotDrained(*s);
+  }
   // Last: a camera can take seconds to close, and the clock pairs are due once a second.
   stopHousekeeping_ = true;
   wakeHousekeeping_.set();
@@ -234,6 +237,11 @@ void Session::noteSlowSource(const StreamBase& stream) {
   std::snprintf(payload, sizeof(payload), "{\"stream\": \"%s\", \"waited_s\": %.3f}",
                 stream.label().c_str(), nsToSeconds(closeBoundNs_));
   events_->recorder("camera_still_closing", payload);
+}
+
+void Session::noteNotDrained(const StreamBase& stream) {
+  if (events_ == nullptr) return;
+  events_->recorder("video_not_drained", "{\"stream\": \"" + stream.label() + "\"}");
 }
 
 void Session::finishStreams() {
@@ -264,12 +272,7 @@ int Session::end(layout::EndReason reason) {
   finishStreams();
   const int status = writer_.waitForFileClosed();
   const bool synced = fileSync_.stop();
-  if (status != 0 || !synced) {
-    return ML2REC_ERR_IO;
-  }
-  const bool complete = std::none_of(streams_.begin(), streams_.end(),
-                                     [](const auto& s) { return s->stoppedIncomplete(); });
-  return complete ? ML2REC_OK : ML2REC_ERR_DEVICE;
+  return status != 0 || !synced ? ML2REC_ERR_IO : ML2REC_OK;
 }
 
 int Session::discard() {

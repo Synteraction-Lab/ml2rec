@@ -909,6 +909,16 @@ def test_tells_a_camera_that_the_file_did_not_wait_for(synthetic, monkeypatch):
     assert "PASS: the file did not wait for rgb_mr's camera to close (2 s)" in found.messages
 
 
+def test_a_video_that_did_not_reach_its_end_warns(synthetic, monkeypatch):
+    end = Recording(synthetic).span_ns[1]
+    with_events(monkeypatch, [(end, 4, "video_not_drained", '{"stream": "rgb_mr"}')])
+    found = check(synthetic)  # the added event alone makes the counts disagree, so no status here
+    assert (
+        "WARN: rgb_mr's encoder did not end its stream at the stop, so its last frames may be "
+        "missing" in found.messages
+    )
+
+
 OFF_S = (0.4, 1.6)  # the headset off the head, before the app's gaps in the synthetic file
 
 

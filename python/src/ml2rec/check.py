@@ -639,6 +639,13 @@ def check(
             messages.append(
                 f"PASS: the file did not wait for {stream}'s camera to close ({waited:g} s)"
             )
+        elif event.name == "video_not_drained":
+            stream = event.payload["stream"]
+            messages.append(
+                f"WARN: {stream}'s encoder did not end its stream at the stop, so its last frames "
+                "may be missing"
+            )
+            status = max(status, "WARN", key=LEVELS.index)
     if not counts:
         messages.append("WARN: no drop counters")
         status = max(status, "WARN", key=LEVELS.index)

@@ -80,7 +80,7 @@ class StreamBase : public vrs::Recordable {
   void fail() { counters_.state = ML2REC_STREAM_FAILED; }
   // A failed stream waits for samples again.
   void revive() { changeState(ML2REC_STREAM_FAILED, ML2REC_STREAM_WAITING); }
-  // What was in flight at the stop was not all written: the stream fails, the stop is not clean.
+  // What was in flight at the stop was not all written: the stream fails, and the events say so.
   void stopIncomplete() {
     incomplete_ = true;
     fail();

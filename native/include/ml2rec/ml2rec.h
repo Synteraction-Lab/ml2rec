@@ -114,9 +114,9 @@ ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path)
  * for them to close: a camera still closing then goes on closing in the background, the events
  * stream says so, and the next camera to open waits for it. May run on any thread: frames offered
  * from then on are refused with ML2REC_ERR_STATE, and get_stats stays valid until destroy. ERR_IO
- * if a write to the file or a sync of it to the disk failed. ERR_DEVICE if a video's encoder did
- * not end its stream in time: its last frames are lost and counted, the stream is
- * ML2REC_STREAM_FAILED, and the file's last stats record says the stop was not clean. */
+ * if a write to the file or a sync of it to the disk failed. A video whose encoder did not end its
+ * stream in time loses its last frames, counted: the stream is ML2REC_STREAM_FAILED and the events
+ * stream says `video_not_drained`, but the stop is still clean and returns ML2REC_OK. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
 /* As ml2rec_session_stop, for a recording that a sleep of the device ended, as
  * ml2rec_session_resume tells: it does not wait for the cameras to close, and the file's last stats

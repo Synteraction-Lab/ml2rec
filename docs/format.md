@@ -349,7 +349,7 @@ As `ImuAccelerometer`.
 | `process_user_cpu_s` | float64 |  |
 | `process_system_cpu_s` | float64 |  |
 | `process_max_rss_kb` | int64 |  |
-| `clean_stop` | bool | True only in the record written when the recording was stopped, and false there too if a stream could not write what was in flight (a video whose encoder did not end its stream). A file without one was cut off (a crash, a kill, a full disk) or lost its end. |
+| `clean_stop` | bool | True only in the record written when the recording was stopped. A file without one was cut off (a crash, a kill, a full disk) or lost its end. A video whose encoder did not end its stream in time does not change it: the events stream says `video_not_drained`. |
 | `end_reason` | uint8 | 0 in every record but the one written when the recording ended; there 1 if the app stopped it, 2 if a sleep of the device ended it. After a sleep the file is closed without waiting for the cameras. |
 
 ### Event (version 1)
@@ -358,7 +358,7 @@ As `ImuAccelerometer`.
 |---|---|---|
 | `capture_timestamp_ns` | int64 | The event's time, as the app gave it: for something drawn, when it was shown. |
 | `write_timestamp_ns` | int64 | When it was written. |
-| `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`; `resume`, after a sleep with the payload `asleep_s`, how long the device slept; `focus_lost`, `focus_gained`), 4 what the recorder did: `camera_still_closing` (payload `stream` and `waited_s`) when a stop waited that long for a camera to close and closed the file without it; `camera_reopened` (payload `stream`) when a resume reopened a camera lost during the pause |
+| `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`; `resume`, after a sleep with the payload `asleep_s`, how long the device slept; `focus_lost`, `focus_gained`), 4 what the recorder did: `camera_still_closing` (payload `stream` and `waited_s`) when a stop waited that long for a camera to close and closed the file without it; `camera_reopened` (payload `stream`) when a resume reopened a camera lost during the pause; `video_not_drained` (payload `stream`) when a stop gave up waiting for that video's encoder to end its stream, so its last frames were lost (and counted) |
 | `span_id` | int64 | Of a span, from 1; 0 for the others. A span without an end was open when the recording stopped. |
 | `name` | string | The end of a span has its span's name. |
 | `payload_json` | string | What the app passed: valid JSON (the core refuses anything else), or empty. |
