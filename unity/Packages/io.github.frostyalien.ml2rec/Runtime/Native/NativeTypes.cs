@@ -85,6 +85,50 @@ namespace Ml2Rec.Native
         public uint Confidence;
     }
 
+    /// <summary>A leased live frame, as ml2rec_live_frame. Poses are in OpenXR's axes, NaN where unknown.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct NativeLiveFrame
+    {
+        public long TNs;
+        public long RawCaptureTimeNs;
+        public long CaptureMlTimeNs;
+        public long ArrivalTNs;
+        public ulong FrameNumber;
+        public ulong Lease;
+        public byte* Data;
+        public uint Width;
+        public uint Height;
+        public uint CaptureTimeSource;
+        public uint IntrinsicsValid;
+        /// <summary>width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3.</summary>
+        public fixed float Intrinsics[12];
+        public double ExposureS;
+        public double Gain;
+        public uint PoseValid;
+        public uint Reserved0;
+        public fixed float TMlworldCameraTxyzM[3];
+        public fixed float TMlworldCameraQxyzw[4];
+        public fixed float TWorldHeadTxyzM[3];
+        public fixed float TWorldHeadQxyzw[4];
+        public fixed float TMlworldHeadTxyzM[3];
+        public fixed float TMlworldHeadQxyzw[4];
+        public fixed float TWorldCameraTxyzM[3];
+        public fixed float TWorldCameraQxyzw[4];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LiveFrameStats
+    {
+        /// <summary>Frames the reader gave.</summary>
+        public ulong FramesIn;
+        /// <summary>Copied, with their capture time, for the app.</summary>
+        public ulong FramesPublished;
+        /// <summary>Not copied: the app held every other slot.</summary>
+        public ulong FramesSkipped;
+        /// <summary>Copied, but no capture result came for them.</summary>
+        public ulong FramesUnmatched;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct XrHandles
     {

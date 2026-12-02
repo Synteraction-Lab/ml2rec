@@ -115,7 +115,36 @@ recorder.TryGetGazeAt(frameTimeNs, out GazeSample atFrame);   // between the sam
 Samples are in Unity's axes. Positions in the tracking space are in the XR Origin's space: if your XR
 Origin moves, transform them by it. Do not open the eye tracker yourself.
 
-## 7. Watch the recording's health
+## 7. Use the camera image live
+
+While the CV video records, the library can hand your app the newest camera frame. Ask for it in the
+configuration; it needs the library to own the main camera and cannot be used with the mixed reality view:
+
+```csharp
+var config = RecordingConfig.FromPreset("cv_mr")
+    .Disable(Streams.RgbMr)
+    .Set(Streams.RgbCv, "live_frame_interval_frames", 1);   // every frame; 3 for every third
+```
+
+```csharp
+if (recorder.TryAcquireLatestFrame(out LiveFrame frame)) {
+    using (frame) {
+        // frame.Y and frame.UV: NV12 pixels in the library's memory, read-only, no copy
+        recorder.TryGetGazeAt(frame.TNs, out GazeSample gaze);       // the gaze at the exposure
+        if (frame.CameraPoseValid) { /* frame.CameraPosition, frame.CameraRotation */ }
+    }
+}
+```
+
+`frame.TNs` is the capture time the recorded frame has, and `frame.Native` holds the rest: the sensor
+timestamp, the intrinsics and the poses. Dispose each frame soon. The frames sit in a ring of four: while
+your app holds three older ones, newer frames are skipped for it, and `TryGetLiveFrameStats` counts them.
+The recording never loses a frame to the ring. A frame may be held past `Stop`; the recorder's `Dispose`
+frees the session once the last frame is back. Copying the pixels into a managed array is up to you
+(`frame.Y.CopyTo(array)`), and costs a copy per frame. Without the option no reader is opened and nothing is
+copied.
+
+## 8. Watch the recording's health
 
 ```csharp
 driver.StreamChanged += (label, before, now) => Debug.Log($"{label}: {before} -> {now}");
@@ -128,7 +157,7 @@ recorder.TryGetHealth(out Health health);  // how far the file's writer is behin
 A stream is `Waiting` until its first sample, `Lost` if samples stop for about 2 s, and `Failed` if it
 cannot come back in this recording.
 
-## 8. Read the recording
+## 9. Read the recording
 
 ```bash
 pip install -e "python[view]"

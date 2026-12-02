@@ -29,6 +29,10 @@ namespace Ml2Rec
         long heapBytes;
         double nextHeapRead;
         readonly FrameTiming[] timings = new FrameTiming[1];
+        // Live frames the app holds; the native session is freed after the last one comes back.
+        readonly object leaseLock = new object();
+        int leases;
+        bool destroyWhenReturned;
 
         public bool IsRunning => running;
 
@@ -313,6 +317,58 @@ namespace Ml2Rec
         }
 
         /// <summary>
+        /// Leases the newest frame of the RGB camera, with live_frame_interval_frames set on rgb_cv. Any thread;
+        /// allocates nothing and copies no pixels. Dispose the frame soon: each lease keeps a slot of a ring of
+        /// four, and with three older frames held newer ones are skipped and counted, never recorded ones. A
+        /// lease may outlive Stop; Dispose of the recorder frees the session after the last one is returned.
+        /// False when not recording, before the first frame, and without live frames.
+        /// </summary>
+        public bool TryAcquireLatestFrame(out LiveFrame frame)
+        {
+            frame = default;
+            if (!Enter()) return false;
+            try
+            {
+                NativeLiveFrame n;
+                lock (leaseLock)
+                {
+                    if (native.AcquireLiveFrame(&n) != (int)Status.Ok) return false;
+                    ++leases;
+                }
+                frame = new LiveFrame(this, n);
+                return true;
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
+        internal void ReleaseFrame(ulong lease)
+        {
+            lock (leaseLock)
+            {
+                if (native.ReleaseLiveFrame(lease) != (int)Status.Ok) return;
+                if (--leases == 0 && destroyWhenReturned) native.Destroy();
+            }
+        }
+
+        /// <summary>What became of the live frames since the start. False without them, and once disposed.</summary>
+        public bool TryGetLiveFrameStats(out LiveFrameStats stats)
+        {
+            stats = default;
+            if (!Enter()) return false;
+            try
+            {
+                return native.LiveFrameStats(out stats) == (int)Status.Ok;
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
+        /// <summary>
         /// Stops capture and closes the file, blocking for most of a second when cameras run.
         /// </summary>
         public void Stop()
@@ -374,8 +430,9 @@ namespace Ml2Rec
         }
 
         /// <summary>
-        /// Stops, waits for the calls under way on other threads, and frees the session. Throws if the stop it makes
-        /// fails, but not again for a stop made before, which has told its failure.
+        /// Stops, waits for the calls under way on other threads, and frees the session, or, while the app holds live
+        /// frames, has the last one returned free it. Throws if the stop it makes fails, but not again for a stop
+        /// made before, which has told its failure.
         /// </summary>
         public void Dispose()
         {
@@ -397,7 +454,11 @@ namespace Ml2Rec
             }
             finally
             {
-                native.Destroy();
+                lock (leaseLock)
+                {
+                    if (leases > 0) destroyWhenReturned = true;
+                    else native.Destroy();
+                }
             }
         }
 

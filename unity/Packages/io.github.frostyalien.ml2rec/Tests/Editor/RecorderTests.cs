@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Ml2Rec.Native;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using Unity.Collections.LowLevel.Unsafe;
 
 namespace Ml2Rec.Tests
 {
@@ -151,11 +153,102 @@ namespace Ml2Rec.Tests
             Assert.IsFalse(recorder.TryGetLatestGaze(out _));
             Assert.IsFalse(recorder.TryGetGazeAt(1, out _));
             Assert.IsFalse(recorder.TryGetHealth(out _));
+            Assert.IsFalse(recorder.TryAcquireLatestFrame(out _));
+            Assert.IsFalse(recorder.TryGetLiveFrameStats(out _));
             recorder.NoteState("pause");
             recorder.DiscardAsync().Wait();
             recorder.Dispose();
             Assert.AreEqual(0, fake.UsedAfterDestroy);
             CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
+        public unsafe void ALiveFrameIsTheCoresMemory()
+        {
+            var fake = new FakeSession { LiveFrames = true };
+            Recorder recorder = Started(fake, root);
+            Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame frame));
+            Assert.AreEqual(FakeSession.FrameWidth, frame.Width);
+            Assert.AreEqual(FakeSession.FrameWidth * FakeSession.FrameHeight, frame.Y.Length);
+            Assert.AreEqual(FakeSession.FrameWidth * FakeSession.FrameHeight / 2, frame.UV.Length);
+            Assert.AreEqual((IntPtr)fake.Pixels, (IntPtr)NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(frame.Y));
+            Assert.AreEqual(7, frame.Y[3]);
+            Assert.AreEqual(9, frame.UV[3]);
+            Assert.AreEqual(1, fake.Held);
+            frame.Dispose();
+            frame.Dispose();
+            Assert.AreEqual(0, fake.Held);
+            Assert.AreEqual(0, fake.BadReleases);
+            recorder.Dispose();
+        }
+
+        [Test]
+        public void ALiveFrameGivesItsCameraInUnitysAxes()
+        {
+            var fake = new FakeSession { LiveFrames = true };
+            Recorder recorder = Started(fake, root);
+            Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame frame));
+            Assert.IsTrue(frame.CameraPoseValid);
+            Assert.AreEqual(new UnityEngine.Vector3(1, 2, -3), frame.CameraPosition);
+            Assert.AreEqual(UnityEngine.Quaternion.identity, frame.CameraRotation);
+            Assert.AreEqual(1234, frame.TNs);
+            frame.Dispose();
+            recorder.Dispose();
+        }
+
+        [Test]
+        public void LeasingLiveFramesAllocatesNothing()
+        {
+            var fake = new FakeSession { LiveFrames = true };
+            Recorder recorder = Started(fake, root);
+            Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame warm));
+            warm.Dispose();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; ++i)
+            {
+                Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame frame));
+                if (frame.Y[0] != 7) Assert.Fail("pixels");
+                frame.Dispose();
+            }
+            Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            recorder.Dispose();
+        }
+
+        [Test]
+        public void TheSessionIsFreedWhenTheLastFrameComesBack()
+        {
+            var fake = new FakeSession { LiveFrames = true };
+            Recorder recorder = Started(fake, root);
+            Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame frame));
+            recorder.Dispose();
+            Assert.IsFalse(fake.Destroyed);
+            Assert.AreEqual(7, frame.Y[0]);
+            frame.Dispose();
+            Assert.IsTrue(fake.Destroyed);
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
+        public void NoLiveFramesUnlessAskedFor()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            Assert.IsFalse(recorder.TryAcquireLatestFrame(out LiveFrame frame));
+            frame.Dispose();
+            Assert.IsFalse(recorder.TryGetLiveFrameStats(out _));
+            recorder.Dispose();
+            Assert.IsTrue(fake.Destroyed);
+        }
+
+        [Test]
+        public unsafe void LiveFrameStructsMatchTheCore()
+        {
+            // The sizes the core's abi_test pins on x86-64.
+            Assert.AreEqual(256, sizeof(NativeLiveFrame));
+            Assert.AreEqual(32, sizeof(LiveFrameStats));
+            Assert.AreEqual(48, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.Data)));
+            Assert.AreEqual(144, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TMlworldCameraTxyzM)));
+            Assert.AreEqual(240, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TWorldCameraQxyzw)));
         }
     }
 
@@ -171,6 +264,11 @@ namespace Ml2Rec.Tests
         // Mark sets the first and waits for the second, if it is set.
         public readonly ManualResetEventSlim MarkEntered = new ManualResetEventSlim();
         public ManualResetEventSlim MarkGate;
+        // With them, one frame whose luma bytes are 7 and chroma bytes 9.
+        public bool LiveFrames;
+        public const int FrameWidth = 8, FrameHeight = 4;
+        public byte* Pixels;
+        public int Held, BadReleases;
 
         void Note(string call)
         {
@@ -249,10 +347,54 @@ namespace Ml2Rec.Tests
         public int GazeAt(long tNs, NativeGazeSample* sample) => Use();
         public string LastError() => "";
 
+        public int AcquireLiveFrame(NativeLiveFrame* frame)
+        {
+            Use();
+            if (!LiveFrames) return (int)Status.Unsupported;
+            if (Pixels == null)
+            {
+                Pixels = (byte*)Marshal.AllocHGlobal(FrameWidth * FrameHeight * 3 / 2);
+                for (int i = 0; i < FrameWidth * FrameHeight * 3 / 2; ++i) Pixels[i] = (byte)(i < FrameWidth * FrameHeight ? 7 : 9);
+            }
+            *frame = default;
+            frame->TNs = 1234;
+            frame->Lease = 5;
+            frame->Data = Pixels;
+            frame->Width = FrameWidth;
+            frame->Height = FrameHeight;
+            frame->TWorldCameraTxyzM[0] = 1;
+            frame->TWorldCameraTxyzM[1] = 2;
+            frame->TWorldCameraTxyzM[2] = 3;
+            frame->TWorldCameraQxyzw[3] = 1;
+            ++Held;
+            return 0;
+        }
+
+        public int ReleaseLiveFrame(ulong lease)
+        {
+            Use();
+            if (lease != 5 || Held == 0)
+            {
+                ++BadReleases;
+                return (int)Status.InvalidArg;
+            }
+            --Held;
+            return 0;
+        }
+
+        public int LiveFrameStats(out LiveFrameStats stats)
+        {
+            stats = default;
+            Use();
+            return LiveFrames ? 0 : (int)Status.Unsupported;
+        }
+
         public void Destroy()
         {
             Note("destroy");
             Destroyed = true;
+            if (Pixels != null) Marshal.FreeHGlobal((IntPtr)Pixels);
+            Pixels = null;
         }
     }
 }

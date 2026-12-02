@@ -44,6 +44,9 @@ namespace Ml2Rec.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_get_health(IntPtr session, out Health health);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_latest_gaze(IntPtr session, NativeGazeSample* sample);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_gaze_at(IntPtr session, long tNs, NativeGazeSample* sample);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_acquire_live_frame(IntPtr session, NativeLiveFrame* frame);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_release_live_frame(IntPtr session, ulong lease);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_live_frame_stats(IntPtr session, out LiveFrameStats stats);
 
         public static string LastError() => Marshal.PtrToStringAnsi(ml2rec_last_error()) ?? "";
 
@@ -58,6 +61,8 @@ namespace Ml2Rec.Native
                 (6, sizeof(XrHandles), nameof(XrHandles)),
                 (7, sizeof(Health), nameof(Health)),
                 (8, sizeof(NativeGazeSample), nameof(NativeGazeSample)),
+                (9, sizeof(NativeLiveFrame), nameof(NativeLiveFrame)),
+                (10, sizeof(LiveFrameStats), nameof(LiveFrameStats)),
             };
             foreach (var (id, size, name) in checks)
             {

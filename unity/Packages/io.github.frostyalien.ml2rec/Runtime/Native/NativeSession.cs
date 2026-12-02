@@ -21,6 +21,9 @@ namespace Ml2Rec.Native
         int GetHealth(out Health health);
         int LatestGaze(NativeGazeSample* sample);
         int GazeAt(long tNs, NativeGazeSample* sample);
+        int AcquireLiveFrame(NativeLiveFrame* frame);
+        int ReleaseLiveFrame(ulong lease);
+        int LiveFrameStats(out LiveFrameStats stats);
         string LastError();
         void Destroy();
     }
@@ -54,6 +57,9 @@ namespace Ml2Rec.Native
         public int GetHealth(out Health health) => NativeMethods.ml2rec_session_get_health(s, out health);
         public int LatestGaze(NativeGazeSample* sample) => NativeMethods.ml2rec_session_latest_gaze(s, sample);
         public int GazeAt(long tNs, NativeGazeSample* sample) => NativeMethods.ml2rec_session_gaze_at(s, tNs, sample);
+        public int AcquireLiveFrame(NativeLiveFrame* frame) => NativeMethods.ml2rec_session_acquire_live_frame(s, frame);
+        public int ReleaseLiveFrame(ulong lease) => NativeMethods.ml2rec_session_release_live_frame(s, lease);
+        public int LiveFrameStats(out LiveFrameStats stats) => NativeMethods.ml2rec_session_live_frame_stats(s, out stats);
         public string LastError() => NativeMethods.LastError();
         // The core refuses a null session, so a call after this one fails instead of using freed memory.
         public void Destroy()
