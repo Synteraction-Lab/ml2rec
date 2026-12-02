@@ -85,8 +85,8 @@ recorder.Dispose();
 The driver also stops the recording when the app quits. The recorder runs on the headset only: in the
 Editor `new Recorder()` throws `PlatformNotSupportedException`.
 
-One recording at a time. Keep the headset awake while recording (`Screen.sleepTimeout =
-SleepTimeout.NeverSleep`): a sleep stops the cameras.
+One recording at a time. The driver keeps the headset awake while it records (`Screen.sleepTimeout`); a
+sleep forced with the power button still comes.
 
 ## 5. Mark what happens
 

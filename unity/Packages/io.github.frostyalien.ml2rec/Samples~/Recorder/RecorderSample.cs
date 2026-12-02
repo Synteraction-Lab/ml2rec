@@ -46,7 +46,8 @@ namespace Ml2Rec.Samples
         void Awake()
         {
             panel = GetComponent<RecorderPanel>();
-            // Calls Recorder.WriteFrame once per frame, records pauses and focus, and checks the streams once a second.
+            // Calls Recorder.WriteFrame once per frame, records pauses and focus, keeps the headset awake while it records,
+            // and checks the streams once a second.
             driver = gameObject.AddComponent<RecorderDriver>();
             driver.StreamChanged += OnStreamChanged;
             choices = new ConfigChoices(RecordingConfig.Presets, configs);
@@ -182,8 +183,6 @@ namespace Ml2Rec.Samples
             }
             recorder.Mark("recording_started", $"{{\"by\": \"{by}\"}}");
             driver.Recorder = recorder;
-            // A sleeping headset stops the cameras.
-            Screen.sleepTimeout = SleepTimeout.NeverSleep;
             startedAt = Time.realtimeSinceStartupAsDouble;
             var labels = new string[recorder.StreamCount];
             for (int i = 0; i < labels.Length; ++i) labels[i] = recorder.GetLabel(i);
@@ -215,7 +214,6 @@ namespace Ml2Rec.Samples
         IEnumerator Finish(Task stopping, string done, bool discarded)
         {
             busy = true;
-            Screen.sleepTimeout = SleepTimeout.SystemSetting;
             Say("Stopping...");
             while (!stopping.IsCompleted) yield return null;
             busy = false;
@@ -258,7 +256,6 @@ namespace Ml2Rec.Samples
         // Stops a recording that still runs, and frees the session. Unity does not call it when Android kills the app.
         void OnDestroy()
         {
-            Screen.sleepTimeout = SleepTimeout.SystemSetting;
             try
             {
                 recorder?.Dispose();

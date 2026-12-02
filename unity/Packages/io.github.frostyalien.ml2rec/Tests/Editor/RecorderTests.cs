@@ -70,6 +70,34 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void TheDriverKeepsTheHeadsetAwakeWhileItRecords()
+        {
+            int before = UnityEngine.Screen.sleepTimeout;
+            Recorder recorder = Started(new FakeSession(), root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                UnityEngine.Screen.sleepTimeout = UnityEngine.SleepTimeout.SystemSetting;
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                Call(driver, "Update");
+                Assert.AreEqual(UnityEngine.SleepTimeout.NeverSleep, UnityEngine.Screen.sleepTimeout);
+                recorder.Stop();
+                Call(driver, "Update");
+                Assert.AreEqual(UnityEngine.SleepTimeout.SystemSetting, UnityEngine.Screen.sleepTimeout);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                UnityEngine.Screen.sleepTimeout = before;
+                recorder.Dispose();
+            }
+        }
+
+        static void Call(RecorderDriver driver, string method, params object[] args) =>
+            typeof(RecorderDriver).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(driver, args);
+
+        [Test]
         public void DiscardAfterStopDeletesTheRecording()
         {
             var fake = new FakeSession();

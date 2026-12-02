@@ -481,8 +481,8 @@ namespace Ml2Rec
     }
 
     /// <summary>
-    /// Calls Recorder.WriteFrame once per frame, records the app's pauses and focus, and stops the recording when
-    /// the app quits.
+    /// Calls Recorder.WriteFrame once per frame, records the app's pauses and focus, keeps the headset awake while it
+    /// records, and stops the recording when the app quits.
     /// </summary>
     [DefaultExecutionOrder(-1000)]
     public sealed class RecorderDriver : MonoBehaviour
@@ -498,9 +498,12 @@ namespace Ml2Rec
         long lastGazeNs;
         double nextCheck;
         StreamState[] states = Array.Empty<StreamState>();
+        bool keepingAwake;
+        int sleepTimeoutBefore;
 
         void Update()
         {
+            KeepAwake(Recorder != null && Recorder.IsRunning);
             if (Recorder == null) return;
             Recorder.WriteFrame();
             if (GazeArrived != null && Recorder.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
@@ -526,6 +529,25 @@ namespace Ml2Rec
                 if (now != before) StreamChanged(Recorder.GetLabel(i), before, now);
             }
         }
+
+        // A sleep ends the recording, and the headset goes to sleep by itself after a while (Settings > Display). Holds a
+        // screen wake lock, with no permission; a sleep forced with the power button still comes.
+        void KeepAwake(bool recording)
+        {
+            if (recording == keepingAwake) return;
+            keepingAwake = recording;
+            if (recording)
+            {
+                sleepTimeoutBefore = Screen.sleepTimeout;
+                Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            }
+            else
+            {
+                Screen.sleepTimeout = sleepTimeoutBefore;
+            }
+        }
+
+        void OnDisable() => KeepAwake(false);
 
         void OnApplicationPause(bool paused) => Recorder?.NoteState(paused ? "pause" : "resume");
 
