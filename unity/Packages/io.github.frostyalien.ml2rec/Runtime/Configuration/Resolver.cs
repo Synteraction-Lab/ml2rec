@@ -244,11 +244,23 @@ namespace Ml2Rec
                 if (entries[s.Name]["needs_session"] is JObject needs)
                     foreach (JProperty n in needs.Properties())
                         if (!Same(session[n.Name], n.Value)) errors.Add($"streams.{s.Name}: needs {n.Name} to be {n.Value}");
-                if (!(entries[s.Name]["same_options"] is JObject same)) continue;
-                foreach (JProperty other in same.Properties())
-                    foreach (string key in Names(other.Value))
-                        if (streams[other.Name] != null && !Same(s.Value[key], streams[other.Name][key]))
-                            errors.Add($"streams.{s.Name}.{key}: must equal streams.{other.Name}.{key}");
+                if (entries[s.Name]["same_options"] is JObject same)
+                    foreach (JProperty other in same.Properties())
+                        foreach (string key in Names(other.Value))
+                            if (streams[other.Name] != null && !Same(s.Value[key], streams[other.Name][key]))
+                                errors.Add($"streams.{s.Name}.{key}: must equal streams.{other.Name}.{key}");
+                if (!(entries[s.Name]["option_needs"] is JObject optionNeeds)) continue;
+                foreach (JProperty option in optionNeeds.Properties())
+                {
+                    if (Same(s.Value[option.Name], entries[s.Name]["options"][option.Name]["default"])) continue;
+                    string path = $"streams.{s.Name}.{option.Name}";
+                    if (option.Value["session"] is JObject sessionNeeds)
+                        foreach (JProperty n in sessionNeeds.Properties())
+                            if (!Same(session[n.Name], n.Value)) errors.Add($"{path}: needs {n.Name} to be {n.Value}");
+                    if (option.Value["not_with"] is JObject notWith)
+                        foreach (JProperty other in notWith.Properties())
+                            if (streams[other.Name] != null) errors.Add($"{path}: not while {other.Name} is recorded: {other.Value}");
+                }
             }
         }
 

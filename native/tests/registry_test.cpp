@@ -2,12 +2,15 @@
 #include <gtest/gtest.h>
 
 #include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
 
 #include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 
+#include "ml2rec/ml2rec.h"
 #include "stream_classes.h"
 
 namespace {
@@ -92,6 +95,51 @@ TEST_F(Registry, HasTheLimitsOfTheOptions) {
     }
   }
   EXPECT_GE(checked, 11);
+}
+
+// The core refuses, in the resolvers' words, an option that cannot be recorded beside another stream:
+// a config that skips the resolvers must not record a black or stolen camera.
+TEST_F(Registry, CoreRefusesWhatTheResolversRefuse) {
+  int checked = 0;
+  for (const auto& entry : streams().GetObject()) {
+    if (!entry.value.HasMember("option_needs")) continue;
+    for (const auto& needs : entry.value["option_needs"].GetObject()) {
+      if (!needs.value.HasMember("not_with")) continue;
+      const Value& option = entry.value["options"][needs.name.GetString()];
+      for (const auto& other : needs.value["not_with"].GetObject()) {
+        Document config(rapidjson::kObjectType);
+        auto& a = config.GetAllocator();
+        Value streamsPart(rapidjson::kObjectType);
+        for (const char* name : {entry.name.GetString(), other.name.GetString()}) {
+          Value part(rapidjson::kObjectType);
+          for (const auto& o : streams()[name]["options"].GetObject()) {
+            Value v;
+            v.CopyFrom(o.value["default"], a);
+            part.AddMember(Value(o.name, a), v, a);
+          }
+          streamsPart.AddMember(Value(name, a), part, a);
+        }
+        Value& changed = streamsPart[entry.name.GetString()][needs.name.GetString()];
+        changed.CopyFrom(option["default"] == option["max"] ? option["min"] : option["max"], a);
+        config.AddMember("version", 1, a);
+        config.AddMember("streams", streamsPart, a);
+        rapidjson::StringBuffer json;
+        rapidjson::Writer<rapidjson::StringBuffer> writer(json);
+        config.Accept(writer);
+
+        ml2rec_session* s = nullptr;
+        ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+        EXPECT_EQ(ml2rec_session_configure(s, json.GetString()), ML2REC_ERR_INVALID_ARG) << json.GetString();
+        EXPECT_EQ(std::string(ml2rec_last_error()),
+                  std::string("session_configure: streams.") + entry.name.GetString() + "." +
+                      needs.name.GetString() + ": not while " + other.name.GetString() +
+                      " is recorded: " + other.value.GetString());
+        ml2rec_session_destroy(s);
+        ++checked;
+      }
+    }
+  }
+  EXPECT_GE(checked, 1);
 }
 
 }  // namespace

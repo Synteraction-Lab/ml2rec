@@ -457,12 +457,13 @@ The Inspector shows, live:
 | `needs_streams` | added with it |
 | `needs_session` | a session option that must have this value, such as `main_camera_owner` |
 | `same_options` | options that must equal another stream's, if that is recorded |
+| `option_needs` | what an option needs when it is not at its default: session values (`session`), and streams it cannot be recorded beside, with the reason (`not_with`) |
 | `permissions`, `openxr_extensions` | what it needs of the system |
 | `rate_hz`, or `rate_option`: the option that is its rate | its nominal rate; a stream without one has none |
 | `bytes_per_sample`, or `default_bits_per_pixel` for a video without a bitrate | for the budget |
 | `encoder_sessions` | for the budget |
 
-An output has `needs` and `improved_by`. The registry lists what can be recorded today: live frames join it when they can be.
+An output has `needs` and `improved_by`. The registry lists what can be recorded today. Live frames are the `rgb_cv` option `live_frame_interval_frames`.
 
 **Three kinds of dependency**, declared in that registry, which both the Unity package and the Python package read, so the two sides can't disagree:
 1. **Stream requirements** (capture time): a stream can't be recorded correctly without something else. RGB frame pose needs Perception Snapshots and the Unbounded tracking origin. Gaze in world coordinates needs head pose. MR composite needs Main owned by the library (decision 7).

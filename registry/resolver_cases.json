@@ -410,6 +410,106 @@
       "errors": ["streams.rgb_mr: needs main_camera_owner to be library"]
     },
     {
+      "name": "live frames",
+      "config": {"version": 1, "streams": {"rgb_cv": {"live_frame_interval_frames": 1}}},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "library",
+        "streams": {
+          "rgb_cv": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 30,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "live_frame_interval_frames": 1
+          },
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "device_status": {},
+          "events": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "device_status", "reason": "in every recording"},
+          {"stream": "events", "reason": "in every recording"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {
+          "wanted": [],
+          "supported": [],
+          "unsupported": {
+            "gaze_ray_in_world": ["eye_gaze", "head_pose"],
+            "gaze_point_in_rgb_cv": ["eye_gaze", "head_pose"],
+            "gaze_point_in_rgb_mr": ["eye_gaze", "head_pose", "rgb_mr"]
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "live frames beside mixed reality",
+      "config": {"version": 1, "streams": {"rgb_cv": {"live_frame_interval_frames": 1}, "rgb_mr": {}}},
+      "errors": [
+        "streams.rgb_cv.live_frame_interval_frames: not while rgb_mr is recorded: live frames are read from the main camera, which the mixed reality camera shuts down"
+      ]
+    },
+    {
+      "name": "live frames when the app owns the main camera",
+      "config": {"version": 1, "main_camera_owner": "app", "streams": {"rgb_cv": {"live_frame_interval_frames": 1}}},
+      "errors": ["streams.rgb_cv.live_frame_interval_frames: needs main_camera_owner to be library"]
+    },
+    {
+      "name": "an option at its default needs nothing",
+      "config": {"version": 1, "main_camera_owner": "app", "streams": {"rgb_cv": {"live_frame_interval_frames": 0}}},
+      "resolved": {
+        "version": 1,
+        "main_camera_owner": "app",
+        "streams": {
+          "rgb_cv": {
+            "width": 1440,
+            "height": 1080,
+            "fps": 30,
+            "bitrate_bps": 0,
+            "keyframe_interval_frames": 0,
+            "live_frame_interval_frames": 0
+          },
+          "unity_frame": {},
+          "time_BOOTTIME": {},
+          "time_REALTIME": {},
+          "time_UNITY_REALTIME": {},
+          "device_status": {},
+          "events": {},
+          "stats": {}
+        },
+        "added": [
+          {"stream": "unity_frame", "reason": "in every recording"},
+          {"stream": "time_BOOTTIME", "reason": "in every recording"},
+          {"stream": "time_REALTIME", "reason": "in every recording"},
+          {"stream": "time_UNITY_REALTIME", "reason": "in every recording"},
+          {"stream": "device_status", "reason": "in every recording"},
+          {"stream": "events", "reason": "in every recording"},
+          {"stream": "stats", "reason": "in every recording"}
+        ],
+        "outputs": {
+          "wanted": [],
+          "supported": [],
+          "unsupported": {
+            "gaze_ray_in_world": ["eye_gaze", "head_pose"],
+            "gaze_point_in_rgb_cv": ["eye_gaze", "head_pose"],
+            "gaze_point_in_rgb_mr": ["eye_gaze", "head_pose", "rgb_mr"]
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
       "name": "the videos share a camera",
       "config": {"version": 1, "streams": {"rgb_cv": {"fps": 30}, "rgb_mr": {"fps": 15}}},
       "errors": ["streams.rgb_cv.fps: must equal streams.rgb_mr.fps"]

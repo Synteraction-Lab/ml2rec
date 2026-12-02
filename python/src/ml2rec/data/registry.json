@@ -19,7 +19,13 @@
         "keyframe_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 1000},
         "live_frame_interval_frames": {"type": "integer", "default": 0, "min": 0, "max": 60}
       },
-      "same_options": {"rgb_mr": ["fps"]}
+      "same_options": {"rgb_mr": ["fps"]},
+      "option_needs": {
+        "live_frame_interval_frames": {
+          "session": {"main_camera_owner": "library"},
+          "not_with": {"rgb_mr": "live frames are read from the main camera, which the mixed reality camera shuts down"}
+        }
+      }
     },
     "rgb_mr": {
       "vrs_class": 214,

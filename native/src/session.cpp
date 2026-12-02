@@ -88,7 +88,8 @@ int Session::configure(const char* json) {
   return ML2REC_OK;
 }
 
-// Throws std::invalid_argument, with the reason, for live frames that cannot be read.
+// Throws std::invalid_argument, with the reason the registry gives (registry_test checks it), for live
+// frames that cannot be read.
 void Session::checkLiveFrames() {
   VideoStream* live = nullptr;
   bool mixedReality = false;

@@ -229,3 +229,13 @@ def _check_conflicts(streams: dict, session: dict, registry: dict, errors: list[
             for key in options:
                 if other in streams and streams[name][key] != streams[other][key]:
                     errors.append(f"streams.{name}.{key}: must equal streams.{other}.{key}")
+        for option, needs in entry.get("option_needs", {}).items():
+            if streams[name][option] == entry["options"][option]["default"]:
+                continue
+            path = f"streams.{name}.{option}"
+            for key, value in needs.get("session", {}).items():
+                if session[key] != value:
+                    errors.append(f"{path}: needs {key} to be {value}")
+            for other, reason in needs.get("not_with", {}).items():
+                if other in streams:
+                    errors.append(f"{path}: not while {other} is recorded: {reason}")
