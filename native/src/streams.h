@@ -221,7 +221,7 @@ class EventStream : public StreamBase {
   void updateHealth(int64_t) override {}
 
   // Any thread. `payload` is JSON, or null or empty; `tNs` 0 for now. ML2REC_ERR_INVALID_ARG for
-  // what is out of limits.
+  // what is out of limits, ML2REC_ERR_FULL (dropped and counted) for what finds no room.
   int mark(const char* name, const char* payload, int64_t tNs);
   int beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId);
   // ML2REC_ERR_INVALID_ARG also if no such span is open.
@@ -229,8 +229,8 @@ class EventStream : public StreamBase {
   int state(const char* name, const char* payload);
 
  protected:
-  // Even in a storage stall: an event is small and rare, no later record replaces it, and the app
-  // has been told it was recorded.
+  // Even in a storage stall: no later record replaces an event, and the app is told whether it was
+  // recorded. The events' own budget limits them instead (BacklogLimits).
   bool mayWrite() const override { return true; }
 
  private:

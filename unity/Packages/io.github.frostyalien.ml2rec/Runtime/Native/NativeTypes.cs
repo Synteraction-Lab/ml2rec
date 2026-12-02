@@ -14,6 +14,7 @@ namespace Ml2Rec.Native
         Unsupported = -4,
         Device = -5,
         Internal = -6,
+        Full = -7,
     }
 
     [StructLayout(LayoutKind.Sequential)]

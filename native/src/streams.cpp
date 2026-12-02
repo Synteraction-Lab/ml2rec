@@ -539,6 +539,10 @@ int EventStream::write(layout::EventKind kind, int64_t spanId, const std::string
   data_.spanId.set(spanId);
   data_.name.stage(name);
   data_.payloadJson.stage(payload != nullptr ? payload : "");
+  if (!backlog_->takeEventBytes(vrs::DataSource(data_).getDataSize())) {
+    counters_.framesDropped++;
+    return ML2REC_ERR_FULL;
+  }
   writeData(tNs, data_);
   return ML2REC_OK;
 }

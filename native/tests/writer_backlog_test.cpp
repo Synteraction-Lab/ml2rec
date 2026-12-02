@@ -92,6 +92,22 @@ TEST_F(Backlog, FollowsUpdatesOnceASecond) {
   EXPECT_LE(backlog_.bytes(), 900u);
 }
 
+TEST_F(Backlog, GivesEventsABudgetOfTheirOwn) {
+  WriterBacklog backlog{BacklogLimits{1000, 2000, 300}, 2 * kS, [] { return uint64_t{0}; }};
+  ASSERT_TRUE(backlog.takeEventBytes(200));
+  backlog.added(200);
+  EXPECT_FALSE(backlog.takeEventBytes(200));  // held on purpose, they take memory all the same
+  ASSERT_TRUE(backlog.takeEventBytes(100));
+  backlog.added(100);
+  backlog.update();
+  clock_.advanceMs(2100);
+  backlog.update();
+  EXPECT_FALSE(backlog.takeEventBytes(1));  // due, and the writer has not collected them
+  EXPECT_TRUE(backlog.smallMayWrite());
+  backlog.collect();
+  EXPECT_TRUE(backlog.takeEventBytes(300));
+}
+
 // What a recording holds, by stream label.
 struct Recorded : vrs::RecordFormatStreamPlayer {
   std::map<std::string, std::vector<double>> times;
@@ -256,6 +272,47 @@ TEST_F(StalledDisk, EventsAreWrittenPastTheSecondLimit) {
   fake_file::resume();
   ASSERT_EQ(session_->stop(), ML2REC_OK);
   EXPECT_EQ(readBack().times.at("events").size(), 2u);
+}
+
+// An app that marks without end cannot take all the memory while the storage stalls.
+TEST_F(StalledDisk, EventsStopAtTheirOwnBudget) {
+  const auto config = test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "encoded");
+  start({20000, 40000, 4000}, test_config::Config(config).stream("events"));
+  record(90, false);
+  stallOnceTheWriterHasCaughtUp(false);
+  const std::string payload = "\"" + std::string(900, 'x') + "\"";  // 1 KB an event
+  uint64_t marked = 0;
+  int status = ML2REC_OK;
+  while (status == ML2REC_OK && marked < 100) {
+    status = session_->mark("a", payload.c_str(), 0);
+    if (status == ML2REC_OK) ++marked;
+  }
+  EXPECT_EQ(status, ML2REC_ERR_FULL);
+  EXPECT_GE(marked, 3u);
+  EXPECT_LE(marked, 4u);
+  int64_t span = 0;
+  EXPECT_EQ(session_->beginSpan("b", nullptr, 0, &span), ML2REC_OK);  // a small one still fits
+  EXPECT_EQ(session_->beginSpan("b", payload.c_str(), 0, &span), ML2REC_ERR_FULL);
+  ml2rec_stream_stats events = stats("events");
+  EXPECT_EQ(events.frames_written, marked + 1);
+  EXPECT_EQ(events.frames_dropped, 2u);
+  EXPECT_EQ(events.frames_in, events.frames_written + events.frames_dropped);
+  const uint64_t statsWritten = stats("stats").frames_written;
+  record(60, false);
+  EXPECT_GE(stats("stats").frames_written, statsWritten + 2);  // they say what was dropped
+
+  fake_file::resume();
+  status = ML2REC_ERR_FULL;
+  for (int i = 0; i < 100 && status == ML2REC_ERR_FULL; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // the writer's own pace is real time
+    record(1, false);
+    status = session_->mark("a", payload.c_str(), 0);
+  }
+  EXPECT_EQ(status, ML2REC_OK);
+  ASSERT_EQ(session_->stop(), ML2REC_OK);
+  events = stats("events");
+  EXPECT_EQ(events.frames_in, events.frames_written + events.frames_dropped);
+  EXPECT_EQ(readBack().times.at("events").size(), events.frames_written);
 }
 
 TEST_F(StalledDisk, AFullDiskFailsEveryStreamAndKeepsWhatCameBefore) {

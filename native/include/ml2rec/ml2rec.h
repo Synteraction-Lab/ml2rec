@@ -31,6 +31,7 @@ typedef enum ml2rec_status {
   ML2REC_ERR_UNSUPPORTED = -4,
   ML2REC_ERR_DEVICE = -5,
   ML2REC_ERR_INTERNAL = -6,
+  ML2REC_ERR_FULL = -7, /* no room: what was offered is dropped and counted in its stream's stats */
 } ml2rec_status;
 
 typedef struct ml2rec_session ml2rec_session;
@@ -138,7 +139,8 @@ ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_fr
  * 65536 bytes, or null or empty for none. `t_ns` is the event's time, 0 for now; for something
  * drawn, its frame's predicted display time. It must be within a second of now and not before the
  * start. ERR_INVALID_ARG otherwise, ERR_STATE when not recording, ERR_UNSUPPORTED if the events
- * stream is not recorded. */
+ * stream is not recorded. ERR_FULL if 64 MiB of events already wait to be written, as in a storage
+ * stall: the event is dropped and counted on the events stream, and an end leaves its span open. */
 ML2REC_API int32_t ml2rec_session_mark(ml2rec_session* s, const char* name, const char* payload_json,
                                        int64_t t_ns);
 ML2REC_API int32_t ml2rec_session_begin_span(ml2rec_session* s, const char* name,

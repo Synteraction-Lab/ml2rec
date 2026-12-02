@@ -151,7 +151,8 @@ namespace Ml2Rec
         /// <summary>
         /// Records an instant. The payload is JSON. Any thread; allocates nothing. For something drawn, pass
         /// Clock.PredictedDisplayTimeNs. tNs is 0 for now, and must be within a second of it. Returns false
-        /// when not recording or once disposed.
+        /// when not recording, once disposed, and when 64 MiB of events already wait for the storage, as in a
+        /// stall: the event is then dropped and counted in the events stream's stats.
         /// </summary>
         public bool Mark(string name, string payloadJson = null, long tNs = 0)
         {
@@ -166,7 +167,10 @@ namespace Ml2Rec
             }
         }
 
-        /// <summary>Like Mark, for something that lasts. Returns the span, for EndSpan; 0 when not recording.</summary>
+        /// <summary>
+        /// Like Mark, for something that lasts. Returns the span, for EndSpan; 0 when not recording or when the
+        /// span is dropped, as Mark returns false.
+        /// </summary>
         public long BeginSpan(string name, string payloadJson = null, long tNs = 0)
         {
             if (!Enter()) return 0;
@@ -181,8 +185,8 @@ namespace Ml2Rec
         }
 
         /// <summary>
-        /// Ends a span. False when not recording, and for span 0, which BeginSpan gives when not recording. Throws
-        /// if another span is not open.
+        /// Ends a span. False when not recording, for span 0, which BeginSpan gives when not recording, and when
+        /// the end is dropped as Mark's event is: the span then stays open. Throws if another span is not open.
         /// </summary>
         public bool EndSpan(long span, string payloadJson = null, long tNs = 0)
         {

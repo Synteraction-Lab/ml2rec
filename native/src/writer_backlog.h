@@ -17,9 +17,15 @@ namespace ml2rec {
 // Which streams are dropped first. Video is most of the bytes; the small streams go on writing until
 // the second limit. The video held when the first is reached still comes due, so the second has to be
 // higher by more than that.
+//
+// Events pass both limits: the app is told whether each was recorded, and no later record replaces
+// one. They have a budget of their own instead, for the event bytes the writer has not collected,
+// held on purpose or due. 64 MiB holds a thousand events of the largest size, or an hour and a half
+// of 10 events of 1 KB a second while the storage stalls; an app needs a few hundred KB.
 struct BacklogLimits {
   uint64_t videoBytes = 256ull << 20;
   uint64_t smallBytes = 320ull << 20;
+  uint64_t eventBytes = 64ull << 20;
 };
 
 class WriterBacklog {
@@ -34,6 +40,9 @@ class WriterBacklog {
   uint64_t videoLimitBytes() const { return limits_.videoBytes; }
   // A record was handed to the writer. Any thread; never waits.
   void added(uint64_t bytes) { added_.fetch_add(bytes); }
+  // Takes an event record's bytes from the events' budget, if they fit; added() follows. One thread
+  // at a time; never waits.
+  bool takeEventBytes(uint64_t bytes);
 
   // Measures the backlog. Called about once a second, and for every video frame; not on a thread that
   // must not wait.
@@ -47,14 +56,18 @@ class WriterBacklog {
   struct Mark {
     int64_t tNs = 0;
     uint64_t added = 0;
+    uint64_t events = 0;  // of the bytes added, those of events
   };
   static constexpr int64_t kMarkNs = 50000000;
-  uint64_t addedBy(int64_t tNs);  // holds mutex_
+  void mark(int64_t nowNs);   // holds mutex_
+  Mark addedBy(int64_t tNs);  // holds mutex_
 
   const BacklogLimits limits_;
   const int64_t holdNs_;
   const std::function<uint64_t()> queueBytes_;
   std::atomic<uint64_t> added_{0};
+  std::atomic<uint64_t> eventsAdded_{0};
+  std::atomic<uint64_t> eventsCollected_{0};
   std::atomic<uint64_t> bytes_{0};
   std::mutex mutex_;
   FixedQueue<Mark, 64> marks_;  // covers the hold
