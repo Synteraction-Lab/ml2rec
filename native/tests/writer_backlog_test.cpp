@@ -4,6 +4,7 @@
 
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -236,6 +237,43 @@ TEST_F(StalledDisk, SmallStreamsStopAtTheSecondLimit) {
   const ml2rec_stream_stats head = stats("head_pose");
   EXPECT_EQ(head.frames_in, head.frames_written + head.frames_dropped);
   EXPECT_EQ(readBack().times.at("head_pose").size(), head.frames_written);
+}
+
+TEST_F(StalledDisk, AFullDiskFailsEveryStreamAndKeepsWhatCameBefore) {
+  start({64 << 20, 256 << 20});
+  record(90);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1200));  // the writer catches up
+  const double fullAtS = static_cast<double>(monotonicNs()) * 1e-9;
+  fake_file::fail();
+  const auto full = std::chrono::steady_clock::now();
+  int status = ML2REC_OK;
+  while (status == ML2REC_OK && std::chrono::steady_clock::now() - full < std::chrono::seconds(5)) {
+    record(3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    fake_xr::waitForFrame(waitFrame_, monotonicNs());
+    status = session_->writeFrame({});
+  }
+  // The writer tries twice a second and the session looks once a second: on the headset, about 1.5 s.
+  EXPECT_EQ(status, ML2REC_ERR_IO);
+  EXPECT_LT(std::chrono::steady_clock::now() - full, std::chrono::seconds(2));
+  ml2rec_health health{};
+  ASSERT_EQ(session_->health(&health), ML2REC_OK);
+  EXPECT_EQ(health.file_failed, 1u);
+  for (int32_t i = 0; i < session_->streamCount(); ++i) {
+    char label[64];
+    session_->streamLabel(i, label, sizeof(label));
+    ml2rec_stream_stats st{};
+    session_->stats(i, &st);
+    EXPECT_EQ(st.state, ML2REC_STREAM_FAILED) << label;
+  }
+
+  const auto stopping = std::chrono::steady_clock::now();
+  EXPECT_EQ(session_->stop(), ML2REC_ERR_IO);
+  EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
+  const Recorded r = readBack();  // the file opens without its index
+  ASSERT_GT(r.times.count("head_pose"), 0u);
+  ASSERT_FALSE(r.times.at("head_pose").empty());
+  for (double t : r.times.at("head_pose")) ASSERT_LT(t, fullAtS);
 }
 
 }  // namespace

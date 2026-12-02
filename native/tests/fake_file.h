@@ -1,4 +1,4 @@
-// A recording's file whose writes a test can stall.
+// A recording's file whose writes a test can stall or fail.
 #pragma once
 
 #include <memory>
@@ -14,6 +14,9 @@ std::unique_ptr<vrs::WriteFileHandler> create();
 void stall();
 // Waits until a write is blocked.
 void waitUntilStalled();
+// Writes fail from now on, as on a full disk.
+void fail();
+// Writes go through again.
 void resume();
 
 // The paths that were synced to the disk since the last call.

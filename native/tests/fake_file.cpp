@@ -1,5 +1,6 @@
 #include "fake_file.h"
 
+#include <cerrno>
 #include <condition_variable>
 #include <mutex>
 
@@ -13,6 +14,7 @@ namespace {
 std::mutex gMutex;
 std::condition_variable gChanged;
 bool gStall = false;
+bool gFail = false;
 int gBlocked = 0;
 std::vector<std::string> gSynced;
 
@@ -25,6 +27,7 @@ class StallingFile : public vrs::DiskFile {
       gChanged.notify_all();
       gChanged.wait(lock, [] { return !gStall; });
       --gBlocked;
+      if (gFail) return ENOSPC;
     }
     return vrs::DiskFile::write(buffer, length);
   }
@@ -44,9 +47,15 @@ void waitUntilStalled() {
   gChanged.wait(lock, [] { return gStall && gBlocked > 0; });
 }
 
+void fail() {
+  std::lock_guard<std::mutex> lock(gMutex);
+  gFail = true;
+}
+
 void resume() {
   std::lock_guard<std::mutex> lock(gMutex);
   gStall = false;
+  gFail = false;
   gChanged.notify_all();
 }
 
