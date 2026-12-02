@@ -350,6 +350,15 @@ def test_imu_columns_of_different_lengths_fail(synthetic, monkeypatch):
     assert any("cannot be read" in m for m in result(synthetic, GYROSCOPE).messages)
 
 
+def test_the_imu_samples_are_kept_once(synthetic):
+    """An IMU record holds many samples: its table would hold them all a second time."""
+    rec = Recording(synthetic)
+    thresholds = check_module.load_thresholds()
+    r = check_module.check_stream(rec, GYROSCOPE, thresholds, rec.final_counts())
+    assert r.status == "PASS" and r.samples == len(rec.samples(GYROSCOPE)["capture_mltime_ns"])
+    assert GYROSCOPE not in rec._tables
+
+
 def test_an_imu_stream_without_records_fails(synthetic, monkeypatch):
     with_table(monkeypatch, GYROSCOPE, lambda t: {"record_timestamp_s": np.zeros(0)})
     assert "FAIL: no data records" in result(synthetic, GYROSCOPE).messages

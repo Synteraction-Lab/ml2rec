@@ -117,10 +117,33 @@ def _imu_problem(t: dict) -> str | None:
     return None
 
 
-def _times(rec: Recording, label: str) -> np.ndarray:
+@dataclass
+class ImuRecords:
+    """What the check needs of an IMU stream's records, which are not kept: they would hold the
+    samples a second time."""
+
+    records: int
+    problem: str | None
+    mltime_ns: np.ndarray  # every sample's, in the order of the file, the repeated ones too
+
+
+def imu_records(rec: Recording, label: str) -> ImuRecords:
+    """Reads an IMU stream's records, keeps its samples (`rec.samples`) and lets go of the rest."""
+    t = rec.table(label)
+    records = len(t["record_timestamp_s"])
+    problem = _imu_problem(t) if records else None
+    mltime = np.zeros(0, np.int64)
+    if records and not problem:
+        mltime = np.concatenate(t["capture_mltime_ns"])
+        rec.samples(label)
+    rec.forget_table(label)
+    return ImuRecords(records, problem, mltime)
+
+
+def _times(rec: Recording, label: str, imu: ImuRecords | None = None) -> np.ndarray:
     if rec.stream(label).is_imu:
-        t = rec.table(label)
-        if len(t["record_timestamp_s"]) == 0 or _imu_problem(t):
+        imu = imu or imu_records(rec, label)
+        if imu.records == 0 or imu.problem:
             return np.zeros(0, np.int64)
     return rec.times_ns(label)
 
@@ -256,7 +279,7 @@ def _report_rates(rec: Recording, label: str, r: StreamResult, thresholds: dict)
 
 
 def _check_lag(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
-    t = rec.table(label)
+    t = {} if rec.stream(label).is_imu else rec.table(label)
     source = t.get("capture_time_source")
     if rec.stream(label).is_imu:
         s = rec.samples(label)
@@ -362,10 +385,14 @@ def check_stream(
     counts: dict[str, dict[str, int]],
     span_ns: tuple[int, int] | None = None,
     every_frame: bool = False,
+    imu: ImuRecords | None = None,
 ) -> StreamResult:
+    """`imu` is what `imu_records` gives for an IMU stream; without it, it is read again."""
     s = rec.stream(label)
     r = StreamResult(label=label, stream_id=s.stream_id)
-    t = _times(rec, label)
+    if s.is_imu:
+        imu = imu or imu_records(rec, label)
+    t = _times(rec, label, imu)
     r.samples = len(t)
     if label == "calibration" and len(t):
         _check_calibration(rec, r)
@@ -374,14 +401,13 @@ def check_stream(
     rate = _nominal_rate(rec, label)
     # What gaps and order are judged on.
     steady, repeats = t, 0
-    if s.is_imu and len(rec.table(label)["record_timestamp_s"]):
-        problem = _imu_problem(rec.table(label))
-        if problem:
-            r.flag("FAIL", f"the records cannot be read: {problem}")
+    if s.is_imu and imu.records:
+        if imu.problem:
+            r.flag("FAIL", f"the records cannot be read: {imu.problem}")
             return r
         # The conversion of every batch is a little off. MLTime is even.
         steady = rec.samples(label)["capture_mltime_ns"]
-        raw = np.concatenate(rec.table(label)["capture_mltime_ns"])
+        raw = imu.mltime_ns
         r.samples, repeats = len(raw), len(raw) - len(steady)
         _check_imu_values(rec, label, r, thresholds)
     if r.samples == 0:
@@ -456,7 +482,8 @@ def check_stream(
         at_an_end = s.is_video and rate and r.gap_drops == 0
         if dropped > (thresholds["video_edge_drops"] if at_an_end else 0):
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
-    _check_validity(rec, label, r, thresholds)
+    if not s.is_imu:
+        _check_validity(rec, label, r, thresholds)
     _report_rates(rec, label, r, thresholds)
     if label == "eye_gaze":
         _check_pupils(rec, r, thresholds)
@@ -529,7 +556,9 @@ def check(
         for label in {s.label for s in rec.streams} - configured.keys():
             messages.append(f"WARN: {label} is in the file and was not to be recorded")
             status = max(status, "WARN", key=LEVELS.index)
-    times = [_times(rec, s.label) for s in rec.streams if s.in_span]
+    # One IMU stream at a time, so that only one has its records read at once.
+    imu = {s.label: imu_records(rec, s.label) for s in rec.streams if s.is_imu}
+    times = [_times(rec, s.label, imu.get(s.label)) for s in rec.streams if s.in_span]
     times = [t for t in times if len(t)]
     span = (int(min(t.min() for t in times)), int(max(t.max() for t in times))) if times else None
     alone = _time_pairs_alone_s(rec, span)
@@ -539,7 +568,7 @@ def check(
     thresholds = _for_length(thresholds, span)
     results = []
     for label in labels:
-        res = check_stream(rec, label, thresholds, counts, span, every_frame)
+        res = check_stream(rec, label, thresholds, counts, span, every_frame, imu.get(label))
         # Up to the clean stop every record is counted, so a file with another number lost some.
         written = counts.get(label, {}).get("frames_written")
         if clean and written is not None and written != res.samples:

@@ -188,6 +188,10 @@ class Recording:
             self._tables[label] = _joined(list(self.table_chunks(label)))
         return self._tables[label]
 
+    def forget_table(self, label: str) -> None:
+        """Lets go of a stream's table, which `table` keeps; `samples` keeps its own."""
+        self._tables.pop(label, None)
+
     def table_chunks(self, label: str, records: int = 4096) -> Iterator[dict]:
         """`table` in parts of that many records, each read when asked for and not kept."""
         times, rows = [], []
