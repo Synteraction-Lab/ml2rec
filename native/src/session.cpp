@@ -5,6 +5,9 @@
 #include <cstring>
 #include <stdexcept>
 
+#include <vrs/DiskFile.h>
+#include <vrs/FileSpec.h>
+
 #include "clock.h"
 #include "config.h"
 #include "stream_classes.h"
@@ -130,7 +133,13 @@ int Session::startStreams(const std::string& path) {
     }
   }
   path_ = path;
-  const int status = writer_.createFileAsync(path);
+  // Unbuffered: on Android VRS keeps up to 128 KB in stdio (DiskFileChunk::create) and flushes it
+  // only when a part starts, where FileSync's fsync cannot reach it and a killed app loses it.
+  vrs::FileSpec spec;
+  spec.fileHandlerName = vrs::DiskFile::staticName();
+  spec.chunks = {path};
+  spec.extras["io_buffer_size"] = "0";
+  const int status = writer_.createFileAsync(spec.toJson());
   if (status != 0) {
     state_ = State::kStopped;
     stopStreams();

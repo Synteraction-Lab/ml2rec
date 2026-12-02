@@ -85,4 +85,25 @@ TEST_F(FileSyncTest, SplitsALargeRecordingAndSyncsEveryPart) {
   }
 }
 
+// What the writer has written is in the file, not in a buffer that a crash would lose.
+TEST_F(FileSyncTest, WrittenRecordsReachTheFileWhileRecording) {
+  Session session;
+  ASSERT_EQ(session.configure(test_config::Config().stream("events").json().c_str()), ML2REC_OK);
+  ASSERT_EQ(session.start(path_), ML2REC_OK);
+  ASSERT_EQ(session.mark("a", nullptr, 0), ML2REC_OK);
+  size_t marks = 0;
+  for (int i = 0; i < 60 && marks == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    vrs::RecordFileReader reader;  // of a file without an index yet, as after a crash
+    if (reader.openFile(path_) != 0) continue;
+    for (auto id : reader.getStreams()) {
+      if (reader.getTag(id, "label") == "events") {
+        marks = reader.getRecordCount(id, vrs::Record::Type::DATA);
+      }
+    }
+  }
+  EXPECT_EQ(marks, 1u);
+  EXPECT_EQ(session.stop(), ML2REC_OK);
+}
+
 }  // namespace
