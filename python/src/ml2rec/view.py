@@ -159,6 +159,7 @@ class _View:
                 continue
             t = column_times_ns(rec, label, column)
             i = self._kept(t, label)
+            i = i[t[i] > 0]  # an invalid per-eye sample may have no time
             self._plot(entity, t[i], g[column][i], column_valid(rec, label, column)[i])
         try:
             rays = gaze_in_world(rec)

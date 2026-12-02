@@ -89,6 +89,14 @@ def test_gaze_plots_have_their_own_times_and_gaps(rec, show):
     assert set(out) >= {f"/plots/{p}/{s}" for p in ("openness",) for s in ("left", "right")}
 
 
+def test_a_per_eye_sample_without_a_time_is_left_out(rec, show):
+    g = rec.table("eye_gaze")
+    g["right/geometric_timestamp_ns"][[0, 12]] = [0, -5]
+    g["right/geometric_valid"][[0, 12]] = False
+    t = show()["/plots/openness/right"]["t"]
+    assert len(t) == len(g["right/geometric_timestamp_ns"]) - 2 and t.min() > 0
+
+
 def test_the_imu_is_plotted_by_sample(rec, show, monkeypatch):
     monkeypatch.setattr(view_module, "TABLE_PART_RECORDS", 7)
     out = show()
