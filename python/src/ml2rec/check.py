@@ -6,7 +6,8 @@ Each stream with a known rate is checked for gaps (a gap longer than gap_factor 
 counts its missing samples as drops), rate error, time order and the core's own drop counters.
 Video fails under 29.5 of 30 frames/s. Clips under a minute have looser limits.
 A few single samples that the eye tracker skipped, or that the IMU repeated in place of a new one,
-are listed and pass.
+are listed and pass. While the headset is off the head, the eye tracker's missing samples are
+expected gaps, counted apart from drops, and its unusable gaze is not judged.
 Video is decoded in a sample of its keyframe groups, or all of it on request.
 A clock that steps against the recording's own is a warning.
 A stream that recorded nothing, misses the start or the end of the recording, or holds mostly blank
@@ -27,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from .events import recorder_events
+from .lifecycle import covered_ns, inside, merged, not_worn
 from .reader import Recording
 from .resolver import load_registry
 from .sync import head_tracked
@@ -63,6 +65,8 @@ class StreamResult:
     measured_rate_hz: float | None = None
     unique_samples: int | None = None
     gap_drops: int = 0
+    expected_gaps: int = 0
+    expected_gap_s: float = 0.0
     out_of_order: int = 0
     native_dropped: int | None = None
     messages: list[str] = field(default_factory=list)
@@ -103,6 +107,8 @@ class CheckResult:
 
 # Streams that say nothing until something happens.
 IRREGULAR = ("calibration", "events", "world_space")
+# The eye tracker's streams: with the headset off the head they need give nothing usable.
+EYE_TRACKER = ("eye_gaze", "gaze_behavior")
 # Streams whose poses are in `world`.
 IN_WORLD = ("eye_gaze", "head_pose", "rendered_pose", "rgb_cv", "rgb_mr")
 IMU_MEASUREMENTS = ("acceleration_m_per_s2", "angular_velocity_rad_per_s")
@@ -200,10 +206,16 @@ def _valid_masks(rec: Recording, label: str) -> dict[str, tuple[np.ndarray, str]
     return {}
 
 
-def _check_validity(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
+def _check_validity(
+    rec: Recording, label: str, r: StreamResult, thresholds: dict, expected: np.ndarray
+) -> None:
+    """`expected`: times (from `merged`) where the stream need give nothing usable."""
+    judged = ~inside(_times(rec, label), expected)
     for name, (ok, what) in _valid_masks(rec, label).items():
+        if not np.any(judged):
+            continue
         limits = thresholds["valid_fraction"][name]
-        fraction = float(np.mean(ok))
+        fraction = float(np.mean(ok[judged]))
         if fraction < limits["fail"] or fraction == 0:
             r.flag("FAIL", f"only {fraction:.1%} of the samples have {what}")
         elif fraction < limits["warn"]:
@@ -228,6 +240,7 @@ def _check_imu_values(rec: Recording, label: str, r: StreamResult, thresholds: d
 
 
 FITS = ("unknown", "not worn", "good", "bad")
+NOT_WORN = FITS.index("not worn")
 CALIBRATIONS = ("unknown", "none", "coarse", "fine")
 # A recording can start before the runtime has said the fit and the calibration.
 FIRST_STATE_S = 1.0
@@ -249,7 +262,8 @@ def _check_calibration(rec: Recording, r: StreamResult) -> None:
         known = np.flatnonzero(values != 0)
         if len(known) and (time[known[0]] - time[0]) * 1e-9 <= FIRST_STATE_S:
             values = values[known[0] :]
-        seen = sorted({int(v) for v in values} - {good})
+        # Off the head is told as such, with the gaze.
+        seen = sorted({int(v) for v in values} - {good, NOT_WORN if key == "headset_fit" else -1})
         if seen:
             what = key.replace("_", " ")
             states = ", ".join(state_name(names, v) for v in seen)
@@ -288,6 +302,14 @@ def _check_pupils(rec: Recording, r: StreamResult, thresholds: dict) -> None:
                 f"{impossible} of {len(size)} valid {side} pupil diameters are impossible "
                 f"(outside {low} to {high}): leave them out",
             )
+
+
+def _report_off_the_head(rec: Recording, r: StreamResult) -> None:
+    off = not_worn(rec)
+    if off:
+        total = sum(i.duration_s for i in off)
+        times = f"{len(off)} times, " if len(off) > 1 else ""
+        r.flag("PASS", f"off the head for {times}{total:.1f} s: the gaze there is not judged")
 
 
 def _report_rates(rec: Recording, label: str, r: StreamResult, thresholds: dict) -> None:
@@ -404,6 +426,11 @@ def _check_pictures(
         r.flag("WARN", message)
 
 
+def _expected(rec: Recording, label: str) -> np.ndarray:
+    """The times (from `merged`) where the stream need give nothing, or nothing usable."""
+    return merged(not_worn(rec) if label in EYE_TRACKER else [])
+
+
 def check_stream(
     rec: Recording,
     label: str,
@@ -413,7 +440,10 @@ def check_stream(
     every_frame: bool = False,
     imu: ImuRecords | None = None,
 ) -> StreamResult:
-    """`imu` is what `imu_records` gives for an IMU stream; without it, it is read again."""
+    """`imu` is what `imu_records` gives for an IMU stream; without it, it is read again.
+
+    Samples missing where the stream need give none are expected gaps, counted apart from drops.
+    """
     s = rec.stream(label)
     r = StreamResult(label=label, stream_id=s.stream_id)
     if s.is_imu:
@@ -441,10 +471,12 @@ def check_stream(
     if r.samples == 0:
         r.flag("FAIL", "no data records")
         return r
+    cover = _expected(rec, label)
     r.duration_s = float(t[-1] - t[0]) * 1e-9
     if span_ns is not None:
-        late = (int(t.min()) - span_ns[0]) * 1e-9
-        early = (span_ns[1] - int(t.max())) * 1e-9
+        first, last = int(t.min()), int(t.max())
+        late = (first - span_ns[0] - int(covered_ns(span_ns[0], first, cover)[0])) * 1e-9
+        early = (span_ns[1] - last - int(covered_ns(last, span_ns[1], cover)[0])) * 1e-9
         # A slow stream's first and last samples lie well inside the recording.
         edge_s = max(thresholds["edge_missing_s"], 1.5 / rate if rate else 0)
         if late > edge_s:
@@ -464,12 +496,18 @@ def check_stream(
     if len(unique) < len(steady):
         r.flag("WARN", f"{len(steady) - len(unique)} repeated timestamps (same sample read twice)")
     r.nominal_rate_hz = rate
-    if r.duration_s > 0:
-        r.measured_rate_hz = (len(unique) - 1) / r.duration_s
+    active_s = r.duration_s - int(covered_ns(t[0], t[-1], cover)[0]) * 1e-9
+    if active_s > 0:
+        r.measured_rate_hz = (len(unique) - 1) / active_s
     if rate and len(unique) > 1:
         period = 1e9 / rate
         gaps = np.diff(unique)
         factor = thresholds.get("gap_factor_by_stream", {}).get(label, thresholds["gap_factor"])
+        covered = covered_ns(unique[:-1], unique[1:], cover)
+        explained = (gaps > factor * period) & (covered > 0)
+        r.expected_gaps = int(np.sum(explained))
+        r.expected_gap_s = float(np.sum(covered[explained])) * 1e-9
+        gaps = gaps - covered
         long = gaps > factor * period
         missing = np.rint(gaps / period).astype(np.int64) - 1
         r.gap_drops = int(np.sum(missing[long]))
@@ -511,7 +549,9 @@ def check_stream(
         if dropped > (thresholds["video_edge_drops"] if at_an_end else 0):
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
     if not s.is_imu:
-        _check_validity(rec, label, r, thresholds)
+        _check_validity(rec, label, r, thresholds, cover)
+    if label == "eye_gaze":
+        _report_off_the_head(rec, r)
     _report_rates(rec, label, r, thresholds)
     if label == "eye_gaze":
         _check_pupils(rec, r, thresholds)
@@ -634,6 +674,7 @@ def format_result(result: CheckResult) -> str:
         lines.append(
             f"  {r.status:4}  {r.label:16} {r.stream_id:7} n={r.samples:<7} "
             f"{rate}{nominal}  gaps={r.gap_drops}"
+            + (f" expected={r.expected_gaps}" if r.expected_gaps else "")
         )
         lines += [f"        {m}" for m in r.messages]
     return "\n".join(lines)

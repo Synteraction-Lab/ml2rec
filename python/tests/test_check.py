@@ -826,7 +826,6 @@ def test_a_recording_without_consent_warns(synthetic, monkeypatch, tag):
     "key,value,message",
     [
         ("headset_fit", 3, "the headset fit was bad at some time"),
-        ("headset_fit", 1, "the headset fit was not worn at some time"),
         ("eye_calibration", 2, "the eye calibration was coarse at some time"),
         ("eye_calibration", 0, "the eye calibration was unknown at some time"),
     ],
@@ -907,3 +906,85 @@ def test_tells_a_camera_that_the_file_did_not_wait_for(synthetic, monkeypatch):
     with_events(monkeypatch, [(end, 4, "camera_still_closing", payload)])
     found = check(synthetic)
     assert "PASS: the file did not wait for rgb_mr's camera to close (2 s)" in found.messages
+
+
+OFF_S = (1.0, 2.2)  # the headset off the head, from the start of the calibration stream
+
+
+def off_the_head(monkeypatch, synthetic):
+    """The headset off the head for OFF_S; returns those times in ns."""
+    t0 = int(Recording(synthetic).table("calibration")["capture_timestamp_ns"][0])
+    off = [t0 + round(s * 1e9) for s in OFF_S]
+
+    def edit(t):
+        t = keep_rows(t, np.zeros(3, int))
+        return {
+            **t,
+            "capture_timestamp_ns": np.asarray([t0, *off], np.int64),
+            "headset_fit": np.asarray([2, 1, 2]),
+        }
+
+    with_table(monkeypatch, "calibration", edit)
+    with_written(monkeypatch, "calibration", lambda n: 3)
+    return off
+
+
+def with_written(monkeypatch, label, written):
+    """The core's count of the samples it wrote of a stream, changed by `written(count)`."""
+    counts = Recording.final_counts
+
+    def changed(self):
+        self.table(label)  # what the test's own table edits learn
+        out = counts(self)
+        out[label] = {**out[label], "frames_written": written(out[label]["frames_written"])}
+        return out
+
+    monkeypatch.setattr(Recording, "final_counts", changed)
+
+
+def gaze_off(t, off):
+    time = t["tracker_timestamp_ns"]
+    return (time >= off[0]) & (time < off[1])
+
+
+def test_invalid_gaze_off_the_head_is_expected(synthetic, monkeypatch):
+    off = off_the_head(monkeypatch, synthetic)
+    with_table(
+        monkeypatch, "eye_gaze", lambda t: {**t, "gaze_valid": t["gaze_valid"] & ~gaze_off(t, off)}
+    )
+    found = check(synthetic)
+    gaze = {r.label: r for r in found.streams}["eye_gaze"]
+    assert gaze.status == "PASS", gaze.messages
+    assert "PASS: off the head for 1.2 s: the gaze there is not judged" in gaze.messages
+    calibration = {r.label: r for r in found.streams}["calibration"]
+    assert calibration.status == "PASS", calibration.messages
+
+
+def without_samples(monkeypatch, label, drop):
+    """Takes samples out of a stream and out of the counters the core wrote, as if never written."""
+    dropped = []
+
+    def edit(t):
+        mask = drop(t)
+        dropped.append(int(np.sum(mask)))
+        return keep(t, ~mask)
+
+    with_table(monkeypatch, label, edit)
+    with_written(monkeypatch, label, lambda n: n - dropped[-1])
+
+
+@pytest.mark.parametrize("off", [True, False])
+def test_a_gaze_gap_off_the_head_is_expected(synthetic, monkeypatch, off):
+    times = off_the_head(monkeypatch, synthetic) if off else None
+    if not off:
+        t0 = int(Recording(synthetic).table("calibration")["capture_timestamp_ns"][0])
+        times = [t0 + round(s * 1e9) for s in OFF_S]
+    without_samples(monkeypatch, "eye_gaze", lambda t: gaze_off(t, times))
+    r = result(synthetic, "eye_gaze")
+    if off:
+        assert (r.status, r.gap_drops, r.expected_gaps) == ("PASS", 0, 1), r.messages
+        assert r.expected_gap_s == pytest.approx(1.2, abs=0.05)
+        assert r.measured_rate_hz == pytest.approx(60, rel=0.05)
+    else:
+        assert r.gap_drops > 60 and r.expected_gaps == 0
+        assert r.status == "FAIL"
