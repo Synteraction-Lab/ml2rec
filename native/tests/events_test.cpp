@@ -76,12 +76,12 @@ TEST_F(EventsTest, RefusesWhatIsOutOfLimits) {
   };
   EXPECT_EQ(mark("a", "", now - second), ML2REC_OK);
   EXPECT_EQ(mark("a", "", now + second), ML2REC_OK);
-  EXPECT_EQ(mark(std::string(256, 'a'), std::string(65536, 'b'), 0), ML2REC_OK);
+  EXPECT_EQ(mark(std::string(256, 'a'), '"' + std::string(65534, 'b') + '"', 0), ML2REC_OK);
   EXPECT_EQ(mark("a", "", now - second - 1), ML2REC_ERR_INVALID_ARG);
   EXPECT_EQ(mark("a", "", now + second + 1), ML2REC_ERR_INVALID_ARG);
   EXPECT_EQ(mark("", "", 0), ML2REC_ERR_INVALID_ARG);
   EXPECT_EQ(mark(std::string(257, 'a'), "", 0), ML2REC_ERR_INVALID_ARG);
-  EXPECT_EQ(mark("a", std::string(65537, 'b'), 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(mark("a", '"' + std::string(65535, 'b') + '"', 0), ML2REC_ERR_INVALID_ARG);
   int64_t id = 0;
   ASSERT_EQ(ml2rec_session_begin_span(s_, "a", nullptr, 0, &id), ML2REC_OK);
   EXPECT_EQ(ml2rec_session_end_span(s_, id + 1, nullptr, 0), ML2REC_ERR_INVALID_ARG);
@@ -89,6 +89,25 @@ TEST_F(EventsTest, RefusesWhatIsOutOfLimits) {
   EXPECT_EQ(ml2rec_session_end_span(s_, id, nullptr, 0), ML2REC_OK);  // it was still open
   EXPECT_EQ(ml2rec_session_end_span(s_, id, nullptr, 0), ML2REC_ERR_INVALID_ARG);
   EXPECT_EQ(stats("events").frames_written, 5u);
+}
+
+// A reader could not parse it.
+TEST_F(EventsTest, RefusesAPayloadThatIsNotJson) {
+  start();
+  for (const char* bad : {"A", "{", "{} x", "[1,]", "{\"a\": NaN}", "'a'"}) {
+    EXPECT_EQ(ml2rec_session_mark(s_, "a", bad, 0), ML2REC_ERR_INVALID_ARG) << bad;
+    int64_t id = 0;
+    EXPECT_EQ(ml2rec_session_begin_span(s_, "a", bad, 0, &id), ML2REC_ERR_INVALID_ARG) << bad;
+    EXPECT_EQ(ml2rec_session_note_state(s_, "a", bad), ML2REC_ERR_INVALID_ARG) << bad;
+  }
+  int64_t id = 0;
+  ASSERT_EQ(ml2rec_session_begin_span(s_, "a", nullptr, 0, &id), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_end_span(s_, id, "A", 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_end_span(s_, id, "{}", 0), ML2REC_OK);
+  for (const char* good : {"", "1", "\"A\"", " {\"a\": [1, 2.5, null, true]} ", "[]"}) {
+    EXPECT_EQ(ml2rec_session_mark(s_, "a", good, 0), ML2REC_OK) << good;
+  }
+  EXPECT_EQ(stats("events").frames_written, 7u);
 }
 
 TEST_F(EventsTest, AreNotLostWhenThereAreNone) {

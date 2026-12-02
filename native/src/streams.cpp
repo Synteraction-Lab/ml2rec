@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <rapidjson/reader.h>
+
 #include "clock.h"
 #include "device_status.h"
 
@@ -31,6 +33,15 @@ constexpr int64_t kHeadPoseDelayNs = 100000000;
 constexpr int64_t kHeadPoseMaxAgeNs = 450000000;
 // Poses asked for in one wake, so that catching up does not keep the eye tracker waiting.
 constexpr int kHeadPoseReads = 16;
+
+// Checks the syntax only, with no document built. Iterative: deep nesting cannot overflow the
+// stack.
+bool isJson(const char* text) {
+  rapidjson::Reader reader;
+  rapidjson::StringStream stream(text);
+  rapidjson::BaseReaderHandler<> ignore;
+  return !reader.Parse<rapidjson::kParseIterativeFlag>(stream, ignore).IsError();
+}
 
 }  // namespace
 
@@ -508,8 +519,12 @@ int EventStream::write(layout::EventKind kind, int64_t spanId, const std::string
                        const char* payload, int64_t tNs) {
   const int64_t now = monotonicNs();
   if (tNs == 0) tNs = now;
-  if (name.empty() || name.size() > kMaxName || (payload != nullptr && std::strlen(payload) > kMaxPayload) ||
-      tNs < now - kMaxOffsetNs || tNs > now + kMaxOffsetNs || beforeStart(tNs)) {
+  if (name.empty() || name.size() > kMaxName || tNs < now - kMaxOffsetNs ||
+      tNs > now + kMaxOffsetNs || beforeStart(tNs)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  if (payload != nullptr && payload[0] != '\0' &&
+      (std::strlen(payload) > kMaxPayload || !isJson(payload))) {
     return ML2REC_ERR_INVALID_ARG;
   }
   counters_.framesIn++;

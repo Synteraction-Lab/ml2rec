@@ -339,7 +339,7 @@ As `ImuAccelerometer`.
 | `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`, `resume`, `focus_lost`, `focus_gained`) |
 | `span_id` | int64 | Of a span, from 1; 0 for the others. A span without an end was open when the recording stopped. |
 | `name` | string | The end of a span has its span's name. |
-| `payload_json` | string | What the app passed, or empty. |
+| `payload_json` | string | What the app passed: valid JSON (the core refuses anything else), or empty. |
 
 ### Calibration (version 1)
 

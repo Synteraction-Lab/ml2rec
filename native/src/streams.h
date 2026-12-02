@@ -204,7 +204,8 @@ class EventStream : public StreamBase {
   int start() override { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
   void updateHealth(int64_t) override {}
 
-  // Any thread. `payload` may be null, `tNs` 0 for now. ML2REC_ERR_INVALID_ARG for what is out of limits.
+  // Any thread. `payload` is JSON, or null or empty; `tNs` 0 for now. ML2REC_ERR_INVALID_ARG for
+  // what is out of limits.
   int mark(const char* name, const char* payload, int64_t tNs);
   int beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId);
   // ML2REC_ERR_INVALID_ARG also if no such span is open.
