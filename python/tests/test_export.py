@@ -1,6 +1,7 @@
 """Exported tables hold what the reader gives."""
 
 import csv
+import shutil
 import sys
 
 import numpy as np
@@ -72,3 +73,15 @@ def test_the_command(synthetic, tmp_path, capsys):
     assert main(args) == 0
     assert capsys.readouterr().out.split() == [str(tmp_path / f"{GYROSCOPE}.npz")]
     assert (tmp_path / f"{GYROSCOPE}.npz").exists()
+
+
+@pytest.mark.parametrize("session", [True, False])
+def test_the_command_writes_next_to_the_recording_by_default(synthetic, tmp_path, session):
+    folder = tmp_path / "session"
+    folder.mkdir()
+    shutil.copy(synthetic, folder / "recording.vrs")
+    if session:
+        (folder / "session.json").write_text("{}")
+    assert main(["export", str(folder / "recording.vrs"), "--streams", "head_pose"]) == 0
+    out = folder / "derived" / "tables" if session else folder
+    assert (out / "head_pose.csv").exists()

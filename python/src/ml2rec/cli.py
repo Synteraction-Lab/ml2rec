@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from . import check as check_mod
-from .export import WRITERS, export_tables
+from .export import WRITERS, export_tables, output_dir
 from .gaze import UnsupportedError
 from .mp4 import export_mp4
 from .reader import Recording
@@ -46,7 +46,8 @@ def cmd_check(args) -> int:
 
 
 def cmd_export(args) -> int:
-    for path in export_tables(_open(args), args.out_dir, args.format, args.streams):
+    out_dir = args.out_dir or output_dir(args.path)
+    for path in export_tables(_open(args), out_dir, args.format, args.streams):
         print(path)
     return 0
 
@@ -88,7 +89,12 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("export", help="write each stream as a table")
     p.add_argument("path")
-    p.add_argument("out_dir")
+    p.add_argument(
+        "out_dir",
+        nargs="?",
+        help="default: derived/tables next to the recording if it is in a session folder, else "
+        "the recording's folder",
+    )
     p.add_argument("--format", choices=sorted(WRITERS), default="csv")
     p.add_argument("--streams", nargs="+", help="default: all")
     p.set_defaults(func=cmd_export)

@@ -48,6 +48,13 @@ def _write_parquet(path: Path, table: dict) -> None:
 WRITERS = {"csv": _write_csv, "npz": _write_npz, "parquet": _write_parquet}
 
 
+def output_dir(path: str | Path) -> Path:
+    """Where the tables of a recording go by default: `derived/tables` in its session folder, or
+    the recording's own folder if it is not in one."""
+    folder = Path(path).resolve().parent
+    return folder / "derived" / "tables" if (folder / "session.json").exists() else folder
+
+
 def export_tables(
     rec: Recording, out_dir: str | Path, fmt: str = "csv", streams: Sequence[str] | None = None
 ) -> list[Path]:
