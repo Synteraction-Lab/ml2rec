@@ -50,11 +50,13 @@ namespace Ml2Rec.Samples
             // and checks the streams once a second.
             driver = gameObject.AddComponent<RecorderDriver>();
             driver.StreamChanged += OnStreamChanged;
+            driver.EndedBySleep += OnEndedBySleep;
+            AdbCommands.Listen();
             choices = new ConfigChoices(RecordingConfig.Presets, configs);
             panel.Previous.onClick.AddListener(() => Choose(choice - 1));
             panel.Next.onClick.AddListener(() => Choose(choice + 1));
             panel.StartButton.onClick.AddListener(() => StartRecording(label, "panel"));
-            panel.StopButton.onClick.AddListener(() => StopRecording(""));
+            panel.StopButton.onClick.AddListener(StopRecording);
             panel.DiscardButton.onClick.AddListener(Discard);
             panel.ShowConsent($"Consent {(consent == Consent.Obtained ? "obtained" : "not required")}, protocol {protocolId}");
             panel.ShowStreams(Array.Empty<string>());
@@ -77,11 +79,11 @@ namespace Ml2Rec.Samples
             }
         }
 
-        // adb shell am start -n <package>/com.unity3d.player.UnityPlayerActivity -e ml2rec_cmd start -e preset cv_mr
-        // (tools/device/sample.sh). It launches the app, or reaches it while it runs.
+        // adb shell am broadcast -a io.github.frostyalien.ml2rec.COMMAND -p <package> --es ml2rec_cmd start --es preset cv_mr
+        // (tools/device/sample.sh). It reaches the running app without pausing it.
         void TakeAdbCommand()
         {
-            if (!LaunchIntent.TryTake(out AdbCommand command, out string error))
+            if (!AdbCommands.TryTake(out AdbCommand command, out string error))
             {
                 if (error != null) Say(error);
                 return;
@@ -99,7 +101,7 @@ namespace Ml2Rec.Samples
                     StartRecording(command.Label ?? label, "adb");
                     break;
                 case AdbCommand.Kind.Stop:
-                    StopRecording("");
+                    StopRecording();
                     break;
                 case AdbCommand.Kind.Discard:
                     Discard();
@@ -190,14 +192,14 @@ namespace Ml2Rec.Samples
             panel.ShowStreams(labels);
         }
 
-        void StopRecording(string why)
+        void StopRecording()
         {
             if (!Recording || busy)
             {
-                if (why.Length == 0) Say(busy ? "Wait: the permissions or a stop are under way." : "Not recording.");
+                Say(busy ? "Wait: the permissions or a stop are under way." : "Not recording.");
                 return;
             }
-            StartCoroutine(Finish(recorder.StopAsync(), why + "Saved in " + recorder.FolderPath, false));
+            StartCoroutine(Finish(recorder.StopAsync(), "Saved in " + recorder.FolderPath, false));
         }
 
         void Discard()
@@ -246,11 +248,12 @@ namespace Ml2Rec.Samples
             if (now == StreamState.Lost || now == StreamState.Failed) Say($"{stream} {now.ToString().ToLowerInvariant()}");
         }
 
-        // Unity pauses when the app is hidden, for example by the home menu or when the headset sleeps. The sensors
-        // stop then, so the recording is closed cleanly instead of being left open.
-        void OnApplicationPause(bool paused)
+        // A pause, for the home menu for example, is a gap in the recording, which goes on. A sleep of the headset ends it.
+        void OnEndedBySleep(SleepEnd end)
         {
-            if (paused) StopRecording("Stopped when the app paused. ");
+            string how = end.Resumed ? "it goes on in the next file" : "saved in " + recorder.FolderPath;
+            Say($"A sleep of {end.AsleepS:F0} s ended the recording; {how}.");
+            Look();
         }
 
         // Stops a recording that still runs, and frees the session. Unity does not call it when Android kills the app.

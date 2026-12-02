@@ -3,8 +3,8 @@ using System;
 namespace Ml2Rec.Samples
 {
     /// <summary>
-    /// A command sent over adb as string extras of an intent: <c>-e ml2rec_cmd start|stop|discard</c>, and for start
-    /// <c>-e preset NAME</c> and <c>-e label LABEL</c>, both optional.
+    /// A command sent over adb as string extras of a broadcast: <c>--es ml2rec_cmd start|stop|discard</c>, and for start
+    /// <c>--es preset NAME</c> and <c>--es label LABEL</c>, both optional.
     /// </summary>
     public readonly struct AdbCommand
     {

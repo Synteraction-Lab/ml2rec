@@ -230,4 +230,7 @@ front of you. The panel offers the presets and the config assets listed on `Reco
 it), says what each records, what it costs and which permissions it asks for, and shows a light per stream and one
 for the file's writer. Set the consent and the protocol on `RecorderSample`, where your app would set them from its
 study protocol. `RecorderSample.cs` holds every call to ml2rec; `RecorderPanel` and `ControllerPointer` only draw
-the panel and point at it. The sample also starts and stops over adb (`tools/device/README.md`).
+the panel and point at it. The sample also starts and stops over adb, with broadcasts that a small receiver
+(`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does not pause the app, as a second
+`am start` would (`tools/device/README.md`). A pause of the app, for the home menu, leaves the recording
+running; the panel says when a sleep of the headset ended it.

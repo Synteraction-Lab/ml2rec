@@ -8,22 +8,29 @@
 #   tools/device/sample.sh pull [DIR]               copy every recording to DIR (default artifacts/sample)
 #   tools/device/sample.sh log                      follow what the sample says
 #
-# Each command is an intent with -e ml2rec_cmd: it launches the app, or reaches it while it runs.
+# Each command is a broadcast with -es ml2rec_cmd, which reaches the running app without pausing it: a
+# pause is a gap in the recording. start launches the app first if it is not running.
 set -e
 cd "$(dirname "$0")/../.."
 PKG=${PKG:-io.github.frostyalien.ml2rec.recorder}
 ACTIVITY=$PKG/com.unity3d.player.UnityPlayerActivity
+ACTION=io.github.frostyalien.ml2rec.COMMAND
+send() { adb shell am broadcast -a "$ACTION" -p "$PKG" "$@"; }
 COMMAND=$1
 [ $# -gt 0 ] && shift
 case $COMMAND in
   start)
-    EXTRAS="-e ml2rec_cmd start"
-    [ -n "$1" ] && EXTRAS="$EXTRAS -e preset $1"
-    [ -n "$2" ] && EXTRAS="$EXTRAS -e label $2"
-    adb shell am start -n "$ACTIVITY" $EXTRAS
+    if ! adb shell pidof "$PKG" > /dev/null; then
+      adb shell am start -n "$ACTIVITY"
+      sleep 5  # the sample listens once its scene has loaded
+    fi
+    EXTRAS="--es ml2rec_cmd start"
+    [ -n "$1" ] && EXTRAS="$EXTRAS --es preset $1"
+    [ -n "$2" ] && EXTRAS="$EXTRAS --es label $2"
+    send $EXTRAS
     ;;
   stop | discard)
-    adb shell am start -n "$ACTIVITY" -e ml2rec_cmd "$COMMAND"
+    send --es ml2rec_cmd "$COMMAND"
     ;;
   pull)
     DIR=${1:-artifacts/sample}
@@ -34,7 +41,7 @@ case $COMMAND in
     adb logcat -s Unity | grep --line-buffered "ml2rec sample"
     ;;
   *)
-    sed -n 2,11p "$0"
+    sed -n 2,12p "$0"
     exit 1
     ;;
 esac

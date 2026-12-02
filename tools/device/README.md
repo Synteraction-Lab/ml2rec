@@ -69,11 +69,12 @@ The recorder sample (the package's `Samples~/Recorder`) installs as its own app,
     tools/device/sample.sh pull                # every recording into artifacts/sample/
     tools/device/sample.sh log                 # what the sample says
 
-Each command is an intent with string extras, for example
-`adb shell am start -n io.github.frostyalien.ml2rec.recorder/com.unity3d.player.UnityPlayerActivity -e ml2rec_cmd start -e preset cv_mr -e label p01`.
-It launches the app if it is not running. Unity's activity is `singleTask` and keeps each new intent, so
-while the app runs, a second `am start` reaches it without a restart (adb says the intent "has been delivered
-to currently running top-most instance"); the sample reads it within half a second. A start needs the
+Each command is a broadcast with string extras, which the sample's receiver
+(`Plugins/Android/CommandReceiver.java`) keeps for it, for example
+`adb shell am broadcast -a io.github.frostyalien.ml2rec.COMMAND -p io.github.frostyalien.ml2rec.recorder --es ml2rec_cmd start --es preset cv_mr --es label p01`.
+A broadcast reaches the running app without pausing it; a second `am start` would pause it, and a pause is
+a gap in the recording. The sample reads a command within half a second. `start` launches the app first if
+it is not running, and waits 5 s for it; if the app says nothing, send it again. A start needs the
 permissions: grant them as in Setup, with the sample's package, or answer the prompt in the headset.
 
 ## Options
