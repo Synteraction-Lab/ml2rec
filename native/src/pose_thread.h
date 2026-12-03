@@ -75,8 +75,8 @@ class PoseThread {
   void count(const FramePoses& poses);
 
   std::function<void()> failed_;
-  // About 270 ms of frames at 30 fps: the runtime answers for times up to 400 ms back.
-  SpscQueue<Request, 8> requests_;
+  // About 530 ms of frames at 30 fps (270 ms at 60 fps): absorbs brief runtime lookup stalls.
+  SpscQueue<Request, 16> requests_;
   std::mutex wakeMutex_;
   MonotonicCondition requested_;  // with wakeMutex_
   std::mutex mutex_;
