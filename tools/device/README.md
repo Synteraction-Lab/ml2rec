@@ -74,7 +74,7 @@ Each command is a broadcast with string extras, which the sample's receiver
 `adb shell am broadcast -a io.github.frostyalien.ml2rec.COMMAND -p io.github.frostyalien.ml2rec.recorder --es ml2rec_cmd start --es preset cv_mr --es label p01`.
 A broadcast reaches the running app without pausing it; a second `am start` would pause it, and a pause is
 a gap in the recording. The sample reads a command within half a second. `start` launches the app first if
-it is not running, and waits 5 s for it; if the app says nothing, send it again. A start needs the
+it is not running and retries until the receiver acknowledges the broadcast. A start needs the
 permissions: grant them as in Setup, with the sample's package, or answer the prompt in the headset.
 
 ## Options

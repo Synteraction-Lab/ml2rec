@@ -1,6 +1,7 @@
 package io.github.frostyalien.ml2rec.samples;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -36,6 +37,10 @@ public final class CommandReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         Bundle extras = intent.getExtras();
-        if (extras != null) commands.add(extras);
+        if (extras != null) {
+            commands.add(extras);
+            // Acknowledge ordered broadcasts (adb am broadcast) so callers can retry during cold start.
+            if (isOrderedBroadcast()) setResultCode(Activity.RESULT_OK);
+        }
     }
 }

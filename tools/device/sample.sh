@@ -16,21 +16,41 @@ PKG=${PKG:-io.github.frostyalien.ml2rec.recorder}
 ACTIVITY=$PKG/com.unity3d.player.UnityPlayerActivity
 ACTION=io.github.frostyalien.ml2rec.COMMAND
 send() { adb shell am broadcast -a "$ACTION" -p "$PKG" "$@"; }
+deliver() {
+  # CommandReceiver sets result=-1 (Activity.RESULT_OK) once Awake() registers it.
+  # Before the scene loads, am broadcast returns result=0 with no receiver listening.
+  ATTEMPTS=$1
+  shift
+  i=0
+  while [ "$i" -lt "$ATTEMPTS" ]; do
+    OUT=$(send "$@")
+    printf '%s\n' "$OUT"
+    case "$OUT" in
+      *"result=-1"*) return 0 ;;
+    esac
+    i=$((i + 1))
+    [ "$i" -lt "$ATTEMPTS" ] && sleep 1
+  done
+  echo "sample.sh: app receiver did not acknowledge broadcast" >&2
+  return 1
+}
 COMMAND=$1
 [ $# -gt 0 ] && shift
 case $COMMAND in
   start)
+    ATTEMPTS=5
     if ! adb shell pidof "$PKG" > /dev/null; then
       adb shell am start -n "$ACTIVITY"
-      sleep 5  # the sample listens once its scene has loaded
+      ATTEMPTS=20
+      sleep 1
     fi
     EXTRAS="--es ml2rec_cmd start"
     [ -n "$1" ] && EXTRAS="$EXTRAS --es preset $1"
     [ -n "$2" ] && EXTRAS="$EXTRAS --es label $2"
-    send $EXTRAS
+    deliver "$ATTEMPTS" $EXTRAS
     ;;
   stop | discard)
-    send --es ml2rec_cmd "$COMMAND"
+    deliver 1 --es ml2rec_cmd "$COMMAND"
     ;;
   pull)
     DIR=${1:-artifacts/sample}
