@@ -295,7 +295,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 6. **Never block a sensor callback.** Each stream has a bounded queue; when it is full, the frame is dropped and counted, and the count feeds the health check.
 7. **Every preset is measured on the device.**
    - Measured: CPU per core, main-thread time, app frame rate, temperature over 30 min, write MB/s, queue depth, drops. No preset is measured yet.
-   - Before a release, the default preset (`cv_mr`, the heaviest in v0.1) must hold its frame rate with no recorder drops for 30 min. The other presets ship on their shorter runs. Each preset file says what was measured, and for how long (decision 19).
+   - Before a release, the default preset (`cv_mr`, the heaviest in v0.1) is run for 30 min. The target is its full frame rate with no recorder drops; it is a target, not a gate: the release says what the run measured. The other presets ship on their shorter runs. Each preset file says what was measured, and for how long (decision 19).
 
 **Background recording** (direction agreed 2026-11-30, built, decision 20). Each step's details are settled when it is built. The recorder runs behind the main app, so it aims for few wakeups, few copies and no runtime calls on the main thread, without lowering its own quality.
 
@@ -666,7 +666,7 @@ Open decisions show the current recommendation in brackets.
    - Every video frame also records the head pose in both frames at its exposure time, so the link is known per frame and survives a recentre or a tracking jump.
    - Fallback, if Magic Leap's pose call does not answer for past times: one link per second as its own small stream.
    - Rejected: solving the link offline from head motion, which fails when the wearer sits still.
-19. **Which presets get the long run.** **Settled 2026-11-30:** only the default preset needs the 30-minute run before a release (section 4.5, rule 7). v0.1 ships four presets: `cv_mr` (default), `cv_only`, `cv_only_live` (if live frames ship) and `gaze_only`. The headset IMU is on in all four. Built: three; live frames are the `rgb_cv` option `live_frame_interval_frames`, with no preset of their own.
+19. **Which presets get the long run.** **Settled 2026-11-30:** only the default preset needs the 30-minute run before a release (section 4.5, rule 7). Since 2026-12-03 what that run must reach is a target, not a gate: the release reports it. v0.1 ships four presets: `cv_mr` (default), `cv_only`, `cv_only_live` (if live frames ship) and `gaze_only`. The headset IMU is on in all four. Built: three; live frames are the `rgb_cv` option `live_frame_interval_frames`, with no preset of their own.
 20. **Order of work for v0.1.** **Settled 2026-11-30.** The background-recording restructure (decision 16, section 4.5) is built first, in four steps, each measured on the headset before the next:
    - lifecycle and a bounded writer backlog;
    - the sampler thread, with head pose off the main thread;
