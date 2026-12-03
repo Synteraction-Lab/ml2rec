@@ -103,7 +103,7 @@ def resample(
     """
     table = rec.samples(label)
     values = np.asarray(table[column])
-    t, valid = column_times_ns(rec, label, column), column_valid(rec, label, column)
+    t, valid = _placed_times_ns(rec, label, column), column_valid(rec, label, column)
     order = _once_each(t, valid) if _find(label, column)[0] else np.argsort(t, kind="stable")
     t, values, valid = t[order], values[order], valid[order]
     if max_gap_ns is None:
@@ -175,6 +175,23 @@ def column_times_ns(rec: Recording, label: str, column: str) -> np.ndarray:
     """The times a column's values belong to."""
     time, _ = _find(label, column)
     return rec.samples(label)[time] if time else rec.times_ns(label)
+
+
+def _placed_times_ns(rec: Recording, label: str, column: str) -> np.ndarray:
+    """As `column_times_ns`, but a per-eye value the tracker gave no time for (0) is placed after
+    the one before it as its gaze sample is: sorted first, it would leave the samples around it to
+    be bridged."""
+    own = np.asarray(column_times_ns(rec, label, column), np.int64)
+    missing = own == 0
+    if not missing.any() or missing.all():
+        return own
+    gaze = np.asarray(rec.times_ns(label), np.int64)
+    rows = np.arange(len(own))
+    # The row before it that has a time, or the first that has one after it.
+    before = np.maximum.accumulate(np.where(missing, -1, rows))
+    after = np.flip(np.minimum.accumulate(np.flip(np.where(missing, len(own), rows))))
+    known = np.where(before >= 0, before, after)
+    return np.where(missing, own[known] + gaze - gaze[known], own)
 
 
 def column_valid(rec: Recording, label: str, column: str) -> np.ndarray:

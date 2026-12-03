@@ -6,7 +6,7 @@ from conftest import without_world_changes
 
 from ml2rec import Recording
 from ml2rec.geometry import multiply
-from ml2rec.sync import as_of, column_times_ns, linear, resample, slerp
+from ml2rec.sync import _placed_times_ns, as_of, column_times_ns, linear, resample, slerp
 from ml2rec.world import world_change_bands_ns, world_changes
 
 MS = 1_000_000
@@ -325,6 +325,23 @@ def test_a_per_eye_column_bridges_one_repeat_and_not_two(rec, monkeypatch, colum
     out = resample(rec, "eye_gaze", column, np.array([one, two]))
     assert list(out.valid) == [True, False]
     assert resample(rec, "eye_gaze", "gaze_confidence", np.array([one])).valid.all()
+
+
+def test_an_eye_value_without_a_time_keeps_its_place(rec, monkeypatch):
+    """An invalid pupil sample with time 0 is not sorted first: the samples around it are not
+    bridged."""
+    t = rec.table("eye_gaze")
+    times = np.asarray(t["left/pupil_timestamp_ns"]).copy()
+    valid = np.asarray(t["left/pupil_valid"]).copy()
+    valid[:] = True
+    times[30], valid[30] = 0, False
+    columns = {"left/pupil_timestamp_ns": times, "left/pupil_valid": valid}
+    monkeypatch.setitem(rec._tables, "eye_gaze", {**t, **columns})
+    gaze = rec.times_ns("eye_gaze")
+    placed = _placed_times_ns(rec, "eye_gaze", "left/pupil_diameter")[30]
+    assert placed == times[29] + gaze[30] - gaze[29]
+    out = resample(rec, "eye_gaze", "left/pupil_diameter", np.array([(times[29] + times[31]) // 2]))
+    assert not out.valid.any()
 
 
 def test_a_pose_in_world_is_not_interpolated_across_a_change_of_it(synthetic):
