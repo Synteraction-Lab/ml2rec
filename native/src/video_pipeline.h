@@ -47,17 +47,15 @@ class VideoPipeline : private CameraListener {
   void requestPoses(int64_t ptsUs, FrameMeta* meta);
   // On the drain thread.
   void addPoses(int64_t ptsUs, FrameMeta* meta);
-  void startCamera();
-  void restartCamera();
+  // On a thread of its own; reaches the pipeline only through the rig's gates.
+  void openCamera();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
   VideoStream& stream_;
   VideoConfig cfg_;
   std::unique_ptr<Encoder> encoder_;
-  std::shared_ptr<GatedCameraListener> listener_;  // the camera's, which it keeps while it closes
-  std::unique_ptr<Camera> camera_;
+  std::shared_ptr<CameraRig> rig_;  // until the input has ended; the closer keeps it while it closes
   std::unique_ptr<ClosingCamera> closing_;
-  StopEvent stopping_;  // set when the input stops: a camera that waits to open gives up
   bool fixWarned_ = false;
   std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 
@@ -75,8 +73,6 @@ class VideoPipeline : private CameraListener {
   std::atomic<bool> encoderFailed_{false};
   std::atomic<int64_t> giveUpNs_{0};  // set once the input has ended: stop waiting for end-of-stream
   std::thread drainThread_;
-  std::thread cameraStart_;
-  std::atomic<bool> starting_{false};    // cameraStart_ runs
   std::atomic<bool> cameraLost_{false};  // taken away or broken after it opened
 };
 

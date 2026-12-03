@@ -40,10 +40,7 @@ VideoPipeline::VideoPipeline(VideoStream& stream)
       cfg_(stream.config()),
       matcher_(stream.counters()),
       poses_([this] { stream_.fail(); }),
-      live_(stream.live()) {
-  CameraListener& self = *this;
-  listener_ = std::make_shared<GatedCameraListener>(self);
-}
+      live_(stream.live()) {}
 
 VideoPipeline::~VideoPipeline() {
   stopInput();
@@ -82,76 +79,43 @@ int VideoPipeline::start() {
   requestSync();
   if (fromCamera) {
     // Opening a camera takes most of a second, and the caller is Unity's main thread.
-    starting_ = true;
-    cameraStart_ = std::thread([this] {
-      guardThread("camera", [this] { startCamera(); }, [this] { stream_.fail(); });
-      starting_ = false;
-    });
+    openCamera();
   }
   return ML2REC_OK;
 }
 
-void VideoPipeline::startCamera() {
-  nameThread("ml2rec-camera");
-  if (!waitForClosingCameras(stopping_)) {
-    return;
-  }
-  void* surface = encoder_->inputSurface();
-  camera_ = std::make_unique<SurfaceHoldingCamera>(createCamera(*listener_, cfg_), surface);
-  if (camera_->start(surface) != ML2REC_OK) {
-    stream_.fail();
-    camera_->stop();  // what it opened is free for others now, not at the stop
-    camera_.reset();
-    return;
-  }
-  if (live_ != nullptr) {
-    live_->startReader();  // without it the recording goes on, and the app gets no frames
-  }
+void VideoPipeline::openCamera() {
+  CameraListener& self = *this;
+  rig_ = std::make_shared<CameraRig>(self, live_ != nullptr ? &live_->imageListener() : nullptr,
+                                     cfg_, encoder_->inputSurface());
+  VideoStream& stream = stream_;
+  rig_->open([&stream] { stream.fail(); });
 }
 
 bool VideoPipeline::reopenLostCamera() {
-  if (starting_ || state_ != State::kRunning || encoderFailed_ || !cameraLost_.exchange(false)) {
+  if ((rig_ && rig_->opening()) || state_ != State::kRunning || encoderFailed_ ||
+      !cameraLost_.exchange(false)) {
     return false;
   }
-  if (cameraStart_.joinable()) {
-    cameraStart_.join();  // it has ended: it was not starting
-  }
   stream_.revive();
-  starting_ = true;
-  cameraStart_ = std::thread([this] {
-    guardThread("camera", [this] { restartCamera(); }, [this] { stream_.fail(); });
-    starting_ = false;
-  });
-  return true;
-}
-
-void VideoPipeline::restartCamera() {
-  if (live_ != nullptr) {
-    live_->stopReader();
-  }
-  if (camera_) {
-    listener_->close();
+  if (rig_) {
+    rig_->closeGates();
     // Closes on its own thread; the camera that opens next waits for it.
-    const ClosingCamera closing(std::move(camera_), listener_);
-    CameraListener& self = *this;
-    listener_ = std::make_shared<GatedCameraListener>(self);
+    const ClosingCamera closing([rig = std::move(rig_)] { rig->close(); });
   }
-  startCamera();
+  openCamera();
+  return true;
 }
 
 void VideoPipeline::requestSync() { encoder_->requestSync(); }
 
 void VideoPipeline::stopInput() {
-  stopping_.set();
-  if (cameraStart_.joinable()) {
-    cameraStart_.join();
+  if (rig_ == nullptr || closing_ != nullptr) {
+    return;
   }
-  if (live_ != nullptr) {
-    live_->stopReader();
-  }
-  if (camera_) {
-    closing_ = std::make_unique<ClosingCamera>(std::move(camera_), listener_);
-  }
+  rig_->closeReaderGate();
+  // An opening camera too: the closer waits for it to open, then closes it.
+  closing_ = std::make_unique<ClosingCamera>([rig = rig_] { rig->close(); });
 }
 
 bool VideoPipeline::endInput(int64_t deadlineNs) {
@@ -163,7 +127,10 @@ bool VideoPipeline::endInput(int64_t deadlineNs) {
   if (!closed) {
     LOGW("%s: the camera is still closing; the file does not wait for it", stream_.label().c_str());
   }
-  listener_->close();  // what the camera still says is not heard
+  if (rig_ != nullptr) {
+    rig_->closeGates();  // what the camera still says is not heard
+    rig_.reset();
+  }
   if (live_ != nullptr) {
     live_->stop();  // the CV camera's results have ended
   }

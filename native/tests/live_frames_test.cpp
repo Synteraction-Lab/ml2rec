@@ -388,6 +388,35 @@ TEST_F(LiveFrames, CloseTheReaderFirst) {
   EXPECT_LT(at("rgb_cv reader closed"), at("rgb_cv camera closing"));
 }
 
+TEST_F(LiveFrames, AStopWaitsForTheReaderOnlySoLong) {
+  fake_video::Options options;
+  options.readerCloseNs = 8000000000;
+  options.framesAfterEndDropped = true;  // the camera streams until the reader has closed
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  clock_.advanceMs(200);
+  std::atomic<bool> done{false};
+  std::thread stopper([&] {
+    EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+    done = true;
+  });
+  int ms = 0;
+  for (; !done; ++ms) {
+    clock_.advanceMs(1);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  stopper.join();
+  EXPECT_LE(ms, 2500);
+  destroy();
+  // Then it closes, the camera after it.
+  for (int i = 0; i < 4000 && !hasEvent("rgb_cv camera closed"); ++i) {
+    clock_.advanceMs(5);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  EXPECT_TRUE(hasEvent("rgb_cv camera closed"));
+}
+
 TEST_F(LiveFrames, HeldFramesCostTheAppNotTheRecording) {
   fake_video::Install fakes;
   create(1);

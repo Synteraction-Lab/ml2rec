@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "clock.h"
+#include "logging.h"
 #include "thread_guard.h"
 #include "thread_name.h"
 
@@ -47,19 +48,76 @@ void joinClosed() {
 
 }  // namespace
 
-ClosingCamera::ClosingCamera(std::unique_ptr<Camera> camera,
-                             std::shared_ptr<GatedCameraListener> listener)
-    : state_(std::make_shared<State>()) {
+CameraRig::CameraRig(CameraListener& camera, FrameReaderListener* reader, const VideoConfig& config,
+                     void* surface)
+    : cfg_(config), surface_(surface), listener_(camera) {
+  if (reader != nullptr) readerListener_ = std::make_unique<GatedReaderListener>(*reader);
+  if (surface_ != nullptr) holdSurface(surface_);
+}
+
+CameraRig::~CameraRig() {
+  if (thread_.joinable()) thread_.join();
+  reader_.reset();
+  camera_.reset();
+  if (surface_ != nullptr) releaseSurface(surface_);
+}
+
+void CameraRig::open(std::function<void()> failed) {
+  opening_ = true;
+  thread_ = std::thread([this, failed = std::move(failed)] {
+    nameThread("ml2rec-camera");
+    guardThread("camera", [&] { openCamera(failed); }, [&] { listener_.call(failed); });
+    opening_ = false;
+  });
+}
+
+void CameraRig::openCamera(const std::function<void()>& failed) {
+  if (!waitForClosingCameras(cancel_)) return;
+  camera_ = createCamera(listener_, cfg_);
+  if (camera_ == nullptr || camera_->start(surface_) != ML2REC_OK) {
+    listener_.call(failed);
+    if (camera_ != nullptr) camera_->stop();  // what it opened is free for others now, not at the stop
+    camera_.reset();
+    return;
+  }
+  if (readerListener_ == nullptr || cancelled_) return;
+  // Without it the recording goes on, and the app gets no frames.
+  reader_ = createFrameReader(*readerListener_, cfg_);
+  if (reader_ == nullptr || reader_->start(nullptr) != ML2REC_OK) {
+    LOGW("live frames: the main camera's reader did not start");
+    if (reader_ != nullptr) reader_->stop();
+    reader_.reset();
+  }
+}
+
+void CameraRig::closeGates() {
+  listener_.close();
+  closeReaderGate();
+}
+
+void CameraRig::close() {
+  cancelled_ = true;
+  cancel_.set();
+  if (thread_.joinable()) thread_.join();
+  if (reader_ != nullptr) {
+    reader_->stop();
+    reader_.reset();
+  }
+  if (camera_ != nullptr) {
+    camera_->stop();
+    camera_.reset();
+  }
+}
+
+ClosingCamera::ClosingCamera(std::function<void()> close) : state_(std::make_shared<State>()) {
   std::lock_guard<std::mutex> lock(closing().mutex);
-  state_->thread = std::thread(
-      [state = state_.get(), camera = std::move(camera), listener = std::move(listener)]() mutable {
-        nameThread("ml2rec-camclose");
-        guardThread("camera close", [&] { camera->stop(); }, [] {});
-        camera.reset();
-        listener.reset();
-        state->done = true;
-        state->closed.set();
-      });
+  state_->thread = std::thread([state = state_.get(), close = std::move(close)]() mutable {
+    nameThread("ml2rec-camclose");
+    guardThread("camera close", [&] { close(); }, [] {});
+    close = nullptr;  // what it closed is freed here
+    state->done = true;
+    state->closed.set();
+  });
   closing().cameras.push_back(state_);
 }
 

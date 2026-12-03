@@ -33,6 +33,10 @@ struct Options {
   uint32_t frameBytes = 4096;
   bool readerOpenFails = false;  // the main camera's frame reader
   bool readerImagesFirst = false;  // the reader gets a frame before the CV camera's result of it
+  int64_t readerCloseNs = 0;       // how long the frame reader takes to close
+  // A frame into an encoder whose input has ended is dropped, as Android's surface input drops it,
+  // instead of counted as a violation: for a stop that gives up waiting while the camera streams.
+  bool framesAfterEndDropped = false;
 };
 
 // Installs the fakes while in scope.
@@ -51,6 +55,8 @@ constexpr float kMlworldShiftM = 2.5f;
 // What the cameras and encoders were told to do, in order, such as "rgb_cv camera closed".
 std::vector<std::string> events();
 int violations();
+// Frames dropped with Options::framesAfterEndDropped.
+int framesAfterEnd();
 // How often encoders were asked for output.
 int dequeues();
 // Outputs taken from encoders and not released.

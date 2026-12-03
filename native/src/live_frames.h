@@ -74,13 +74,10 @@ class LiveFrames : private FrameReaderListener {
   explicit LiveFrames(const VideoConfig& config);
   ~LiveFrames() override;
 
-  // Starts the pose thread. Then, once the CV camera streams, startReader() on the camera thread.
+  // Starts the pose thread. Then the CV camera's rig opens a reader that tells imageListener().
   void start();
-  // ML2REC_ERR_DEVICE if the reader does not open; the recording goes on without live frames.
-  int startReader();
-  // Closes the reader: no image comes after it returns. May be called twice.
-  void stopReader();
-  // Ends the pose thread, once the CV camera is closed.
+  FrameReaderListener& imageListener() { return *this; }
+  // Ends the pose thread, once the CV camera is closed and no image comes.
   void stop();
 
   // The CV camera's capture result, on its callback thread: never waits.
@@ -97,9 +94,7 @@ class LiveFrames : private FrameReaderListener {
   void onReaderFailed() override;
   void run();
 
-  const VideoConfig cfg_;
   LiveFrameRing ring_;
-  std::unique_ptr<Camera> reader_;
   // About a quarter of a second at 30 fps.
   SpscQueue<Request, 8> requests_;
   std::mutex mutex_;

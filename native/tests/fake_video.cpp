@@ -32,6 +32,7 @@ std::atomic<int> gHeldOutputs{0};
 std::atomic<int> gPoseLookups{0};
 std::atomic<int> gReaderImages{0};
 std::atomic<int> gCamerasOpened{0};
+std::atomic<int> gFramesAfterEnd{0};
 class FakeReader;
 FakeReader* gReader = nullptr;  // the reader that is open, under gMutex
 
@@ -229,6 +230,7 @@ class FakeReader : public ml2rec::Camera {
     }
     wake_.notify_one();
     if (thread_.joinable()) thread_.join();
+    waitOnOwnThread(options_.readerCloseNs);
     event(config_.kind, "reader closed");
   }
 
@@ -359,7 +361,9 @@ class FakeCamera : public ml2rec::Camera {
       }
       if (!options_.readerImagesFirst) toReader(now);
       std::lock_guard<std::mutex> lock(surface_->mutex);
-      if (!surface_->open || surface_->ended) {
+      if (surface_->ended && surface_->open && options_.framesAfterEndDropped) {
+        ++gFramesAfterEnd;
+      } else if (!surface_->open || surface_->ended) {
         ++gViolations;  // a frame into an encoder whose input has ended
       } else {
         surface_->ptsUs.push_back(now / 1000);
@@ -390,6 +394,7 @@ Install::Install(const Options& options) {
   gPoseLookups = 0;
   gReaderImages = 0;
   gCamerasOpened = 0;
+  gFramesAfterEnd = 0;
 }
 
 Install::~Install() {
@@ -403,6 +408,7 @@ std::vector<std::string> events() {
 }
 
 int violations() { return gViolations; }
+int framesAfterEnd() { return gFramesAfterEnd; }
 int dequeues() { return gDequeues; }
 int heldOutputs() { return gHeldOutputs; }
 int poseLookups() { return gPoseLookups; }

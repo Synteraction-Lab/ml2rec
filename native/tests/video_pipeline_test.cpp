@@ -367,6 +367,35 @@ TEST_F(VideoPipeline, AStopWaitsForASlowCameraOnlySoLong) {
   EXPECT_EQ(std::count(after.begin(), after.end(), "rgb_mr camera closed"), 1);
 }
 
+// A camera whose opening does not end holds up the stop no longer than one that closes slowly.
+TEST_F(VideoPipeline, AStopWaitsForAnOpeningCameraOnlySoLong) {
+  fake_video::Options options;
+  options.cameraOpenNs = 8000000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  withEvents_ = true;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(100);
+  const int ms = stopWhileTimeGoesOn(clock);
+  EXPECT_LE(ms, 2500);
+  destroy();
+  EXPECT_EQ(events(4), (std::vector<std::pair<std::string, std::string>>{
+                           {"camera_still_closing", "{\"stream\": \"rgb_cv\", \"waited_s\": 2.000}"}}));
+  // It opens, then closes.
+  const auto closedOnce = [] {
+    const std::vector<std::string> e = fake_video::events();
+    return std::count(e.begin(), e.end(), "rgb_cv camera closed") == 1;
+  };
+  for (int i = 0; i < 4000 && !closedOnce(); ++i) {
+    clock.advanceMs(5);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  EXPECT_TRUE(closedOnce());
+  finishClosing(clock);
+}
+
 // A sleep ends the recording, and the file is closed at once.
 TEST_F(VideoPipeline, AStopAfterASleepDoesNotWaitForTheCameras) {
   fake_video::Options options;

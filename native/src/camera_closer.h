@@ -1,10 +1,13 @@
-// Closes cameras on threads of their own, so that a stop waits for a slow one only so long: after a
-// sleep ML2's mixed reality camera took 7.9 s to close. A camera still closing is waited for before
-// any camera opens again.
+// Opens and closes cameras on threads of their own, so that a stop waits for a slow one only so long:
+// after a sleep ML2's mixed reality camera took 7.9 s to close, and an open has no bound. A camera
+// still closing is waited for before any camera opens again.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <thread>
 
 #include "call_gate.h"
 #include "stop_event.h"
@@ -19,6 +22,12 @@ class GatedCameraListener : public CameraListener {
   explicit GatedCameraListener(CameraListener& target) : target_(target) { gate_.open(); }
   // Returns once no call is under way. Any thread.
   void close() { gate_.close(); }
+  // Runs `f` if the gate is open, as a call of the camera's.
+  template <typename F>
+  void call(F&& f) {
+    const CallGate::Pass pass(gate_);
+    if (pass) f();
+  }
 
   void onCaptureResult(int64_t ptsUs, const FrameMeta& meta) override {
     const CallGate::Pass pass(gate_);
@@ -38,38 +47,76 @@ class GatedCameraListener : public CameraListener {
   CallGate gate_;
 };
 
-// A camera that holds the encoder's surface until it is freed: when a stop does not wait for it to
-// close, the encoder, and its hold, may go first.
-class SurfaceHoldingCamera : public Camera {
+// The same for a frame reader.
+class GatedReaderListener : public FrameReaderListener {
  public:
-  SurfaceHoldingCamera(std::unique_ptr<Camera> camera, void* surface)
-      : camera_(std::move(camera)), surface_(surface) {
-    holdSurface(surface_);
-  }
-  ~SurfaceHoldingCamera() override {
-    camera_.reset();
-    releaseSurface(surface_);
-  }
-  SurfaceHoldingCamera(const SurfaceHoldingCamera&) = delete;
-  SurfaceHoldingCamera& operator=(const SurfaceHoldingCamera&) = delete;
+  explicit GatedReaderListener(FrameReaderListener& target) : target_(target) { gate_.open(); }
+  void close() { gate_.close(); }
 
-  int start(void*) override { return camera_->start(surface_); }
-  void stop() override { camera_->stop(); }
+  void onImage(const ml2rec_image_frame& image) override {
+    const CallGate::Pass pass(gate_);
+    if (pass) target_.onImage(image);
+  }
+  void onReaderFailed() override {
+    const CallGate::Pass pass(gate_);
+    if (pass) target_.onReaderFailed();
+  }
 
  private:
-  std::unique_ptr<Camera> camera_;
-  void* surface_;
+  FrameReaderListener& target_;
+  CallGate gate_;
 };
 
-// A camera being closed on its own thread.
+// A camera, and the live-frame reader beside it, as one start opens them, on a thread of its own once
+// no camera is closing. Each reaches what it records for only through its gate, so the rig may outlive
+// it: at a stop the closer takes the rig whole, the opening included. It holds the encoder's surface
+// until it is freed, as the encoder may go first.
+class CameraRig {
+ public:
+  // `reader` is null without live frames.
+  CameraRig(CameraListener& camera, FrameReaderListener* reader, const VideoConfig& config,
+            void* surface);
+  // After close(), or with no open().
+  ~CameraRig();
+  CameraRig(const CameraRig&) = delete;
+  CameraRig& operator=(const CameraRig&) = delete;
+
+  // Starts opening. `failed` runs, through the camera's gate, if the camera does not open.
+  void open(std::function<void()> failed);
+  // True while it opens.
+  bool opening() const { return opening_; }
+  // No image is heard after it returns.
+  void closeReaderGate() { readerListener_ ? readerListener_->close() : void(); }
+  // Nothing is heard after it returns.
+  void closeGates();
+  // Gives up a wait to open, waits for the opening to end, then closes the reader and the camera.
+  // Blocks for as long as they take: on the closer's thread.
+  void close();
+
+ private:
+  void openCamera(const std::function<void()>& failed);
+
+  const VideoConfig cfg_;
+  void* const surface_;
+  GatedCameraListener listener_;
+  std::unique_ptr<GatedReaderListener> readerListener_;
+  std::unique_ptr<Camera> camera_;
+  std::unique_ptr<Camera> reader_;
+  StopEvent cancel_;
+  std::atomic<bool> cancelled_{false};  // cancel_, read without waiting
+  std::atomic<bool> opening_{false};
+  std::thread thread_;
+};
+
+// What is being closed on its own thread.
 class ClosingCamera {
  public:
-  // Starts closing it. `listener` is what the camera calls, kept until the camera is closed.
-  ClosingCamera(std::unique_ptr<Camera> camera, std::shared_ptr<GatedCameraListener> listener);
-  // Does not wait: a camera that is not closed yet goes on closing.
+  // Starts running `close` on its own thread.
+  explicit ClosingCamera(std::function<void()> close);
+  // Does not wait: what is not closed yet goes on closing.
   ~ClosingCamera();
 
-  // Waits until the camera is closed or the time, on monotonicNs(), has come. True if it is closed.
+  // Waits until it is closed or the time, on monotonicNs(), has come. True if it is closed.
   bool waitUntil(int64_t deadlineNs);
 
   struct State;

@@ -193,36 +193,15 @@ ml2rec_live_frame_stats LiveFrameRing::stats() const {
 }
 
 LiveFrames::LiveFrames(const VideoConfig& config)
-    : cfg_(config), ring_(config.width, config.height, config.liveFrameIntervalFrames) {}
+    : ring_(config.width, config.height, config.liveFrameIntervalFrames) {}
 
-LiveFrames::~LiveFrames() {
-  stopReader();
-  stop();
-}
+LiveFrames::~LiveFrames() { stop(); }
 
 void LiveFrames::start() {
   stopping_ = false;
   thread_ = std::thread([this] {
     guardThread("live frames", [this] { run(); }, [] {});
   });
-}
-
-int LiveFrames::startReader() {
-  reader_ = createFrameReader(*this, cfg_);
-  if (reader_ == nullptr || reader_->start(nullptr) != ML2REC_OK) {
-    LOGW("live frames: the main camera's reader did not start");
-    if (reader_ != nullptr) reader_->stop();
-    reader_.reset();
-    return ML2REC_ERR_DEVICE;
-  }
-  return ML2REC_OK;
-}
-
-void LiveFrames::stopReader() {
-  if (reader_ != nullptr) {
-    reader_->stop();
-    reader_.reset();
-  }
 }
 
 void LiveFrames::stop() {
