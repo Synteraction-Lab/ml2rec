@@ -1,11 +1,11 @@
 # Native (C++) instructions
 
 This directory builds `libml2rec.so` for Android x86-64 (API 29). It contains:
-- the VRS writer: vrslib, cross-compiled;
+- the VRS writer: vrslib, cross-compiled, which compresses records with lz4 and zstd;
 - per-stream bounded queues and writer threads;
-- encoders: the AMD hardware H.265 encoder via NDK `AMediaCodec`, libopus, libjpeg-turbo, zstd;
-- native capture for high-bandwidth streams;
-- the `extern "C"` shim that C# calls.
+- the AMD hardware H.265 encoder via NDK `AMediaCodec` (libopus and libjpeg-turbo are planned, not built);
+- native capture: Camera2 for the RGB camera, `ASensorManager` for the headset IMU, and the OpenXR streams through the handles C# hands over;
+- the `extern "C"` shim that C# calls (`include/ml2rec/ml2rec.h`, described in `docs/api/c.md`).
 
 ## Rules
 - C++17, which is what VRS requires. Use `<cstdint>` types only.
@@ -23,12 +23,13 @@ This directory builds `libml2rec.so` for Android x86-64 (API 29). It contains:
 
 ## Build
 - Host (quick tests only; never shipped):
-  `cmake -G Ninja -S native -B native/build/host && ninja -C native/build/host && ctest --test-dir native/build/host --output-on-failure`
+  `cmake -G Ninja -S native -B native/build/host && ninja -C native/build/host && ctest --test-dir native/build/host --output-on-failure`.
+  The test binaries are `native/build/host/ml2rec_tests` and `ml2rec_system_tests`; `ml2rec_write_synthetic` writes the synthetic recording the Python tests read.
 - Host under ThreadSanitizer, with the debug checks (`NDEBUG` off). It covers no Android code (cameras, encoder):
   `cmake -G Ninja -S native -B native/build/tsan -DCMAKE_BUILD_TYPE=Debug -DML2REC_SANITIZE=thread && ninja -C native/build/tsan && ctest --test-dir native/build/tsan --output-on-failure`
-- Android x86-64, with the NDK that Unity bundles (or r27c):
-  `cmake -G Ninja -S native -B native/build/android -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static`
-- The Magic Leap C SDK must be installed: its `XR_ML_eye_tracker.h` is not in the Khronos headers yet. Set `ML2REC_MLSDK_DIR` if it is not at `~/MagicLeap/mlsdk/v1.12.0`.
+- Android x86-64, with the NDK that Unity bundles (or r27c): `unity/build_native.sh` configures, builds and copies the stripped library into the Unity package. By hand:
+  `cmake -G Ninja -S native -B native/build/android -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static && ninja -C native/build/android`
+- The Magic Leap C SDK must be installed: its `XR_ML_eye_tracker.h` is not in the Khronos headers yet. Pass `-DML2REC_MLSDK_DIR=<path>` to CMake if it is not at `~/MagicLeap/mlsdk/v1.12.0`.
 - Dependencies are fetched at pinned versions with SHA-256 hashes into `native/.deps-cache/`. A version bump is one `build` commit that changes the URL and the hash.
 
 ## Style

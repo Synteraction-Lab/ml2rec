@@ -1,10 +1,10 @@
 # Python instructions
 
-This directory holds the `ml2rec` Python package:
-- a reader on top of pyvrs, with time queries modelled on projectaria_tools' data provider;
+This directory holds the `ml2rec` Python package (`src/ml2rec`, described in `docs/api/python.md`):
+- a reader on top of pyvrs, with time queries modelled on projectaria_tools' data provider, and session folders read as one timeline;
 - sync, which resamples any stream onto another's timestamps;
-- geometry: camera models, projection, gaze ray hits;
-- the health check (`ml2rec check`);
+- geometry: the camera model, projection, gaze in the world and in the video;
+- the health check (`ml2rec check`), the resolver (`ml2rec resolve`), table and MP4 export;
 - the Rerun viewer.
 
 ## Rules
@@ -16,7 +16,12 @@ This directory holds the `ml2rec` Python package:
 - Thresholds (gaze confidence, health limits) are applied here, never at capture time. Health-check thresholds live in versioned JSON files.
 - Lossy exports (MP4) always write a frame-to-`t_ns` table next to the file.
 
+## Tests
+Build the native host target first (`native/AGENTS.md`): the tests write their synthetic recording with `native/build/host/ml2rec_write_synthetic`, and skip what needs it otherwise. From `python/`:
+- `PYTHONPATH=src python -m pytest -q`
+- `ruff check .` and `ruff format --check .`
+
 ## Style
 - Type hints on public functions.
-- ruff for linting and formatting, pytest for tests. The config is added with the package.
+- ruff for linting and formatting, pytest for tests; the config is in `pyproject.toml`.
 - Follow the root comment policy. Public functions get docstrings; avoid inline narration.
