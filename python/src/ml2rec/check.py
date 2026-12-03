@@ -606,7 +606,10 @@ def _time_pairs_alone_s(rec: Recording, span_ns: tuple[int, int] | None) -> floa
 def check(
     path: str | Path, thresholds: dict | None = None, every_frame: bool = False
 ) -> CheckResult:
-    """`every_frame` decodes the whole video, not a sample of it."""
+    """The health check of one file. Writes nothing: `CheckResult.write` does.
+
+    `every_frame` decodes the whole video, not a sample of it.
+    """
     thresholds = thresholds or load_thresholds()
     rec = Recording(path)
     messages = []

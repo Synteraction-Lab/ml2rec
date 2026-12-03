@@ -159,7 +159,7 @@ class Recording:
 
     @cached_property
     def streams(self) -> list[StreamInfo]:
-        """Every stream of the file, by VRS id."""
+        """Every stream of the file, as a list of `StreamInfo`, in VRS id order."""
         out = []
         for sid in sorted(self._reader.stream_ids):
             tags = dict(self._reader.stream_tags[sid])
@@ -413,10 +413,18 @@ class VideoStream:
         return self._decoder.frame(i)
 
     def index_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST) -> int:
-        """The index of the frame captured at a time, or -1, as `Recording.get` finds samples."""
+        """The index of the frame captured at a time, or -1, as `Recording.get` finds samples.
+
+        By default the frame whose capture time is closest to `t_ns`; BEFORE and AFTER as in
+        `TimeQuery`.
+        """
         return index_at(self.timestamps_ns, t_ns, query)
 
     def frame_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST):
-        """(picture, index) of the frame captured at a time, or (None, -1) if there is none."""
+        """(picture, index) of the frame captured at a time, or (None, -1) if there is none.
+
+        The frame is found as `index_at` finds it: by default the closest. The picture is RGB
+        uint8, (height, width, 3).
+        """
         i = self.index_at(t_ns, query)
         return (None, -1) if i < 0 else (self.frame(i), i)
