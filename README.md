@@ -33,29 +33,43 @@ Made for HCI research: eye-tracking studies, mixed reality interaction, usabilit
 
 ## Quick start
 
-Build the native library once with `unity/build_native.sh`, then add the package in `unity/Packages/io.github.frostyalien.ml2rec` by path ([integration guide](docs/integration.md)). Enable the *Magic Leap 2* and *ml2rec recorder* OpenXR features, and request the permissions your streams need with `Ml2Rec.Permissions`.
+ml2rec is installed from a clone of this repository. Build the native library once with `unity/build_native.sh` (macOS; it needs Magic Leap's C SDK), then add `unity/Packages/io.github.frostyalien.ml2rec` to your project by path, with Magic Leap's scoped registry for its Unity SDK. Enable the *Magic Leap 2 Support* and *ml2rec recorder* OpenXR features. The [integration guide](docs/integration.md) has every step.
+
+```bash
+git clone https://github.com/FrostyAlien/ml2rec.git
+```
 
 ```csharp
+using System.Collections;
+using System.Collections.Generic;
 using Ml2Rec;
 using UnityEngine;
 
-var recorder = new Recorder();
-recorder.SetConsent(Consent.NotRequired, "my_protocol");
-recorder.Configure(RecordingConfig.FromPreset("cv_mr")); // gaze, head pose, IMU, both videos
-recorder.StartSession(Application.persistentDataPath, "p01"); // a new folder
-gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
-// ...
-recorder.Stop();
-recorder.Dispose();
+IEnumerator Record() // a coroutine of your MonoBehaviour
+{
+    ResolvedConfig config = RecordingConfig.FromPreset("cv_mr").Resolve(); // gaze, head pose, IMU, both videos
+    HashSet<string> granted = null;
+    Permissions.Request(config.Permissions, g => granted = g); // may answer on Android's thread
+    while (granted == null) yield return null;
+    var recorder = new Recorder();
+    recorder.SetConsent(Consent.NotRequired, "my_protocol");
+    recorder.Configure(config);
+    recorder.StartSession(Application.persistentDataPath, "p01"); // a new folder
+    gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
+    // ...
+    recorder.Stop();
+    recorder.Dispose();
+}
 ```
 
-Then open the recording in Python (3.10–3.12):
+Copy the session folder off the headset, then open the recording in Python (3.10–3.12, macOS arm64 or Linux x86-64):
 
 ```bash
-pip install -e "python[view]"
-ml2rec check recording.vrs
-ml2rec view recording.vrs
-ml2rec export-mp4 recording.vrs videos/
+adb pull /sdcard/Android/data/<your.package.name>/files/<session> .
+pip install -e "ml2rec/python[view]"
+ml2rec check <session>/recording.vrs
+ml2rec view <session>/recording.vrs
+ml2rec export-mp4 <session>/recording.vrs videos/
 ```
 
 ```python

@@ -1,6 +1,7 @@
 # C# API
 
-The Unity package `io.github.frostyalien.ml2rec`, namespace `Ml2Rec`. Recording runs only in a Magic
+The Unity package `io.github.frostyalien.ml2rec`, namespace `Ml2Rec`, assembly `Ml2Rec.Runtime`
+(`WorldSpace` also needs `Unity.XR.CoreUtils`, which the package brings). Recording runs only in a Magic
 Leap 2 player: in the Editor `new Recorder()` throws `PlatformNotSupportedException`. The
 configuration classes and the resolver work in the Editor too. [The integration guide](../integration.md)
 shows the calls in order; [the configuration reference](../configuration.md) lists every stream and
@@ -14,12 +15,12 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | Member | What it does |
 |---|---|
 | `Recorder()` | Makes the native session. Throws `PlatformNotSupportedException` outside a Magic Leap 2 player, and `InvalidOperationException` if the native library does not match the package. |
-| `SetConsent(Consent consent, string protocolId)` | Whether the people recorded agreed, and the protocol. Required: `Start` throws without it. |
+| `SetConsent(Consent consent, string protocolId)` | Whether the people recorded agreed, and the protocol. Required: `Start` throws `InvalidOperationException` without it. |
 | `SetTag(string key, string value)` | A file tag, before `Start`. Every file of the recording gets it. |
 | `ResolvedConfig Configure(RecordingConfig config)` | Resolves and sets the streams, once, before `Start`. Throws `ConfigException` with every mistake. |
 | `Configure(ResolvedConfig config)` | The same, for a configuration resolved already. Also tags the file with the requested configuration, the app, Unity and OS versions and the device id. |
 | `Status StartSession(string root, string label)` | Like `Start`, into a new folder under `root` named after the UTC time, the app and the label, with `recording.vrs` and `session.json`. |
-| `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, and while another recording runs. A camera opens in the background: watch its state. |
+| `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, without consent, and while another recording runs. A camera opens in the background: watch its state. |
 | `string FolderPath` | The session folder, or null after `Start`. |
 | `bool IsRunning` | From `Start` until a stop, a discard, or a sleep that ends the file. |
 | `bool FileFailed` | True once a write to the file failed, as on a full disk; nothing more is recorded. Known about a second later. |
@@ -30,8 +31,8 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `int StreamCount`, `string GetLabel(int stream)`, `StreamStats GetStats(int stream)` | Every stream of the session, once configured, with its counters and state. Usable after the stop, until `Dispose`. |
 | `bool TryGetHealth(out Health health)` | How far the file's writer is behind. Any thread. False when not recording. |
 | `bool TryGetLatestGaze(out GazeSample sample)` | The newest gaze sample, about 20 ms old. Any thread, no allocation. |
-| `bool TryGetGazeAt(long tNs, out GazeSample sample)` | The gaze at a time in the last two seconds, between the samples around it. False if one is missing, not valid or too far: nothing is guessed. Any thread. |
-| `bool TryAcquireLatestFrame(out LiveFrame frame)` | Leases the newest live frame of the RGB camera (`rgb_cv` option `live_frame_interval_frames`). Any thread; copies no pixels. False when not recording, before the first frame and without live frames. |
+| `bool TryGetGazeAt(long tNs, out GazeSample sample)` | The gaze at a time in the last two seconds, between the samples around it. False if one is missing, not valid or too far: nothing is guessed. So it is false for a time newer than the newest sample, such as `Clock.NowNs`. Any thread. |
+| `bool TryAcquireLatestFrame(out LiveFrame frame)` | Leases the newest live frame of the RGB camera (`rgb_cv` option `live_frame_interval_frames`). Until a newer frame arrives, it leases the same frame again; dispose each lease. Any thread; copies no pixels. False when not recording, before the first frame and without live frames. |
 | `bool TryGetLiveFrameStats(out LiveFrameStats stats)` | What became of the live frames. Any thread. |
 | `void Stop()` | Stops and closes the file, blocking for most of a second when cameras run. |
 | `Task StopAsync()` | The same on a background thread; the task completes when the file is closed. |
@@ -46,13 +47,18 @@ C ABI's status codes ([C ABI](c.md)).
 A `MonoBehaviour` that runs first in each frame (`DefaultExecutionOrder(-1000)`). Set its `Recorder`
 field. Every frame it calls `WriteFrame`; it records the app's pauses, resumes and focus changes in
 the events stream, keeps the headset awake while recording (`Screen.sleepTimeout`; the power button
-still puts it to sleep), and stops the recording when the app quits.
+still puts it to sleep), and stops the recording when the app quits: `Stop` in its
+`OnApplicationQuit`, without `Dispose`.
+
+`Recorder` may be set to the next recording's recorder, or to null, at any time. A stopped or disposed
+recorder left in it is safe: the driver does nothing with it. Destroying the driver does not stop the
+recording. All three events come on the main thread, from the driver's `Update`.
 
 | Event | When |
 |---|---|
 | `GazeArrived(GazeSample)` | A new gaze sample, at most once per frame: the newest. |
 | `StreamChanged(string label, StreamState before, StreamState now)` | A stream's state changed. Checked once a second. |
-| `EndedBySleep(SleepEnd)` | A sleep of the headset ended the file, on the main thread after the resume. `SleepEnd` has `AsleepS`, `Closed` (the file closed cleanly) and `Resumed` (the recording goes on in the next file). |
+| `EndedBySleep(SleepEnd)` | A sleep of the headset ended the file, after the resume. `SleepEnd` has `AsleepS`, `Closed` (the file closed cleanly) and `Resumed` (the recording goes on in the next file). Without `Resumed` the recorder has stopped: dispose it. With it, span ids start again in the next file, so spans begun before cannot be ended there. |
 
 ## Configuration
 
@@ -69,8 +75,8 @@ still puts it to sleep), and stops the recording when the app quits.
 | Type | What it is |
 |---|---|
 | `GazeSample` | `TNs`, `Valid`, `Confidence` (0 low, 1 medium, 2 high); `OriginInHead`, `DirectionInHead`, in the head's frame; `OriginInWorld`, `DirectionInWorld` and `WorldValid`, in `world`; per eye `LeftOpenness`, `RightOpenness`, `LeftPupilDiameter`, `RightPupilDiameter` (NaN if not valid, about 80 ms older than the gaze). In OpenXR's axes, the recording's numbers. |
-| `LiveFrame` | A leased frame: `Y` and `UV` are read-only views of NV12 pixels in the library's memory, `Width`, `Height`, `TNs` (the recorded frame's capture time), `CameraPoseValid`, `CameraPositionInWorld`, `CameraRotationInWorld` (in `world`, OpenXR's axes), and `Native` with everything else (sensor timestamp, intrinsics, exposure, poses in OpenXR's axes). `Dispose()` returns its slot. Any thread. |
-| `Clock` | `NowNs`, the recording's clock (CLOCK_MONOTONIC), and `PredictedDisplayTimeNs`, when the frame being made will be shown (0 if not known): pass it to `Mark` for something drawn. |
+| `LiveFrame` | A leased frame: `Y` and `UV` (`NativeArray<byte>.ReadOnly`) are views of NV12 pixels in the library's memory, full range, with no padding: `Y` is `Height` rows of `Width` bytes, `UV` is `Height / 2` rows of `Width` bytes, U and V in turn. `Width`, `Height` (`int`), `TNs` (`long`, the recorded frame's capture time), `CameraPoseValid`, `CameraPositionInWorld`, `CameraRotationInWorld` (in `world`, OpenXR's axes), and `Native` with everything else (sensor timestamp, intrinsics, exposure, poses in OpenXR's axes). `Dispose()` returns its slot. Any thread. |
+| `Clock` | `NowNs`, the recording's clock (CLOCK_MONOTONIC), and `PredictedDisplayTimeNs`, when the frame being made will be shown (0 if not known): pass it to `Mark` for something drawn, which reads 0 as now. |
 | `Coordinates` | `Convert(Vector3)` and `Convert(Quaternion)` between OpenXR's axes and Unity's, either way. |
 | `WorldSpace` | `TryFromUnity(Vector3, XROrigin, out Vector3)` and `TryFromUnity(Pose, XROrigin, out Pose)`: a position or pose in Unity's world, in `world`, with OpenXR's axes, ready to store in an event's payload. `TryToUnity` the other way, for a position, a pose or a ray (the gaze), to draw at it. False while OpenXR cannot locate the app's space. Any thread. |
 
@@ -93,9 +99,12 @@ All are plain structs that mirror the C ABI's, read with no allocation.
 ## Permissions and consent
 
 - `Permissions.Request(string[] wanted, Action<HashSet<string>> done)` asks for the missing ones and
-  calls `done` with those granted. The constants `Permissions.Camera`, `EyeTracking` and `PupilSize`
-  name them; `ResolvedConfig.Permissions` lists what a configuration needs. The package declares all
-  three in the Android manifest.
+  calls `done` once with those granted, a denied one left out. After a prompt `done` runs on Android's
+  thread, not Unity's main thread; with nothing missing it runs at once on the caller's. The constants
+  `Permissions.Camera`, `EyeTracking` and `PupilSize` name them; `ResolvedConfig.Permissions`, a
+  `string[]`, lists what a configuration needs. The package declares all three in the Android manifest.
+  `Start` does not check them: a stream whose permission is missing does not record
+  ([the integration guide](../integration.md#3-ask-for-the-permissions)).
 - `Consent` is `Obtained` or `NotRequired`, for `Recorder.SetConsent`.
 
 ## OpenXR feature
@@ -103,7 +112,8 @@ All are plain structs that mirror the C ABI's, read with no allocation.
 `Ml2RecFeature` (*ml2rec recorder* in the OpenXR settings) hands the runtime to the native core and
 asks for the extensions it needs: `XR_ML_eye_tracker`, `XR_ML_user_calibration`,
 `XR_KHR_convert_timespec_time` and `XR_MSFT_unbounded_reference_space`. Enable it beside *Magic Leap
-2*. Do not open the eye tracker yourself.
+2 Support*. Do not open the eye tracker yourself; ml2rec is tested with Magic Leap's *Magic Leap 2 Eye
+Tracker* and *Magic Leap 2 User Calibration* features off.
 
 ## Ml2Rec.Native
 

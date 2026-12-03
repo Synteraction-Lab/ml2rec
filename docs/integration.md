@@ -7,20 +7,54 @@ option is in [the configuration reference](configuration.md), every call in the 
 
 ## 1. Set up the project
 
-- Unity 6000.0 with the Android build target, the Magic Leap Unity SDK 2.6.0 and OpenXR 1.14.3, set up for
-  Magic Leap 2 as Magic Leap's own guide describes.
-- Build the native library once, on macOS: `unity/build_native.sh`. It needs CMake, Ninja, the Android
-  NDK that Unity 6000.0.37f1 ships (or set `ANDROID_NDK`) and the Magic Leap C SDK 1.12.0, whose OpenXR
-  headers it reads from `~/MagicLeap/mlsdk/v1.12.0` (or set `ML2REC_MLSDK_DIR`). It puts `libml2rec.so` into the package.
-- Then add the package by path, from the checkout where you built the library: in *Window > Package
+ml2rec is installed from a clone of its repository, by path: there is no release to download yet.
+
+```bash
+git clone https://github.com/FrostyAlien/ml2rec.git
+```
+
+- **Unity 6000.0** with the Android build target.
+- **Magic Leap's Unity SDK 2.6.0** comes from Magic Leap's scoped registry, which the project's
+  `Packages/manifest.json` needs before it can add ml2rec (ml2rec depends on the SDK):
+
+  ```json
+  "scopedRegistries": [
+    {"name": "Magic Leap", "url": "https://registry.npmjs.org", "scopes": ["com.magicleap"]}
+  ]
+  ```
+
+- **Build the native library once**, on macOS: `unity/build_native.sh` in the clone. It needs CMake,
+  Ninja, the Android NDK that Unity 6000.0.37f1 ships (or set `ANDROID_NDK`) and **Magic Leap's C SDK
+  1.12.0** (MLSDK), a separate download from the Unity SDK, which Magic Leap Hub installs. The build reads
+  one OpenXR header from it, at `~/MagicLeap/mlsdk/v1.12.0` (or set `ML2REC_MLSDK_DIR`). The script puts
+  `libml2rec.so` into the package. It is written for macOS: it calls the NDK's macOS `llvm-strip`.
+- **Add the package by path**, from the clone where you built the library: in *Window > Package
   Manager*, *+ > Install package from disk*, pick
   `unity/Packages/io.github.frostyalien.ml2rec/package.json`. Or add this line to the dependencies in
   your project's `Packages/manifest.json`:
-  `"io.github.frostyalien.ml2rec": "file:<checkout>/unity/Packages/io.github.frostyalien.ml2rec"`.
-  A git URL does not work yet: the library is built into your checkout and is not in git. The package
-  brings Unity's Newtonsoft JSON package with it.
-- In *Project Settings > XR Plug-in Management > OpenXR*, enable the features *Magic Leap 2* and
-  *ml2rec recorder*. The second hands the runtime to the recorder and asks for the extensions it needs.
+  `"io.github.frostyalien.ml2rec": "file:<clone>/unity/Packages/io.github.frostyalien.ml2rec"`.
+  A git URL does not work yet: the library is built into your clone and is not in git. The package
+  brings with it Magic Leap's Unity SDK 2.6.0, OpenXR 1.14.3, XR Core Utils 2.3.0 and Newtonsoft JSON.
+  Its code is the assembly `Ml2Rec.Runtime`, which scripts outside an assembly definition see by
+  themselves. An assembly definition of yours references `Ml2Rec.Runtime`, and `Unity.XR.CoreUtils`
+  too if it calls `WorldSpace`.
+- **Player settings** (Android). Magic Leap's
+  [Configure Project Settings](https://developer-docs.magicleap.cloud/docs/guides/unity-openxr/getting-started/configure-unity-settings/)
+  page has the full list. ml2rec is tested with these, which the repository's own project sets in
+  `unity/Assets/Editor/ProjectSetup.cs`: IL2CPP; target architecture x86-64 only; minimum and target
+  API level 29; application entry point *Activity*, not *GameActivity*; *Auto Graphics API* off with
+  Vulkan only; DXT texture compression; *Frame Timing Stats* on, for the frame times `unity_frame`
+  records.
+- **XR Plug-in Management**, Android tab: OpenXR on, *Initialize XR on Startup* on. Under *OpenXR*,
+  enable the features *Magic Leap 2 Support*, *Magic Leap 2 Rendering Extensions* and *ml2rec recorder* (and
+  the *Magic Leap 2 Controller Interaction Profile* if you use the controller). *ml2rec recorder* hands
+  the runtime to the recorder and asks for the extensions it needs, the eye tracker's and the user
+  calibration's among them. Leave Magic Leap's *Magic Leap 2 Eye Tracker* and *Magic Leap 2 User
+  Calibration* features off: ml2rec is tested without them, and it opens the eye tracker itself.
+- **A camera that follows the head**, for example a *Tracked Pose Driver* (Input System) on the main
+  camera with `<XRHMD>/centerEyePosition` and `<XRHMD>/centerEyeRotation`, as the sample has. An *XR
+  Origin* is optional: if the camera sits under one, pass it to `WorldSpace` (step 6). Without one,
+  pass null, which takes the camera's parents, if it has any, to sit unmoved at the scene's origin.
 
 ## 2. Choose what to record
 
@@ -29,7 +63,7 @@ Start from a preset and change it:
 | Preset | Records |
 |---|---|
 | `cv_mr` | the camera image, the mixed reality view, gaze, head pose and the IMU |
-| `cv_only` | the camera image, gaze, head pose and the IMU; your app may open the main camera |
+| `cv_only` | the camera image, gaze, head pose and the IMU; your app may open the main camera (it sets `main_camera_owner` = `app`, so no live frames: step 7) |
 | `gaze_only` | gaze, head pose and the IMU |
 
 Every recording also has the clocks' time pairs, the app's frames, which space `world` is, device
@@ -62,9 +96,24 @@ switches on a camera or the eye tracker by itself: it tells you to.
 
 ## 3. Ask for the permissions
 
+`resolved.Permissions` is a `string[]` of the Android permissions the streams need. After a prompt,
+`Request` calls back on Android's thread, not Unity's main thread; with nothing to ask, it calls back
+at once, on yours. So wait for the answer on the main thread, in a coroutine for example:
+
 ```csharp
-Permissions.Request(resolved.Permissions, granted => { /* start when they are granted */ });
+HashSet<string> granted = null;
+Permissions.Request(resolved.Permissions, g => granted = g);
+while (granted == null) yield return null;
+foreach (string p in resolved.Permissions)
+    if (!granted.Contains(p)) Debug.LogWarning("denied: " + p);
 ```
+
+A denied permission does not stop `Start`; its streams do not record. From the code: without the camera
+the camera's stream turns `Failed` once it tries to open (watch its state, step 8); without eye
+tracking the eye streams stay `Waiting`, and the core tries again once a second, so they start if the
+permission comes later. What a denied pupil size does was not checked on the headset. The sample
+refuses to start until every permission is granted, and waits a second after a prompt for the eye
+tracker to start.
 
 If the wearer denies the camera, Android also blocks it in its app-ops. This undoes that:
 
@@ -78,7 +127,7 @@ Check the headset first: [before each session](#before-each-session).
 
 ```csharp
 var recorder = new Recorder();
-recorder.SetConsent(Consent.Obtained, "my-protocol-2026");   // Start throws without it
+recorder.SetConsent(Consent.Obtained, "my-protocol-2026");   // else Start throws InvalidOperationException
 recorder.SetTag("participant", "p01");                       // any tags you need
 recorder.Configure(resolved);
 recorder.StartSession(Application.persistentDataPath, "p01");
@@ -86,9 +135,10 @@ var driver = gameObject.AddComponent<RecorderDriver>();
 driver.Recorder = recorder;                                  // one call per frame, no allocation
 ```
 
-`StartSession` makes a folder named after the time, the app and the label, with `recording.vrs` and
-`session.json`. Large recordings are split into `recording.vrs_1` and so on; readers open them by the
-first. The file is synced to the disk every second.
+`StartSession` makes a folder named after the UTC time, the app and the label, such as
+`20261202T124019Z_com_example_study_p01`, with `recording.vrs` and `session.json`;
+`recorder.FolderPath` gives it. Large recordings are split into `recording.vrs_1` and so on; readers
+open them by the first. The file is synced to the disk every second.
 
 Stop on a background thread so the app keeps drawing, then free the recorder:
 
@@ -97,8 +147,23 @@ await recorder.StopAsync();    // or recorder.DiscardAsync() to delete everythin
 recorder.Dispose();
 ```
 
-The driver also stops the recording when the app quits. The recorder runs on the headset only: in the
-Editor `new Recorder()` throws `PlatformNotSupportedException`.
+The recorder runs on the headset only: in the Editor `new Recorder()` throws
+`PlatformNotSupportedException`.
+
+**The driver across recordings.** A `Recorder` is one recording; make a new one for the next. The
+driver can stay: set its `Recorder` field to the next recorder, or to null. A stopped or disposed
+recorder is safe to leave in it, as the driver then does nothing with it. Destroying the driver does
+not stop the recording, but the app's frames, pauses and sleeps then go unseen: stop first. When one driver serves
+several recordings, `StreamChanged`'s first `before` for a new recording is the last state the driver
+saw in the one before.
+
+**Quit.** In `OnApplicationQuit` the driver calls `Stop`, which blocks for most of a second when cameras
+run; it does not dispose the recorder. Unity does not order `OnApplicationQuit` across components, so to
+end your spans first, end them and stop the recorder in your own `OnApplicationQuit`: the driver then
+finds it stopped. A span still open at the stop stays open in the file (`ml2rec.events.spans` gives it no
+end). Disposing the recorder afterwards, in `OnDestroy` for example, is fine. When Android kills the
+app, nothing is called: `session.json` stays at `recording`, and the file holds what was written up to
+about two seconds before.
 
 When the app pauses, for the home menu for example, the recording goes on: the pause is a gap in the same
 file, and `ml2rec check` counts the samples missing there apart from drops. A sleep of the headset ends
@@ -109,10 +174,15 @@ as ended by a sleep (in the file and in `session.json`), and then tells your app
 driver.EndedBySleep += end => Debug.Log($"a sleep of {end.AsleepS:F0} s ended the recording");
 ```
 
+Without `Resumed` the recorder has stopped: dispose it. Spans open at the sleep stay open in its file.
+
 With `RecordingConfig.ResumeAfterSleep()` (`"resume_after_sleep": true` in JSON, a checkbox in the
 Inspector) the recording goes on instead, in `recording_2.vrs` of the same folder, then `recording_3.vrs`
 and so on: the same configuration and tags, and the tag `continues_file` naming the file before.
-`end.Resumed` says whether it did. Its counters start again from zero.
+`end.Resumed` says whether it did. Its counters start again from zero, and so do span ids: a span begun
+before the sleep stays open in the file before, and its id means nothing in the next file. Do not end it
+there: `EndSpan` throws `ArgumentException` for an id that is not open, and, once spans have begun in
+the new file, the same number may be one of them. Begin such spans again after the resume.
 
 One recording at a time. The driver keeps the headset awake while it records (`Screen.sleepTimeout`); a
 sleep forced with the power button still comes.
@@ -128,25 +198,43 @@ recorder.EndSpan(trial, "{\"answer\": 2}");
 ```
 
 Marks and spans take any thread and allocate nothing. An event's time must be within a second of
-`Clock.NowNs`. The driver records the app's pauses and focus changes by itself. Events are written
-even when the storage falls behind, up to 64 MiB of them waiting; past that, `Mark` returns false and
-the event is counted as dropped. So is a span begun while 4096 are open.
+`Clock.NowNs`. `Clock.PredictedDisplayTimeNs` is 0 when it is not known, before the first frame for
+example; `Mark` reads a time of 0 as now, so the call above needs no check. The driver records the
+app's pauses and focus changes by itself. Events are written even when the storage falls behind, up
+to 64 MiB of them waiting; past that, `Mark` returns false and the event is counted as dropped. So is a
+span begun while 4096 are open.
 
 ## 6. Use the gaze live
 
+`GazeArrived` comes on the main thread, from the driver's `Update`, which runs before your scripts'.
+To show the gaze in the headset, draw it, with a `LineRenderer` for example (`Debug.DrawRay` draws only
+in the Editor's Scene view):
+
 ```csharp
 // xrOrigin: the scene's XR Origin (Unity.XR.CoreUtils), or null if the camera has none
+// line: a LineRenderer with two positions and useWorldSpace on
 driver.GazeArrived += gaze => {
     if (gaze.Valid && gaze.WorldValid
-        && WorldSpace.TryToUnity(new Ray(gaze.OriginInWorld, gaze.DirectionInWorld), xrOrigin, out Ray ray))
-        Debug.DrawRay(ray.origin, ray.direction);
+        && WorldSpace.TryToUnity(new Ray(gaze.OriginInWorld, gaze.DirectionInWorld), xrOrigin, out Ray ray)) {
+        line.SetPosition(0, ray.GetPoint(0.3f));   // beyond the camera's near plane
+        line.SetPosition(1, ray.GetPoint(3f));
+        line.enabled = true;
+    } else {
+        line.enabled = false;
+    }
 };
-recorder.TryGetGazeAt(frameTimeNs, out GazeSample atFrame);   // between the samples around a time
 ```
 
 Samples have the recording's numbers: OpenXR's axes, and the world ray in `world`. To draw at one,
 `WorldSpace.TryToUnity` puts it in Unity's world through your XR Origin (pass null without one). Do not
 open the eye tracker yourself.
+
+`TryGetLatestGaze` gives the newest sample from any thread. A sample reaches the library about 20 ms
+after its time (measured on the headset), so the newest is that old. `TryGetGazeAt(tNs, ...)` gives the
+gaze at a time of the last two seconds, between the samples around it: `tNs` is on `Clock`'s clock, such
+as a live frame's `TNs` (step 7) or an event's time. It returns false when there is no sample after
+`tNs` yet, so `Clock.NowNs` and `Clock.PredictedDisplayTimeNs` are too new for it; ask again a frame
+later.
 
 ## 7. Use the camera image live
 
@@ -160,14 +248,30 @@ var config = RecordingConfig.FromPreset("cv_mr")
 ```
 
 ```csharp
+// lastTNs: a long field of your script
 if (recorder.TryAcquireLatestFrame(out LiveFrame frame)) {
     using (frame) {
-        // frame.Y and frame.UV: NV12 pixels in the library's memory, read-only, no copy
-        recorder.TryGetGazeAt(frame.TNs, out GazeSample gaze);       // the gaze at the exposure
-        if (frame.CameraPoseValid) { /* frame.CameraPositionInWorld, frame.CameraRotationInWorld */ }
+        if (frame.TNs != lastTNs) {                                   // the same frame comes back until a newer one
+            lastTNs = frame.TNs;
+            byte luma = frame.Y[y * frame.Width + x];                // NV12, rows of Width bytes
+            recorder.TryGetGazeAt(frame.TNs, out GazeSample gaze);   // the gaze at the exposure
+            if (frame.CameraPoseValid) { /* frame.CameraPositionInWorld, frame.CameraRotationInWorld */ }
+        }
     }
 }
 ```
+
+`frame.Y` and `frame.UV` are `NativeArray<byte>.ReadOnly` views of the library's memory, not copies.
+`Width` and `Height` are `int`s. The pixels are NV12, full range, with no padding: `Y` is `Height` rows
+of `Width` bytes, and `UV` is `Height / 2` rows of `Width` bytes, U and V in turn, so the chroma of pixel
+(x, y) is `UV[(y / 2) * Width + (x / 2) * 2]` (U) and the byte after it (V). `TryAcquireLatestFrame`
+leases the newest frame each time: until a newer one arrives it gives the same frame again (the same
+`TNs`), and each lease is disposed on its own.
+
+`TryGetGazeAt` at a frame's time needs a gaze sample after that time. In a desk run, recorded camera
+frames reached the file's writer 35-41 ms after their capture time, and gaze samples arrive about 20 ms
+after theirs, so the sample should usually be there; how often it is missing for live frames was not
+measured. When it is, ask again on the next Unity frame: the time stays usable for two seconds.
 
 `frame.TNs` is the capture time the recorded frame has, and `frame.Native` holds the rest: the sensor
 timestamp, the intrinsics and the poses. The camera's pose is in `world` with OpenXR's axes, like the
@@ -180,6 +284,8 @@ frees the session once the last frame is back. Copying the pixels into a managed
 copied.
 
 ## 8. Watch the recording's health
+
+`StreamChanged` comes on the main thread, from the driver's `Update`, once a second at most.
 
 ```csharp
 driver.StreamChanged += (label, before, now) => Debug.Log($"{label}: {before} -> {now}");
@@ -194,8 +300,19 @@ cannot come back in this recording.
 
 ## 9. Read the recording
 
+The session folder is under `Application.persistentDataPath`, which on the headset is
+`/sdcard/Android/data/<your.package.name>/files`. Copy it to your computer over USB with adb:
+
 ```bash
-pip install -e "python[view]"
+adb shell ls /sdcard/Android/data/<your.package.name>/files     # the session folders
+adb pull /sdcard/Android/data/<your.package.name>/files/<session> .
+```
+
+Then install the Python package from the clone (macOS arm64 or Linux x86-64, Python 3.10-3.12;
+[Python API](api/python.md)) and check the recording:
+
+```bash
+pip install -e "ml2rec/python[view]"
 ml2rec check <session>/recording.vrs           # PASS, WARN or FAIL; details in <session>/derived/check
 ml2rec view <session>/recording.vrs --save view.rrd
 ml2rec export <session>/recording.vrs           # each stream as a table, in <session>/derived/tables
@@ -210,7 +327,7 @@ rec = Recording("recording.vrs")
 rays = gaze_in_world(rec)                # gaze rays in the world, at the eye tracker's times
 points = gaze_in_video(rec, "rgb_cv")    # the gaze point in each frame, in pixels (see below)
 for trial in spans(rec, "trial"):
-    image, i = rec.video("rgb_cv").frame_at(trial.begin_ns)
+    image, i = rec.video("rgb_cv").frame_at(trial.begin_ns)   # the closest frame, RGB (H, W, 3)
 ```
 
 The gaze point in the video is not yet verified on the headset. It assumes that OpenXR's head frame and
@@ -254,7 +371,11 @@ It also needs:
 
 - the *Unity UI* and *Input System* packages, with *Project Settings > Player > Active Input Handling* set to
   *Input System Package* or *Both*;
-- the OpenXR feature *Magic Leap 2 Controller Interaction Profile*, next to the two of step 1.
+- the OpenXR feature *Magic Leap 2 Controller Interaction Profile*, next to those of step 1.
+
+The sample reads the controller through the Input System with the bindings
+`<MagicLeapController>/trigger`, `/menu`, `/pointerPosition` and `/pointerRotation`; your own app can
+use the same.
 
 Point the controller at the panel and pull the trigger to press a button; the menu button brings the panel in
 front of you. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with
@@ -265,3 +386,6 @@ the panel and point at it. The sample also starts and stops over adb, with broad
 (`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does not pause the app, as a second
 `am start` would (`tools/device/README.md`). A pause of the app, for the home menu, leaves the recording
 running; the panel says when a sleep of the headset ended it.
+
+The sample records into `recordings/` under `Application.persistentDataPath`:
+`adb pull /sdcard/Android/data/<its.package.name>/files/recordings/ .` copies every recording.

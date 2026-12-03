@@ -42,7 +42,10 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
 
 ## The session folder
 
-`Recorder.StartSession` records into a folder named after the UTC time, the app and a label. It holds
+`Recorder.StartSession` records into a folder named after the UTC time, the app and a label, each
+character other than a letter, a digit or `-` made `_`: `20261202T124019Z_com_example_study_p01`. An app
+that passes `Application.persistentDataPath` as the root finds it on the headset in
+`/sdcard/Android/data/<package>/files/`, from where `adb pull` copies it. It holds
 `recording.vrs` (with its parts `recording.vrs_1` and so on) and `session.json`. When a sleep of the headset
 ends the file and the session option `resume_after_sleep` is on, the recording goes on in `recording_2.vrs`,
 then `recording_3.vrs`, each with the tag `continues_file`. `session.json` (version 2) has the app, the
