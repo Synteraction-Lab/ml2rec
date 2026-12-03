@@ -94,6 +94,7 @@ struct XrEyeSample {
   float pupilDiameter[2] = {0, 0};
   bool worldValid = false;
   Vec3f worldOrigin, worldDirection;
+  uint64_t spaceEpoch = 0;  // the `world` it is in (spaceEpoch())
 };
 
 struct XrGazeBehaviorSample {

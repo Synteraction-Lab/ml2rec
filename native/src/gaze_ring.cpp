@@ -1,5 +1,6 @@
 #include "gaze_ring.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace ml2rec {
@@ -21,9 +22,10 @@ void mixDirections(const float* a, const float* b, float w, float* out) {
 
 }  // namespace
 
-void GazeRing::add(const ml2rec_gaze_sample& sample) {
+void GazeRing::add(const ml2rec_gaze_sample& sample, uint64_t spaceEpoch) {
   std::lock_guard<std::mutex> lock(mutex_);
   samples_[next_] = sample;
+  epochs_[next_] = spaceEpoch;
   next_ = (next_ + 1) % kSize;
   if (count_ < kSize) ++count_;
 }
@@ -61,11 +63,17 @@ bool GazeRing::at(int64_t tNs, ml2rec_gaze_sample* out) const {
     out->t_ns = tNs;
     mix(a.origin_in_head_m, b.origin_in_head_m, w, out->origin_in_head_m, 3);
     mixDirections(a.direction_in_head, b.direction_in_head, w, out->direction_in_head);
-    mix(a.origin_in_world_m, b.origin_in_world_m, w, out->origin_in_world_m, 3);
-    mixDirections(a.direction_in_world, b.direction_in_world, w, out->direction_in_world);
+    out->flags = a.flags & b.flags;
+    if (epochs_[index(i + 1)] == epochs_[index(i)]) {
+      mix(a.origin_in_world_m, b.origin_in_world_m, w, out->origin_in_world_m, 3);
+      mixDirections(a.direction_in_world, b.direction_in_world, w, out->direction_in_world);
+    } else {
+      std::fill(out->origin_in_world_m, out->origin_in_world_m + 3, 0.0f);
+      std::fill(out->direction_in_world, out->direction_in_world + 3, 0.0f);
+      out->flags &= ~static_cast<uint32_t>(ML2REC_GAZE_IN_WORLD_VALID);
+    }
     mix(a.openness, b.openness, w, out->openness, 2);
     mix(a.pupil_diameter, b.pupil_diameter, w, out->pupil_diameter, 2);
-    out->flags = a.flags & b.flags;
     out->confidence = a.confidence < b.confidence ? a.confidence : b.confidence;
     return true;
   }

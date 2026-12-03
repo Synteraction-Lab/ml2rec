@@ -72,6 +72,24 @@ TEST(GazeRing, BridgesNoGapAndNothingInvalid) {
 }
 
 // Nothing is between: the sample is the answer, whatever comes after it.
+// The world rays of two samples on either side of a change of `world` are in different spaces.
+TEST(GazeRing, MixesNoWorldRaysAcrossAChangeOfWorld) {
+  GazeRing ring;
+  ml2rec_gaze_sample a = sample(0, 0), b = sample(16 * kMs, 1);
+  a.origin_in_world_m[0] = 1;
+  b.origin_in_world_m[0] = 5;
+  ring.add(a, 1);
+  ring.add(b, 2);
+  ml2rec_gaze_sample out;
+  ASSERT_TRUE(ring.at(8 * kMs, &out));
+  EXPECT_FLOAT_EQ(out.origin_in_head_m[0], 0.5f);
+  EXPECT_EQ(out.flags & ML2REC_GAZE_IN_WORLD_VALID, 0u);
+  EXPECT_EQ(out.origin_in_world_m[0], 0.0f);
+  ring.add(sample(32 * kMs, 2), 2);
+  ASSERT_TRUE(ring.at(24 * kMs, &out));
+  EXPECT_NE(out.flags & ML2REC_GAZE_IN_WORLD_VALID, 0u);
+}
+
 TEST(GazeRing, GivesASampleAtItsOwnTime) {
   GazeRing ring;
   ml2rec_gaze_sample out;

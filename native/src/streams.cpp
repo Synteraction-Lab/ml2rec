@@ -157,7 +157,7 @@ void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
   live.flags =
       (s.gaze.valid ? ML2REC_GAZE_VALID : 0u) | (s.worldValid ? ML2REC_GAZE_IN_WORLD_VALID : 0u);
   live.confidence = s.gaze.confidence;
-  ring_.add(live);
+  ring_.add(live, s.spaceEpoch);
 }
 
 // ---- Gaze behaviour ---------------------------------------------------------------------------

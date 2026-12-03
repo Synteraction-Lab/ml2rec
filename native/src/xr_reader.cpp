@@ -524,10 +524,12 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
     }
     if (x.worldSpace != XR_NULL_HANDLE) {
       XrEyeTrackerPosesML inWorld;
+      out->spaceEpoch = spaceEpoch_;
       if (XR_SUCCEEDED(x.poses(x.worldSpace, xrTime, XR_EYE_TRACKER_POSE_GAZE_BIT_ML, &inWorld)) &&
           inWorld.pose[0].valid == XR_TRUE &&
           // The next sample can have arrived between the two calls.
-          std::llabs(inWorld.pose[0].time - poses.pose[0].time) < kSameSampleNs) {
+          std::llabs(inWorld.pose[0].time - poses.pose[0].time) < kSameSampleNs &&
+          out->spaceEpoch == spaceEpoch_) {  // nor did `world` change meanwhile
         out->worldValid = true;
         out->worldOrigin = toVec(inWorld.pose[0].pose.position);
         out->worldDirection = forward(toQuat(inWorld.pose[0].pose.orientation));

@@ -10,21 +10,24 @@ namespace ml2rec {
 
 class GazeRing {
  public:
-  // In time order.
-  void add(const ml2rec_gaze_sample& sample);
+  // In time order. `spaceEpoch`: the `world` its world ray is in (XrReader::spaceEpoch()).
+  void add(const ml2rec_gaze_sample& sample, uint64_t spaceEpoch = 0);
   void clear();
   // False if there is none.
   bool latest(ml2rec_gaze_sample* out) const;
   // Between the samples around the time. False if one is missing or not valid, or they are too far apart.
+  // Across a change of `world` the world ray is not valid: the two are in different spaces.
   bool at(int64_t tNs, ml2rec_gaze_sample* out) const;
 
  private:
   static constexpr size_t kSize = 128;
   // i: how many samples before the newest.
-  const ml2rec_gaze_sample& before(size_t i) const { return samples_[(next_ + kSize - 1 - i) % kSize]; }
+  size_t index(size_t i) const { return (next_ + kSize - 1 - i) % kSize; }
+  const ml2rec_gaze_sample& before(size_t i) const { return samples_[index(i)]; }
 
   mutable std::mutex mutex_;  // held for a copy only
   std::array<ml2rec_gaze_sample, kSize> samples_{};
+  std::array<uint64_t, kSize> epochs_{};
   size_t next_ = 0;
   size_t count_ = 0;
 };
