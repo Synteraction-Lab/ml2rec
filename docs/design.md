@@ -98,13 +98,13 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 ### 4.1 Principles
 
 1. **Record raw, compute later.** The headset only captures and timestamps. Sync, projection, event detection and quality reports run offline in Python.
-2. **One clock.** Every sample carries `t_ns` (CLOCK_MONOTONIC), converted at capture, plus its raw source time and the name of the source clock. `t_ns` is also the order in which records are read back. Other clocks are linked through one generic **time-pair stream** (Aria): rows of (`t_ns` local, remote time, domain, peer, round-trip time).
+2. **One clock.** Every sample carries `t_ns` (CLOCK_MONOTONIC), converted at capture, plus its raw source time and the name of the source clock. `t_ns` is also the order in which records are read back. Other clocks are linked through **time-pair streams** (Aria): rows of (`monotonic_timestamp_ns`, `domain_timestamp_ns`), one stream per domain. A peer and a round-trip time come with external sync, which is not built.
    - Today that stream only holds the 1 Hz anchors between MONOTONIC, BOOTTIME, XrTime, Unity realtime and UTC.
    - A later LSL link, UDP ping or host PC writes the same rows, so the reader converts any domain by interpolating between the two bracketing pairs.
    - UTC is an anchor only, never used for durations.
 3. **Timestamps say what they mean** (Aria).
-   - Each stream records in the manifest what its timestamp marks (for example, exposure start, middle or end) and a time offset, which defaults to 0 and is filled in by validation.
-   - Image frames carry capture, callback-arrival, enqueue and write times.
+   - Streams say what their timestamp marks in a `timestamp_meaning` tag, and each video frame says it in `capture_time_source` (centre of exposure, or the sensor timestamp). A time offset per stream, filled in by validation, is not built.
+   - Image frames carry capture, arrival and write times.
 4. **Every stream follows one contract.** A stream module declares:
    - a fixed stream name;
    - a schema with its own ID and version, and with each field's name, type and unit;
@@ -115,19 +115,19 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
 
    It implements start, stop, sampling and health counters. Adding a sensor means adding one class and its registry entry (section 4.6), with no change to the core or to the C interface. Schemas only grow: readers match fields by name, tolerate added fields, and fail loudly on a type change (Aria's DataLayout rule).
 5. **Every stream is optional; presets are tested starting points** (Aria's recording profiles). A recording records only the streams its config enables (section 4.6).
-   - The library ships named JSON presets built from the M0 measurements; each records which streams run, at what rate, resolution and encoding.
+   - The library ships named JSON presets (`registry/presets.json`); each records which streams run, with which options, and what was measured of it. None is measured as a preset yet.
    - Any other combination is allowed. It goes through the dependency resolver, the budget check and the conflict check, and is marked as untested until a device run measures it.
-   - The manifest stores the preset name and the fully resolved config. The health check confirms the recorded streams match the preset.
-   - A change mid-session (for example, exposure) is journalled as a new config event with its `t_ns`.
+   - The file stores the preset name and the fully resolved config (`config_json`). Not built: a health check that compares the recorded streams with the preset.
+   - A change mid-session (for example, exposure) is to be journalled as a new config event with its `t_ns`. Nothing changes mid-session yet.
 6. **The library owns the sensors.** Apps read live samples from it instead of opening the eye tracker or the camera themselves. That leaves one reader per sensor, and conflicts are checked in one place.
-7. **Apps log through the same pipe.** Marks, spans and custom tabular streams go through the same clock and writers.
+7. **Apps log through the same pipe.** Marks and spans go through the same clock and writers. Custom tabular streams are not built.
 8. **Valid flags per field, and where each value came from** (Aria).
    - Every eye field gets its own valid flag, and ML2's raw confidence is kept as is.
-   - The manifest says whether each field is measured, derived, a constant, or not produced. The measured table for SDK 2.6.0 is in `docs/measurements/device-feasibility.md`.
+   - Which fields are measured, derived, constant or not produced is in the measured table for SDK 2.6.0 (`docs/measurements/device-feasibility.md`), not in the file; a `units_unverified` stream tag lists the fields whose units the SDK does not document.
    - Thresholds are applied offline, never at capture.
 9. **Fail loudly.**
-   - Each stream must pass a start check: permission granted, feature enabled, first sample within a timeout.
-   - Live counters (rate, gaps, duplicates, drops, write lag) are exposed to the app and written to the journal. The sample app shows them as a green, orange or red light per stream (Aria Studio does the same).
+   - Each stream reports its state: waiting for its first sample, running, lost (no sample for 2 s) or failed. A start check that refuses to start without a permission or a first sample is not built; `ml2rec check` fails a stream that recorded nothing.
+   - Live counters (rate, gaps, drops, the writer's backlog) are exposed to the app and written to the `stats` stream; duplicates are counted offline by `ml2rec check`. The sample app shows them as a green, orange or red light per stream (Aria Studio does the same).
    - A stream that goes silent raises a warning; it is never quietly empty.
    - The offline health check is part of the core (section 4.4).
 10. **Survive the device.**
@@ -136,23 +136,25 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
    - A pause or a loss of focus is a gap in the same file, not the end of the session: the time pairs are written at both ends, every video starts again with a keyframe, and a camera lost meanwhile is reopened. Taking the headset off while it stays awake is no gap: every stream goes on, and the calibration stream records the fit. A sleep of the headset ends the file, at once and without waiting for the cameras, and the file and `session.json` say so; with the session option `resume_after_sleep` the recording goes on in the next file of the folder (decision 16).
    - A stop waits at most 2 s for the cameras to close: after a sleep the mixed reality camera took 7.9 s. One still closing is noted in the events stream, and the next camera to open waits for it.
    - After a crash, VRS rebuilds the missing index by scanning and reports a truncated last record. VRS's auto-chunking splits files every N GB.
-   - A `Discard()` call deletes the session in progress. It is the counterpart of Aria's privacy switch.
+   - `DiscardAsync()` deletes the recording, in progress or stopped. It is the counterpart of Aria's privacy switch.
 
 ### 4.2 Device side (Unity package)
 
+As built, in the namespace `Ml2Rec` (`docs/api/csharp.md`):
+
 | Component | Job |
 |---|---|
-| `Clock` | Conversions to `t_ns`; the time-pair stream (1 Hz anchors in v1); per-frame Unity ↔ MONOTONIC tuple |
-| `Session` | Start, stop and discard; folder, manifest, journal; lifecycle (pause, focus, headset removal); crash recovery |
-| `RecordingConfig`, resolver | Presets, the builder and JSON; what a config records, checked against the registry (section 4.6) |
-| `Streams` | Start checks, budget check, health counters |
-| `Calibration` | A manifest block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size). RGB intrinsics and pose also go per frame, because they change frame to frame |
-| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, encoders (hardware `AMediaCodec` if available, libjpeg-turbo, zstd), and native capture for high-bandwidth streams (section 4.5). C# reaches it through a thin `extern "C"` shim for configuration and control; per Unity frame, one call records that frame and makes no runtime call; image and audio buffers go native to native, never through C# |
-| `Events` API | `Mark(name, payload)`, `BeginSpan(name, payload)` / `EndSpan`, `RegisterStream(schema)` for app-defined tables. Trials are spans the app defines; the library doesn't know what a trial is |
-| Live access | Low-rate streams: `TryGetLatest(out T)` (a struct copy with no allocation), a per-frame event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for RGB CV when MR is not recorded; the app may own Main instead, and then the library records CV only (decision 7) |
-| Stream modules | One per row of the section 2 table |
-| Optional modules (separate assemblies) | Gaze validation tasks (V1–V3, section 5); remote console; an LSL link. Each is its own decision |
-| Sample app | A bare recorder scene: pick a preset, start, stop, discard, see the per-stream health lights. It doubles as the test bed |
+| `Recorder` | One recording: consent, tags, configuration, start (into a session folder or a path), stop, discard; events; live gaze and frames; stream stats and the writer's health. After a sleep with `resume_after_sleep`, the next file of the folder |
+| `RecorderDriver` | The `MonoBehaviour` that calls `Recorder.WriteFrame` once per frame, passes on pauses, resumes and focus changes, keeps the headset awake while recording, and stops at quit; raises `GazeArrived`, `StreamChanged` and `EndedBySleep` |
+| `RecordingConfig`, `ResolvedConfig`, `RecordingConfigAsset`, resolver | Presets, the builder, JSON and the Inspector asset; what a config records, checked against the registry (section 4.6) |
+| `Ml2RecFeature` | The OpenXR feature that hands the runtime to the native core and asks for the extensions it needs |
+| `Clock`, `WorldSpace`, `Coordinates`, `Permissions` | The recording's clock and the predicted display time; Unity positions into `world`; Unity and OpenXR axes; runtime permissions |
+| Native core (`libml2rec.so`) | C++: the VRS writer (vrslib cross-compiled for Android x86-64), per-stream bounded queues, the hardware H.265 encoder (`AMediaCodec`), and native capture: Camera2, the headset IMU (`ASensorManager`), and the OpenXR streams through the handed-over runtime (section 4.5). The time pairs and the Unity frame ↔ MONOTONIC tuple are written here. C# reaches it through a thin `extern "C"` shim (`docs/api/c.md`); per Unity frame, one call records that frame and makes no runtime call; image buffers go native to native, never through C# |
+| Events API | `Mark(name, payload, t_ns)`, `BeginSpan` / `EndSpan`. Trials are spans the app defines; the library doesn't know what a trial is |
+| Live access | `TryGetLatestGaze` (a struct copy with no allocation), the `GazeArrived` event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for RGB CV when MR is not recorded; the app may own Main instead, and then the library records CV only (decision 7) |
+| Recorder sample | A recorder on a world-space panel: pick a preset or a config asset, start, stop, discard, see the per-stream health lights; also driven over adb (`Samples~/Recorder`) |
+
+Not built: `RegisterStream(schema)` for app-defined tables; a calibration block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size), which only sensors with a fixed calibration need, since RGB intrinsics and pose go per frame; start checks and a budget check that refuse a start; the optional modules (gaze validation tasks, section 5; a remote console; an LSL link), each its own decision; stream modules for the rest of the section 2 table.
 
 ### 4.3 Session: one VRS file plus derived folders
 
@@ -162,20 +164,20 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
   recording_2.vrs   after a sleep of the headset, with resume_after_sleep: the recording goes on here
   session.json      sidecar for listing sessions without opening VRS: versions, preset, and each file's
                     streams, counters and status
-  derived/<product>/            written offline: health check, re-located gaze, renders; each with summary.json
-                                (version, PASS/WARN/FAIL, warnings), as in Aria's MPS outputs
+  derived/<product>/            written offline, as in Aria's MPS outputs: check/ (summary.json with the
+                                version, PASS/WARN/FAIL and the messages; drops.csv) and tables/
 ```
 
 This is the Aria pilot dataset's pattern: one raw recording, then one folder per derived product, each keyed by the same device-time column.
 
 **How the old manifest maps onto VRS.**
-- **File tags:** device serial; OS, SDK, library and app versions; preset name and resolved config; consent flags; `device_type = "MagicLeap2"`.
-- **Stream tags:** each stream's label, timestamp meaning, time offset, field provenance and calibration.
+- **File tags:** device id; OS, Unity, library and app versions; the requested and the resolved config, with the preset name; consent and protocol; `device_type = "MagicLeap2"` (`docs/format.md` lists them all). The SDK version is not tagged.
+- **Stream tags:** each stream's label, source clock and, where it helps, timestamp meaning, raw clock, frames and fields whose units are unverified. A time offset, field provenance and calibration per stream are not built.
 - **Configuration records:** sensor settings. A change mid-session becomes a new configuration record.
 - **The journal** becomes an event stream.
 
 **Record formats** follow VRS RecordFormat:
-- each record is a sequence of content blocks: `data_layout`, then `image/jpg`, `image/png`, `image/raw`, `image/video` or `audio` (Opus);
+- each record is a sequence of content blocks: `data_layout`, then `image/jpg`, `image/png`, `image/raw`, `image/video` or `audio` (Opus). Built: `data_layout`, and `image/video` for RGB;
 - image size and pixel format come from VRS's DataLayout Conventions fields in the configuration record;
 - record time is `t_ns` (MONOTONIC) in seconds.
 
@@ -190,29 +192,31 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 
 | ML2 stream | VRS stream class (ID), flavor | Record format | Layout |
 |---|---|---|---|
-| RGB CV | `RgbCameraRecordableClass` (214-1), `magicleap2/rgb_cv` | data_layout + image/video (H.265) | `ImageConfig`, `ImageData`: capture, raw and arrival times, exposure, key frame, per-frame intrinsics and distortion, `T_mlworld_camera`, the head pose in `world` and in `mlworld` at the exposure time (decision 18) |
-| MR composite | `RgbCameraRecordableClass` (214-2), `magicleap2/rgb_mr` | same | same |
-| World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/video or image/raw grey8 | image layouts plus exposure stream index (M3) |
-| Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | image layouts (M3) |
-| Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | image layouts plus range mode (M3) |
-| IMU, magnetometer | `SlamImuData` (1202-1), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; raw sensor time kept; an IMU batch's record time is its newest sample's (decision 22) (IMU in M1, magnetometer in M2) |
-| Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (M3) |
-| Eye gaze | `GazeRecordableClass` (373-1), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
-| Gaze behaviour | `GazeRecordableClass` (373-2), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
-| Head pose | `PoseRecordableClass` (371-1), `magicleap2/head` | data_layout | `HeadPose`: `T_world_head` at evenly spaced past times, velocities, OpenXR location flags |
-| Rendered pose (off by default) | `PoseRecordableClass` (371-2), `magicleap2/rendered` | data_layout | `RenderedPose`: the views the app submitted to `xrEndFrame` |
-| Hands | `PoseRecordableClass` (371), `magicleap2/hand` | data_layout | 26 joint poses, radii, validity (M2) |
-| Controller | `ControllerRecordableClass` (305) | data_layout | (M2) |
-| Face blend shapes | class to choose in M2 | data_layout | (M2) |
-| Battery, temperature | `BatteryRecordableClass`, `TemperatureRecordableClass` | data_layout | unfilled fields NaN (M1) |
+| RGB CV | `RgbCameraRecordableClass` (214-n), `magicleap2/rgb_cv` | data_layout + image/video (H.265) | `ImageConfig`, `ImageData`: capture, raw and arrival times, exposure, key frame, per-frame intrinsics and distortion, `T_mlworld_camera`, the head pose in `world` and in `mlworld` at the exposure time (decision 18) |
+| MR composite | `RgbCameraRecordableClass` (214-n), `magicleap2/rgb_mr` | same | same |
+| World cameras ×3 | `SlamCameraData` (1201-1..3) | data_layout + image/video or image/raw grey8 | image layouts plus exposure stream index (not built) |
+| Eye cameras ×4 | `EyeCameraRecordableClass` (211-1..4) | data_layout + image/raw grey8 | image layouts (not built) |
+| Depth, confidence, flags | `DepthCameraRecordableClass` (209-1..3; sibling streams with identical timestamps) | data_layout + image/png grey16 mm, or image/raw | image layouts plus range mode (not built) |
+| IMU, magnetometer | `SlamImuData` (1202-n), `SlamMagnetometerData` (1203-1) | data_layout | m/s², rad/s, tesla; raw sensor time kept; an IMU batch's record time is its newest sample's (decision 22). The magnetometer is not built |
+| Microphones | `StereoAudioRecordableClass` (231-1) | data_layout + audio (Opus) | per-block capture time and sample index (not built) |
+| Eye gaze | `GazeRecordableClass` (373-n), `magicleap2/eye_gaze` | data_layout | `EyeGaze`: tracker and query times; combined gaze, left and right eye poses with confidence; openness, eye-in-skull position and pupil diameter per eye; fixation point; the gaze in the world |
+| Gaze behaviour | `GazeRecordableClass` (373-n), `magicleap2/gaze_behavior` | data_layout | `GazeBehavior` |
+| Head pose | `PoseRecordableClass` (371-n), `magicleap2/head` | data_layout | `HeadPose`: `T_world_head` at evenly spaced past times, velocities, OpenXR location flags |
+| Rendered pose (off by default) | `PoseRecordableClass` (371-n), `magicleap2/rendered` | data_layout | `RenderedPose`: the views the app submitted to `xrEndFrame` |
+| Hands | `PoseRecordableClass` (371), `magicleap2/hand` | data_layout | 26 joint poses, radii, validity (not built) |
+| Controller | `ControllerRecordableClass` (305) | data_layout | (not built) |
+| Face blend shapes | class to choose | data_layout | (not built) |
+| Device status | `EventRecordableClass` (320-n), `magicleap2/device_status` | data_layout | `DeviceStatus`: battery, thermal status, dimmer, free storage; NaN or -1 where the device says nothing |
 | Time pairs | `TimeRecordableClass` (285-n, one per domain), `magicleap2/time` | data_layout | `TimeSyncConfig` (domain), `TimeSyncData` (`monotonic_timestamp_ns`, `domain_timestamp_ns`) |
-| Mesh | `MeshRecordableClass` (374) | data_layout + custom (PLY bytes) | (M2) |
-| Calibration and fit, markers, anchors, localization | `EventRecordableClass` (320) / `PoseRecordableClass`, own flavors | data_layout | (M1, M2) |
-| Unity frame timing, stats, app marks and spans, app streams | `EventRecordableClass` (320), `ml2rec/unity_frame`, `ml2rec/stats`, own flavors | data_layout | `UnityFrame`, `Stats`; app streams through `ManualDataLayout` |
+| Mesh | `MeshRecordableClass` (374) | data_layout + custom (PLY bytes) | (not built) |
+| Calibration and fit | `EventRecordableClass` (320-n), `magicleap2/calibration` | data_layout | `Calibration` |
+| The `world` space and the app's space in it | `EventRecordableClass` (320-n), `ml2rec/world_space` | data_layout | `WorldSpace` (decision 21) |
+| Markers, anchors, localization | `EventRecordableClass` (320) / `PoseRecordableClass`, own flavors | data_layout | (not built) |
+| Unity frame timing, stats, app marks and spans | `EventRecordableClass` (320-n), `ml2rec/unity_frame`, `ml2rec/stats`, `ml2rec/events` | data_layout | `UnityFrame`, `Stats`, `Event`. App streams through `ManualDataLayout` are not built |
 
 **What stays ours, and why:**
 - **Honest device type.** `device_type` stays `MagicLeap2`, and no flavor claims an Aria device.
-- **Calibration** goes in our own tag (`ml2_calib_json`) plus per-frame fields, because ML2's RGB intrinsics change frame to frame.
+- **Calibration:** ML2's RGB intrinsics change frame to frame, so they are per-frame fields. A tag of our own (`ml2_calib_json`) for sensors with a fixed calibration is not built.
 
 **Conventions:**
 - Transforms are named `T_a_b`, mapping b into a.
@@ -226,36 +230,33 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
 - **Reader:** built on pyvrs. The API is modelled on projectaria_tools' data provider:
   - `get(stream, t_ns, domain, BEFORE | AFTER | CLOSEST)`, with Aria's defined behaviour before the first sample and after the last;
   - `iter_all()` returns every stream in `t_ns` order, with options to trim the start and end, subsample, and pick streams;
-  - typed getters, with interpolating getters beside the nearest-sample ones;
-  - `sample.t(domain)` for monotonic, boottime, xr, unity, utc, receipt, and later `sync:<peer>`;
-  - one table per stream, with Parquet export.
+  - one table per stream, with CSV, npz and Parquet export, and interpolation of any column to other times (`ml2rec.sync`);
+  - `sample.t(domain)` for monotonic, boottime, xr, unity and utc; later `sync:<peer>`. A receipt-time domain is not built;
+  - a session folder that went on after a sleep reads as one timeline (`ml2rec.Session`).
 - **Sync:** resample any stream onto another's timestamps. Continuous signals are interpolated (rotations by slerp), discrete ones use as-of lookup. Other domains convert through the time-pair stream.
 - **Geometry:**
-  - camera models: radial-tangential pinhole for RGB and depth, fisheye for the world cameras;
+  - camera models: radial-tangential pinhole for RGB (built), and later for depth, fisheye for the world cameras;
   - `project()` returns NaN plus a flag when a point falls outside the image or field of view, as Aria's does;
-  - calibration queried by time with the same BEFORE/CLOSEST options;
+  - the RGB camera's model per frame, since its intrinsics change;
   - pose chains;
-  - gaze ray intersection with the mesh or depth;
-  - projection into any camera.
-- **Health check, part of the core:** `mlsession check <dir>`, modelled on Aria's VRS health check.
+  - the gaze point in the RGB videos, at the vergence distance (built, not yet verified on the headset); gaze ray intersection with the mesh or depth comes with those streams.
+- **Health check, part of the core:** `ml2rec check <recording or folder>`, modelled on Aria's VRS health check.
   - **Thresholds:** named, versioned JSON threshold sets; exit codes 0 PASS, 1 WARN, 2 FAIL.
   - **Drops and timing:**
     - expected count measured from the first sample;
     - a drop is a gap more than 1.2× the period;
-    - a time error is a sample more than ±10% off its expected time;
-    - also the longest run of consecutive drops, and start and end offsets.
+    - a rate more than ±10% off the nominal one is an error;
+    - samples missing at the start and the end, and samples whose times are far from when the core got them.
   - **Short clips:** looser bands for sessions under 60 s.
   - **Expected gaps** are counted separately from drops: the app's pauses and losses of focus, the eye tracker's samples while the headset is off the head (where its unusable gaze is not judged either), the sleeps between the files of a session, start-up.
   - **ML2 additions:**
     - gaze duplicates, because the API returns only the latest sample;
     - clock-anchor residuals;
-    - write lag;
-    - recorded streams vs the preset.
-  - **Output:** each drop is listed in a CSV.
-  - **Gaze:** accuracy and precision, when the validation module ran.
-- **Viewer:** Rerun, written new for this project, with Aria-style options (`--streams`, `--subsample`, `--skip-begin/end`). It shows gaze reprojected on images, 1D plots, and a 3D view of the head path, gaze rays, mesh and sensor frames. Each MP4 export writes a frame-to-`t_ns` table.
+    - write lag.
+  - Not built: a comparison of the recorded streams with the preset, and gaze accuracy and precision from the validation module.
+  - **Output:** `summary.json`, and each gap in `drops.csv`.
+- **Viewer:** Rerun, written new for this project, with Aria-style options (`--streams`, `--subsample`, `--skip-begin/end`). It shows gaze reprojected on images, 1D plots, and a 3D view of the head path, gaze rays, the rendered views and the cameras; the mesh comes with its stream. Each MP4 export (`ml2rec export-mp4`) writes a frame-to-`t_ns` table.
 - **Later, if needed:**
-  - a host-side VRS export using pyvrs;
   - an EgoBlur pass on RGB and world frames before data is shared.
 
 ### 4.5 Performance (a hard requirement)
@@ -293,15 +294,15 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
    - `ASensorManager` for the IMU and the other Android sensors.
 6. **Never block a sensor callback.** Each stream has a bounded queue; when it is full, the frame is dropped and counted, and the count feeds the health check.
 7. **Every preset is measured on the device.**
-   - Measured: CPU per core, main-thread time, app frame rate, temperature over 30 min, write MB/s, queue depth, drops.
+   - Measured: CPU per core, main-thread time, app frame rate, temperature over 30 min, write MB/s, queue depth, drops. No preset is measured yet.
    - Before a release, the default preset (`cv_mr`, the heaviest in v0.1) must hold its frame rate with no recorder drops for 30 min. The other presets ship on their shorter runs. Each preset file says what was measured, and for how long (decision 19).
 
-**Background recording: agreed direction** (2026-11-30; not implemented; built first in v0.1, decision 20). Each step's details are settled when it is built. The recorder runs behind the main app, so it aims for few wakeups, few copies and no runtime calls on the main thread, without lowering its own quality.
+**Background recording** (direction agreed 2026-11-30, built, decision 20). Each step's details are settled when it is built. The recorder runs behind the main app, so it aims for few wakeups, few copies and no runtime calls on the main thread, without lowering its own quality.
 
 - **Sampler thread** for polled and queryable streams (gaze, head pose): wakes every 2 ms while the eye tracker is recorded, whatever else is, so that the recorded rate is the tracker's (revised 2026-12-01). Sleeping until the next sample is due was built, measured (table below) and removed: it saved 2 % of one core.
 - **Sensor thread** for pushed sensors (headset IMU and the other Android sensors): writes batches.
 - **Drain threads** for encoded video, and their own threads for blocking image sensors and audio.
-- **Pose threads,** one per video stream (2026-12-02, on trial): each looks up its frames' camera and head poses at their exposure times, which the runtime answers up to 400 ms back. A lookup on the callback thread could stall it past the drain's 200 ms wait for capture metadata, and the frame was lost.
+- **Pose threads,** one per video stream (2026-12-02; on the desk on 2026-12-03 they gave the same poses as the lookup on the callback, each ready before the encoder took its frame: `docs/measurements/desk-2026-12-03.md`; a worn run is still to come): each looks up its frames' camera and head poses at their exposure times, which the runtime answers up to 400 ms back. A lookup on the callback thread could stall it past the drain's 200 ms wait for capture metadata, and the frame was lost.
   - The camera's callback hands the metadata to the matcher at once, and queues the frame's times and the epoch of `world` for the pose thread (lock-free, 8 frames).
   - The drain thread never waits for the poses: a frame whose poses are not looked up when it is written, or that found the queue full, has NaN poses. A pose in `world` is NaN too if `world` changed (a new OpenXR session, a recentre) after the frame arrived; replacing the app's space changes nothing.
   - At stop the log counts each outcome: queue full, not ready, `world` unknown, Magic Leap failed, space changed.
@@ -368,7 +369,7 @@ Open: whether a Unity frame's recorded display time is one frame early; whether 
 3. **A keyframe at every start.**
    - Request a sync frame (`request-sync`) at session start, after resume, and after any reconfiguration, so no frame depends on one from before a gap.
    - Each record carries its keyframe timestamp and index, so readers decode from the right keyframe.
-4. **Tile only simultaneous frames.**
+4. **Tile only simultaneous frames** (no stream is tiled yet).
    - Cameras are packed into one encoded image only when their capture times agree within a set tolerance (for example 1 ms).
    - Each tile keeps its own capture time in the data layout.
    - Otherwise the streams get separate sessions or another encoder.
@@ -385,7 +386,9 @@ Open: whether a Unity frame's recorded display time is one frame early; whether 
 - every raw copy matches its own decoded frame by image similarity, and not a neighbour;
 - the decoded timecode agrees with the capture `t_ns` within one display frame.
 
-**The session budget.** Sessions, not pixels, are the scarce resource, and ML2's own MR capture or Device Stream may take one. The preset check counts sessions before start. A 30 fps layout that fits 4 × 1080p + 1 × 4K:
+It passed for CV on the headset on 2026-11-29 and again on 2026-12-03 (`tools/device/frame_accuracy.py`; `docs/measurements/`). MR frames have no raw copy to compare with.
+
+**The session budget.** Sessions, not pixels, are the scarce resource, and ML2's own MR capture or Device Stream may take one. The resolved configuration counts its sessions (`ResolvedConfig.EncoderSessions`); nothing refuses a start over the budget yet. Only sessions 1 and 4 below are built. A 30 fps layout that fits 4 × 1080p + 1 × 4K:
 
 | Session | Content | Pixels |
 |---|---|---|
@@ -404,12 +407,12 @@ Tiling is allowed only for frames captured at the same instant. Each tile keeps 
   - pyvrs 1.2.2 returns `image/video` blocks as encoded bytes (checked in M0), so the Python reader decodes them with PyAV.
 - **The encoder is chosen per stream from device measurements** (M0 for the v0.1 streams, M2 and M3 for the rest). The options, in order:
   1. AMD hardware H.265 (`image/video`), within the session budget. H.264 is not recorded for now (2026-11-29): it is larger at the same quality, and its encoder leaves the colours unspecified;
-  2. libjpeg-turbo on a worker thread, for low-rate or overflow streams;
-  3. raw + zstd.
+  2. libjpeg-turbo on a worker thread, for low-rate or overflow streams (not built);
+  3. raw + zstd (not built).
 
   Depth always stays lossless (16-bit PNG, or raw + zstd).
 
-**Audio: Opus, encoded in software in the native core** (settled 2026-11-29: no PCM; a fast software encoder is acceptable).
+**Audio: Opus, encoded in software in the native core** (settled 2026-11-29: no PCM; a fast software encoder is acceptable). Not built.
 - **Why Opus.** VRS has `AudioFormat::OPUS` (`vrs/RecordFormat.h`) and ships an Opus compression handler: `vrs/utils/AudioBlockOpus.cpp`, a libopus multistream encoder, VBR, 96 kb/s by default. Aria Gen 2 stores its microphones as Opus in the same layout. So it is the one compressed format that VRS, vrsplayer, pyvrs and projectaria_tools all decode. AAC or FLAC would need a custom content block that none of them can play.
 - **How.**
   - libopus (BSD, plain C, built for real-time voice on phones) is cross-compiled into `libml2rec.so`.
@@ -447,7 +450,7 @@ The Inspector shows, live:
 - the resolved stream list;
 - the outputs this config supports;
 - missing requirements and conflicts;
-- the budget: encoder sessions, MB/s, GB/h, and the measured CPU cost if the combination has been tested.
+- the budget: encoder sessions, MB/s and GB/h, estimated from the registry. A measured CPU cost is not shown: no combination is measured yet.
 
 **The registry** is one hand-written JSON file, `registry/registry.json` (decision 17). It describes every stream and every output. Each package ships a copy of it and of `registry/presets.json`; tests fail if a copy differs from the source, or if a native stream class disagrees with its entry.
 
@@ -472,7 +475,7 @@ An output has `needs` and `improved_by`. The registry lists what can be recorded
 **Three kinds of dependency**, declared in that registry, which both the Unity package and the Python package read, so the two sides can't disagree:
 1. **Stream requirements** (capture time): a stream can't be recorded correctly without something else. RGB frame pose needs Perception Snapshots and the Unbounded tracking origin. Gaze in world coordinates needs head pose. MR composite needs Main owned by the library (decision 7).
 2. **Output needs** (offline): a derived product needs certain streams and fields.
-3. **Enhancers:** optional streams that improve an output. Mesh or depth gives a true projection depth for gaze in RGB; without them the vergence point is used within ~1 m, and farther samples are flagged.
+3. **Enhancers:** optional streams that improve an output (`improved_by`). Mesh or depth would give a true projection depth for gaze in RGB; neither is built, so the vergence point is used, and samples beyond ~1 m are flagged. No output has an enhancer in the registry yet.
 
 **Capture-time data can't be recovered offline.** Examples: the camera pose per frame (`GetFramePose` only reaches about 500 ms back), per-frame intrinsics, and exposure-centre timestamps. When a wanted output needs one of them, it is recorded.
 
@@ -486,6 +489,8 @@ An output has `needs` and `improved_by`. The registry lists what can be recorded
 | Live frame leases | RGB CV recorded by the library, MR not recorded (decision 7) | — | — |
 | Health check | whatever was recorded | — | — |
 
+The registry lists the first three; live frames are an option of `rgb_cv`, and the health check needs nothing.
+
 **The resolver** runs in the Inspector, at session start and in Python. It is one small function over the registry, written once in C# and once in Python. One shared file of cases (a config in; the resolved config or an error out) runs in both test suites, so the two cannot drift apart (decision 17).
 - **Adds non-sensitive requirements automatically** and says why, for example "head pose added: needed by gaze ray in world". This covers settings and metadata such as frame pose, intrinsics and clock anchors.
 - **Never auto-enables a sensitive stream** (RGB or MR video, the eye tracker, eye images, audio). The config fails with a fix hint instead, so turning on a camera or microphone is always explicit (decision 15).
@@ -497,8 +502,8 @@ An output has `needs` and `improved_by`. The registry lists what can be recorded
 ## 5. Validity: what the library guarantees, and what studies add
 
 **Recorded automatically for every session:**
-- device serial and every software version;
-- per sample: raw source time, `t_ns`, receipt time, a duplicate flag, and every field the API returns;
+- the device id (Unity's `deviceUniqueIdentifier`), and the OS, Unity, app and library versions;
+- per sample: raw source time, `t_ns`, and every field the API returns; arrival times for video and the IMU;
 - per frame: exposure-centre time where available, camera pose at that time, full intrinsics and distortion, exposure and gain, SDK frame number, and a clean image with no overlay;
 - the calibration and fit timeline;
 - dimmer value, battery and temperature;
@@ -510,7 +515,7 @@ An output has `needs` and `improved_by`. The registry lists what can be recorded
 - room lux and eyewear;
 - consent and ethics.
 
-**Gaze validation module.** These defaults come from the gaze-data validity review; each study fixes its own thresholds before its first session.
+**Gaze validation module** (not built). These are starting defaults; each study fixes its own thresholds before its first session.
 - **Tasks:**
   - V1: 13-point head-locked grid over ±15° × ±10° at 1.5–2 m; 2 s per point, analysing 0.5–1.5 s.
   - V2: 9 points on a physical ArUco board at each depth used.
@@ -555,7 +560,7 @@ ml2rec/
   README.md
   docs/design.md            this design, as the source of truth from 2026-11-29
   registry/                 every stream and output, the presets, and the cases the resolvers share
-  unity/                    Unity package (Packages/) and the sample recorder app; apps add the package by git URL with ?path=
+  unity/                    Unity package (Packages/), its recorder sample and the device test app; apps add the package by path
   native/                   libml2rec.so: VRS writer, encoders, queues, native capture, the C shim
   python/                   the ml2rec package: reader, sync, geometry, check, viewer
 ```
@@ -626,7 +631,7 @@ Open decisions show the current recommendation in brackets.
 10. **Control and monitoring.** **Settled 2026-11-29: the host app and adb in v0.1.**
    - **The host app** drives the API: start, stop, discard, preset choice.
    - **The sample app** puts the same controls on the headset, with a green, orange or red health light per stream.
-   - **adb:** a broadcast intent (`adb shell am broadcast -a <package>.START|STOP ...`) controls recording without a UI, for scripted bench and M0 measurement runs.
+   - **adb:** the recorder sample takes broadcasts (`adb shell am broadcast -a io.github.frostyalien.ml2rec.COMMAND --es ml2rec_cmd start ...`), which do not pause the app as a second `am start` would; the device test app takes intent extras. Both serve scripted bench and measurement runs (`tools/device/README.md`).
    - **A remote console** (a laptop dashboard over Wi-Fi with live health and multi-device control) comes in M4, alongside external sync.
 11. **Optional modules.** **Settled 2026-11-29:**
    - **The health check (`ml2rec check`) is core**, and ships in v0.1.
@@ -634,7 +639,7 @@ Open decisions show the current recommendation in brackets.
    - **The remote console and external sync** also come in M4 (decisions 9 and 10).
 12. **Privacy defaults.** **Settled 2026-11-29, for v0.1:**
    - **A required consent tag.** The app sets `consent` (`obtained` or `not_required`) and a `protocol_id` before start, or the start check fails. Each study makes the call explicitly; the library never assumes it.
-   - **`Discard()`** deletes the session in progress (Aria's privacy-switch behaviour).
+   - **`DiscardAsync()`** deletes the recording, in progress or stopped (Aria's privacy-switch behaviour).
    - **A recording indicator for the wearer** in the sample app. Whether ML2 has a bystander-facing recording light is [unverified], so bystander notice is part of each study's protocol.
    - **Sensitive later-tier streams are off by default:** eye images and audio must be enabled explicitly in a preset.
    - **EgoBlur comes later (M2):** an `ml2rec blur` command (EgoBlur Gen 2, Apache-2.0) blurs faces and licence plates in RGB and world-camera frames before data is shared. Its accuracy on ML2 imagery is [unverified] and gets checked then.
@@ -659,7 +664,7 @@ Open decisions show the current recommendation in brackets.
    - Every video frame also records the head pose in both frames at its exposure time, so the link is known per frame and survives a recentre or a tracking jump.
    - Fallback, if Magic Leap's pose call does not answer for past times: one link per second as its own small stream.
    - Rejected: solving the link offline from head motion, which fails when the wearer sits still.
-19. **Which presets get the long run.** **Settled 2026-11-30:** only the default preset needs the 30-minute run before a release (section 4.5, rule 7). v0.1 ships four presets: `cv_mr` (default), `cv_only`, `cv_only_live` (if live frames ship) and `gaze_only`. The headset IMU is on in all four.
+19. **Which presets get the long run.** **Settled 2026-11-30:** only the default preset needs the 30-minute run before a release (section 4.5, rule 7). v0.1 ships four presets: `cv_mr` (default), `cv_only`, `cv_only_live` (if live frames ship) and `gaze_only`. The headset IMU is on in all four. Built: three; live frames are the `rgb_cv` option `live_frame_interval_frames`, with no preset of their own.
 20. **Order of work for v0.1.** **Settled 2026-11-30.** The background-recording restructure (decision 16, section 4.5) is built first, in four steps, each measured on the headset before the next:
    - lifecycle and a bounded writer backlog;
    - the sampler thread, with head pose off the main thread;
@@ -667,7 +672,7 @@ Open decisions show the current recommendation in brackets.
    - the longer encoder wait.
 
    The registry, presets, events and the other v0.1 work follow. Image sensors, audio and the remaining streams keep their later milestones.
-21. **The `world` space: OpenXR everywhere.** **Direction settled 2026-12-01.** Built 2026-12-03, tested against a fake runtime only. Still to check on the headset: which space the runtime makes (Unbounded with the extension, Local without), what a recentre announces (its type, time and link) and what poses near it look like, whether an app's space and `world` stay fixed to each other between changes, and whether each frame's link between `world` and `mlworld` holds while the head moves.
+21. **The `world` space: OpenXR everywhere.** **Direction settled 2026-12-01.** Built 2026-12-03. On the headset, on the desk, `world` was UNBOUNDED (`docs/measurements/desk-2026-12-03.md`). Still to check on the headset: what a recentre announces (its type, time and link) and what poses near it look like, whether an app's space and `world` stay fixed to each other between changes, and whether each frame's link between `world` and `mlworld` holds while the head moves.
    - `world` is an OpenXR reference space that the library creates itself: Unbounded if the runtime offers it, else Local. The file says which one.
    - The app's space is recorded as a transform to `world`, at the start and at every change, and every change event of `world` itself (a recentre) is recorded too. Data an app logged in Unity coordinates outside the API can then still be converted offline.
    - Unity coordinates are converted in one place (Unity world, to tracking space through the XR Origin, to OpenXR axes, to `world`): `WorldSpace.TryFromUnity`, which apps call before they record a position. Nothing is stored in Unity axes.
