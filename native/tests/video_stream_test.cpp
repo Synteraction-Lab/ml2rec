@@ -161,5 +161,19 @@ TEST_F(VideoStreamTest, FramesCapturedBeforeTheSessionAreNotWritten) {
   EXPECT_EQ(stream_.counters().framesDropped, 3u);
 }
 
+TEST_F(VideoStreamTest, AFrameWithoutCaptureTimeIsDroppedWithoutAdvancingLastTime) {
+  EXPECT_TRUE(offer(0, true));
+  const std::vector<uint8_t> nal = {0, 0, 0, 1, static_cast<uint8_t>(1 << 1), 1};
+  FrameMeta missing;
+  missing.captureTNs = 0;
+  const int64_t pts1Us = (t0_ + 33333333LL) / 1000;
+  EXPECT_EQ(stream_.writeEncoded(nal.data(), nal.size(), false, pts1Us, missing),
+            ML2REC_ERR_INVALID_ARG);
+  EXPECT_FALSE(offer(2, false));  // group ended until keyframe
+  EXPECT_TRUE(offer(3, true));    // next keyframe is accepted at normal monotonic time
+  EXPECT_EQ(stream_.counters().framesDropped, 2u);
+  EXPECT_EQ(stream_.counters().framesWritten, 2u);
+}
+
 }  // namespace
 }  // namespace ml2rec

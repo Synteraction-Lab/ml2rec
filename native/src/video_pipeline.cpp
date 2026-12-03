@@ -223,7 +223,7 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
                 FrameMeta requested = meta;
                 requestPoses(ptsUs, &requested);
                 matcher_.captured(ptsUs, requested);
-                if (live_ != nullptr) {
+                if (live_ != nullptr && meta.captureTNs != 0) {
                   live_->captured(meta, XrReader::get().spaceEpoch());
                 }
               },

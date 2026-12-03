@@ -61,6 +61,7 @@ class Camera2Source : public Camera {
   ACameraCaptureSession* session_ = nullptr;
 
   int32_t timestampSource_ = 0;  // ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE
+  bool missingExposureLogged_ = false;
   ACameraDevice_StateCallbacks deviceCallbacks_{};
   ACameraCaptureSession_stateCallbacks sessionCallbacks_{};
   ACameraCaptureSession_captureCallbacks captureCallbacks_{};
@@ -331,12 +332,18 @@ void Camera2Source::handleResult(const ACameraMetadata* result) {
     meta.captureMlTimeNs = centreMlTime;  // the pipeline looks up the poses at it
   }
   if (meta.captureTNs == 0) {
-    // No vendor time: the sensor timestamp, BOOTTIME-based when the source is REALTIME.
+    // Only REALTIME sensor timestamps have a known clock domain (BOOTTIME -> MONOTONIC).
+    // ML2 reports UNKNOWN (raw MLTime): never store it as MONOTONIC; leave captureTNs = 0
+    // so the matcher pairs the PTS without waiting and writeEncoded drops it and requests a keyframe.
     meta.captureTimeSource = layout::CaptureTimeSource::kSensorTimestamp;
     meta.captureMlTimeNs = 0;
-    meta.captureTNs = timestampSource_ == ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
-                          ? boottimeToMonotonicNs(sensorTs)
-                          : sensorTs;
+    if (timestampSource_ == ACAMERA_SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME) {
+      meta.captureTNs = boottimeToMonotonicNs(sensorTs);
+    } else if (!missingExposureLogged_) {
+      missingExposureLogged_ = true;
+      LOGW("%s: camera missing CentreOfExposure with UNKNOWN sensor clock; dropping frame",
+           mr_ ? "rgb_mr" : "rgb_cv");
+    }
   }
   if (find(result, mr_ ? kTagMrIntrinsics : kTagCvIntrinsics, 12, &e)) {
     // One set of 12 per configured stream; pick the one matching our size.
