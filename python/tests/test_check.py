@@ -1074,3 +1074,30 @@ def test_a_recording_that_a_sleep_ended_warns_and_is_whole(synthetic, monkeypatc
     )
     assert found.status == "WARN"
     assert not any(m.startswith("FAIL") for m in found.messages)
+
+
+@pytest.mark.parametrize("in_the_pause", [True, False])
+def test_imu_samples_missing_in_a_pause_are_an_expected_gap(synthetic, monkeypatch, in_the_pause):
+    """The IMU's gaps are measured in MLTime, here 8 s ahead of the recording's clock, which the
+    pause is on."""
+    pause = pause_of(synthetic)
+    shift = 0 if in_the_pause else -1_300_000_000  # as long, earlier, outside every gap
+    dropped = []
+
+    def edit(t):
+        first = np.array([v[0] for v in t["capture_timestamp_ns"]])
+        last = np.array([v[-1] for v in t["capture_timestamp_ns"]])
+        gone = (first > pause.begin_ns + shift) & (last < pause.end_ns + shift)
+        sizes = np.array([len(v) for v in t["capture_timestamp_ns"]])
+        dropped.append(int(sizes[gone].sum()))
+        ahead = np.array([v + 8_000_000_000 for v in t["capture_mltime_ns"]], dtype=object)
+        return keep({**t, "capture_mltime_ns": ahead}, ~gone)
+
+    with_table(monkeypatch, GYROSCOPE, edit)
+    with_written(monkeypatch, GYROSCOPE, lambda n: n - dropped[-1])
+    r = result(synthetic, GYROSCOPE)
+    assert dropped[-1] > 100
+    if in_the_pause:
+        assert (r.gap_drops, r.expected_gaps) == (0, 1), r.messages
+    else:
+        assert r.gap_drops > 100 and r.expected_gaps == 0

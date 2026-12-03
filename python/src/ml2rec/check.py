@@ -472,7 +472,8 @@ def check_stream(
     if label in IRREGULAR:
         return r
     rate = _nominal_rate(rec, label)
-    # What gaps and order are judged on.
+    # What gaps and order are judged on; `mono`, the same samples on the recording's clock, which
+    # the intervals that excuse a gap are on.
     steady, repeats = t, 0
     if s.is_imu and imu.records:
         if imu.problem:
@@ -506,8 +507,10 @@ def check_stream(
         r.out_of_order = int(np.sum(np.diff(t) < 0))
     if r.out_of_order:
         r.flag("FAIL", f"{r.out_of_order} samples out of time order")
+    mono = t
     if label.startswith("time_"):
-        steady = steady[~_gap_pairs(rec, steady)]
+        kept = ~_gap_pairs(rec, steady)
+        steady, mono = steady[kept], mono[kept]
     unique, first = np.unique(steady, return_index=True)
     r.unique_samples = len(unique)
     if len(unique) < len(steady):
@@ -519,7 +522,8 @@ def check_stream(
         period = 1e9 / rate
         gaps = np.diff(unique)
         factor = thresholds.get("gap_factor_by_stream", {}).get(label, thresholds["gap_factor"])
-        covered = covered_ns(unique[:-1], unique[1:], cover)
+        at = mono[first]
+        covered = covered_ns(at[:-1], at[1:], cover)
         explained = (gaps > factor * period) & (covered > 0)
         r.expected_gaps = int(np.sum(explained))
         r.expected_gap_s = float(np.sum(covered[explained])) * 1e-9
@@ -529,7 +533,6 @@ def check_stream(
         long = unexplained > factor * period
         missing = np.rint(unexplained / period).astype(np.int64) - 1
         r.gap_drops = int(np.sum(missing[long]))
-        at = t[first]
         r.gaps = [
             Gap(int(at[i]), int(at[i + 1]), int(missing[i]))
             for i in np.flatnonzero(long & (missing > 0))
