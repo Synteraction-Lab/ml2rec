@@ -572,7 +572,8 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
   return true;
 }
 
-bool XrReader::readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out) {
+bool XrReader::readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out,
+                                int64_t afterXrTime) {
   std::shared_lock<std::shared_mutex> lock(handles_);
   std::lock_guard<std::mutex> eyeLock(eyeMutex_);
   Impl& x = *impl();
@@ -588,8 +589,12 @@ bool XrReader::readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out) 
   if (XR_FAILED(out->result)) {
     return true;
   }
-  out->valid = data.valid == XR_TRUE;
   out->xrTime = data.time;
+  if (afterXrTime > 0 && data.time - afterXrTime < kSameSampleNs) {
+    // The runtime repeats the last behaviour across 2 ms polls; skip both OpenXR conversions.
+    return true;
+  }
+  out->valid = data.valid == XR_TRUE;
   out->tNs = toMonotonicNs(data.time);
   out->type = static_cast<uint32_t>(data.gazeBehaviourType);
   out->onsetTNs = toMonotonicNs(data.onsetTime);

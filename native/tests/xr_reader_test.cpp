@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "fake_openxr.h"
+#include "manual_clock.h"
 
 namespace ml2rec {
 namespace {
@@ -52,6 +53,34 @@ TEST(XrReader, AnotherAppSpaceIsNotAnotherSession) {
   const uint64_t before = XrReader::get().generation();
   fake_xr::setHandles(0x2, 0x44);
   EXPECT_EQ(XrReader::get().generation(), before);
+}
+
+TEST(XrReader, SkipsTimeConversionsForRepeatedGazeBehavior) {
+  ManualClock clock;
+  fake_xr::install();
+  // Step into the start of a 60 Hz tracker period so a +2 ms repeat stays on the same sample.
+  clock.advanceMs(2);
+  XrReader& xr = XrReader::get();
+  const uint64_t gen = xr.generation();
+  XrGazeBehaviorSample first;
+  fake_xr::gTimeToTimespecCalls = 0;
+  ASSERT_TRUE(xr.readGazeBehavior(gen, &first, 0));
+  EXPECT_GT(first.tNs, 0);
+  EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 2);
+
+  // Same tracker sample on a 2 ms repeat poll skips both conversions.
+  clock.advanceMs(2);
+  XrGazeBehaviorSample repeated;
+  ASSERT_TRUE(xr.readGazeBehavior(gen, &repeated, first.xrTime));
+  EXPECT_EQ(repeated.tNs, 0);
+  EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 2);
+
+  // Next tracker sample converts both time and onsetTime again.
+  clock.advanceMs(20);
+  XrGazeBehaviorSample next;
+  ASSERT_TRUE(xr.readGazeBehavior(gen, &next, first.xrTime));
+  EXPECT_GT(next.tNs, first.tNs);
+  EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 4);
 }
 
 }  // namespace

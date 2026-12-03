@@ -87,5 +87,40 @@ TEST(EyeSampling, ReadsABehaviorThatComesLate) {
   }
 }
 
+TEST(EyeSampling, DeduplicatesGazeBehaviorBeforeTimeConversionAndRetriesFailure) {
+  ManualClock clock;
+  fake_xr::install();
+  const std::string path =
+      ::testing::TempDir() + "ml2rec_eye_dedup" + std::to_string(getpid()) + ".vrs";
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().xr(kBehavior).apply(s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(2);
+  // Advance past initial pre-start latency, fail one poll's conversion, then run 1 s.
+  clock.advanceMs(100);
+  fake_xr::gTimeToTimespecFails = true;
+  clock.advanceMs(2);
+  fake_xr::gTimeToTimespecFails = false;
+  fake_xr::gTimeToTimespecCalls = 0;
+  clock.advanceMs(1000);
+  const int calls = fake_xr::gTimeToTimespecCalls.load();
+  ASSERT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_session_destroy(s);
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path), 0);
+  int behavior = 0;
+  for (const auto& rec : reader.getIndex()) {
+    if (rec.recordType == vrs::Record::Type::DATA &&
+        reader.getFlavor(rec.streamId) == "magicleap2/gaze_behavior") {
+      ++behavior;
+    }
+  }
+  std::remove(path.c_str());
+  // ~60 unique samples over 1 s (~2 conversions each) rather than ~500 polls * 2 = 1000.
+  EXPECT_LT(calls, 160);
+  EXPECT_GE(behavior, 58);
+}
+
 }  // namespace
 }  // namespace ml2rec

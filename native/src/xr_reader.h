@@ -151,7 +151,9 @@ class XrReader {
   int64_t latestGazeXrTime(uint64_t generation, int64_t xrTime);
   // Each returns false when OpenXR or the eye tracker is not ready yet.
   bool readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out);
-  bool readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out);
+  // If `afterXrTime` is positive and the tracker returns the same sample (within kSameSampleNs),
+  // skips both OpenXR time conversions and leaves `out->tNs` zero.
+  bool readGazeBehavior(uint64_t generation, XrGazeBehaviorSample* out, int64_t afterXrTime = 0);
   bool readHead(uint64_t generation, int64_t xrTime, XrHeadSample* out);
   // The head's pose in `world` at a time on CLOCK_MONOTONIC; unknown unless it was tracked.
   Pose headPoseAt(int64_t tNs);

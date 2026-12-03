@@ -174,7 +174,7 @@ int64_t GazeBehaviorStream::sample(const SampleTime& now) {
   XrReader& xr = XrReader::get();
   XrGazeBehaviorSample sample;
   newer_.follow(now.generation);
-  if (xr.readGazeBehavior(now.generation, &sample) && now.generation == xr.generation()) {
+  if (xr.readGazeBehavior(now.generation, &sample, newer_.last) && now.generation == xr.generation()) {
     write(sample);
   }
   return now.tNs + kEyePollNs;

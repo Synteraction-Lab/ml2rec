@@ -198,8 +198,12 @@ inline XrResult XRAPI_CALL locateSpace(XrSpace space, XrSpace base, XrTime t,
   return XR_SUCCESS;
 }
 
+inline std::atomic<int> gTimeToTimespecCalls{0};
+inline std::atomic<bool> gTimeToTimespecFails{false};
 inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
   countCall();
+  ++gTimeToTimespecCalls;
+  if (gTimeToTimespecFails) return XR_ERROR_TIME_INVALID;
   const int64_t ns = t - gXrOffsetNs;
   ts->tv_sec = ns / 1000000000LL;
   ts->tv_nsec = ns % 1000000000LL;
@@ -479,6 +483,8 @@ inline void changeCalibration(XrEyeCalibrationStatusML calibration) {
 // Hooks the fake runtime through ml2rec, as the C# feature does, and hands over the handles.
 // Returns the hooked xrWaitFrame, which a test calls once per frame.
 inline PFN_xrWaitFrame install() {
+  gTimeToTimespecCalls = 0;
+  gTimeToTimespecFails = false;
   auto hooked = reinterpret_cast<PFN_xrGetInstanceProcAddr>(
       ml2rec_xr_hook_get_instance_proc_addr(reinterpret_cast<void*>(&getInstanceProcAddr)));
   PFN_xrVoidFunction wait = nullptr;
