@@ -43,6 +43,9 @@ constexpr int32_t kBitrateModeVbr = 1;
 
 }  // namespace
 
+void holdSurface(void* surface) { ANativeWindow_acquire(static_cast<ANativeWindow*>(surface)); }
+void releaseSurface(void* surface) { ANativeWindow_release(static_cast<ANativeWindow*>(surface)); }
+
 std::unique_ptr<Encoder> createEncoder() { return std::make_unique<MediaCodecEncoder>(); }
 
 MediaCodecEncoder::~MediaCodecEncoder() {

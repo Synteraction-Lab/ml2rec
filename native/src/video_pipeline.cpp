@@ -96,8 +96,9 @@ void VideoPipeline::startCamera() {
   if (!waitForClosingCameras(stopping_)) {
     return;
   }
-  camera_ = createCamera(*listener_, cfg_);
-  if (camera_->start(encoder_->inputSurface()) != ML2REC_OK) {
+  void* surface = encoder_->inputSurface();
+  camera_ = std::make_unique<SurfaceHoldingCamera>(createCamera(*listener_, cfg_), surface);
+  if (camera_->start(surface) != ML2REC_OK) {
     stream_.fail();
     camera_->stop();  // what it opened is free for others now, not at the stop
     camera_.reset();

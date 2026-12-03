@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -64,9 +65,12 @@ void waitOnOwnThread(int64_t ns) {
   }
 }
 
-// What the camera draws into. It outlives both sides, so a late frame is a violation, not a crash.
-struct Surface {
+// What the camera draws into. It outlives both sides, so a late frame, or a camera that closes on a
+// freed surface, is a violation, not a crash. Open while anyone holds it; the encoder holds it until
+// it is freed.
+struct Surface : std::enable_shared_from_this<Surface> {
   std::mutex mutex;
+  int holds = 1;
   bool open = true;
   std::deque<int64_t> ptsUs;
   bool ended = false;
@@ -74,13 +78,26 @@ struct Surface {
   ml2rec::StopEvent outputChanged;  // set when there is something to take out
 };
 
+void hold(Surface* s, int change) {
+  std::lock_guard<std::mutex> lock(s->mutex);
+  s->holds += change;
+  if (s->holds < 0) ++gViolations;
+  if (s->holds <= 0) s->open = false;
+}
+
+// Never freed, as no camera that closes late outlives them.
+std::shared_ptr<Surface> newSurface() {
+  static auto* surfaces = new std::vector<std::shared_ptr<Surface>>;
+  auto s = std::make_shared<Surface>();
+  std::lock_guard<std::mutex> lock(gMutex);
+  surfaces->push_back(s);
+  return s;
+}
+
 class FakeEncoder : public ml2rec::Encoder {
  public:
   ~FakeEncoder() override {
-    {
-      std::lock_guard<std::mutex> lock(surface_->mutex);
-      surface_->open = false;
-    }
+    hold(surface_.get(), -1);
     event(kind_, "encoder freed");
   }
 
@@ -92,7 +109,7 @@ class FakeEncoder : public ml2rec::Encoder {
     return ML2REC_OK;
   }
   std::string name() const override { return "fake.hevc.encoder"; }
-  void* inputSurface() const override { return const_cast<std::shared_ptr<Surface>*>(&surface_); }
+  void* inputSurface() const override { return surface_.get(); }
   void requestSync() override {
     if (gaveOutput_ && options().syncRequestThrows) throw std::runtime_error("sync request");
     std::lock_guard<std::mutex> lock(surface_->mutex);
@@ -173,7 +190,7 @@ class FakeEncoder : public ml2rec::Encoder {
   int gop_ = 30;
   int sinceKey_ = 1 << 20;  // the first frame is a keyframe
   std::atomic<bool> gaveOutput_{false};
-  std::shared_ptr<Surface> surface_ = std::make_shared<Surface>();
+  std::shared_ptr<Surface> surface_ = newSurface();
   std::vector<uint8_t> data_;
 };
 
@@ -287,7 +304,7 @@ class FakeCamera : public ml2rec::Camera {
 
   int start(void* surface) override {
     event(config_.kind, "camera opening");
-    surface_ = *static_cast<std::shared_ptr<Surface>*>(surface);
+    surface_ = static_cast<Surface*>(surface)->shared_from_this();
     waitOnOwnThread(options_.cameraOpenNs);
     if (options_.cameraThrows) throw std::runtime_error("camera");
     if (options_.cameraOpenFails) {
@@ -308,6 +325,11 @@ class FakeCamera : public ml2rec::Camera {
       thread_.join();
     }
     waitOnOwnThread(options_.cameraCloseNs);
+    if (surface_) {
+      // Closing frees the camera's output on the surface, as Camera2's does.
+      std::lock_guard<std::mutex> lock(surface_->mutex);
+      if (!surface_->open) ++gViolations;
+    }
     event(config_.kind, "camera closed");
   }
 
@@ -406,6 +428,9 @@ bool installed() {
 }  // namespace fake_video
 
 namespace ml2rec {
+
+void holdSurface(void* surface) { fake_video::hold(static_cast<fake_video::Surface*>(surface), 1); }
+void releaseSurface(void* surface) { fake_video::hold(static_cast<fake_video::Surface*>(surface), -1); }
 
 std::unique_ptr<Encoder> createEncoder() {
   return fake_video::installed() ? std::make_unique<fake_video::FakeEncoder>() : nullptr;

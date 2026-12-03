@@ -9,6 +9,8 @@ namespace ml2rec {
 DeviceStatus readDeviceStatus() { return {}; }
 void setAndroidContext(void*, void*) {}
 
+void holdSurface(void*) {}
+void releaseSurface(void*) {}
 std::unique_ptr<Encoder> createEncoder() { return nullptr; }
 std::unique_ptr<Camera> createCamera(CameraListener&, const VideoConfig&) { return nullptr; }
 std::unique_ptr<Camera> createFrameReader(FrameReaderListener&, const VideoConfig&) { return nullptr; }

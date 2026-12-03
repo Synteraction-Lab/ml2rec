@@ -38,6 +38,29 @@ class GatedCameraListener : public CameraListener {
   CallGate gate_;
 };
 
+// A camera that holds the encoder's surface until it is freed: when a stop does not wait for it to
+// close, the encoder, and its hold, may go first.
+class SurfaceHoldingCamera : public Camera {
+ public:
+  SurfaceHoldingCamera(std::unique_ptr<Camera> camera, void* surface)
+      : camera_(std::move(camera)), surface_(surface) {
+    holdSurface(surface_);
+  }
+  ~SurfaceHoldingCamera() override {
+    camera_.reset();
+    releaseSurface(surface_);
+  }
+  SurfaceHoldingCamera(const SurfaceHoldingCamera&) = delete;
+  SurfaceHoldingCamera& operator=(const SurfaceHoldingCamera&) = delete;
+
+  int start(void*) override { return camera_->start(surface_); }
+  void stop() override { camera_->stop(); }
+
+ private:
+  std::unique_ptr<Camera> camera_;
+  void* surface_;
+};
+
 // A camera being closed on its own thread.
 class ClosingCamera {
  public:

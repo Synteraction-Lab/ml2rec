@@ -402,6 +402,8 @@ TEST_F(VideoPipeline, AStopAfterASleepDoesNotWaitForTheCameras) {
   ASSERT_EQ(notes.size(), 2u);
   EXPECT_EQ(notes[0].second, "{\"stream\": \"rgb_cv\", \"waited_s\": 0.000}");
   finishClosing(clock);
+  // The encoders went first; the cameras closed on surfaces they still held.
+  EXPECT_EQ(fake_video::violations(), 0);
 }
 
 TEST_F(VideoPipeline, ACameraOpensOnceTheOneBeforeHasClosed) {

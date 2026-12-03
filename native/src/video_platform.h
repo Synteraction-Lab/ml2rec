@@ -82,6 +82,11 @@ class FrameReaderListener {
   virtual void onReaderFailed() = 0;
 };
 
+// An encoder's input surface lives while anyone holds it; the encoder holds it until it is freed.
+// A camera closing on its own thread may still use it after that.
+void holdSurface(void* surface);
+void releaseSurface(void* surface);
+
 // Null where there is none.
 std::unique_ptr<Encoder> createEncoder();
 std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig& config);
