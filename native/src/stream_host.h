@@ -1,4 +1,6 @@
-// What drives a stream that has no thread of its own.
+// The session as a stream sees it (StreamHost), and two of the ways a stream without a thread of
+// its own is driven: once a second on the housekeeping thread (Ticked), or every Unity frame
+// (FrameDriven). The third, a poll when the stream asks for it, is Sampled, in sampler.h.
 #pragma once
 
 #include <cstdint>
