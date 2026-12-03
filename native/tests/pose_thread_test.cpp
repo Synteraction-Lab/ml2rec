@@ -349,6 +349,51 @@ TEST(PoseWorker, TakesOnlyTheFramesOwnResult) {
             ml2rec::mlHeadPose(t + 1000 + fake_video::kMlTimeOffsetNs).orientation.y);
 }
 
+// In real time. A frame whose lookup is under way when it is written waits for it.
+TEST(PoseWorker, WaitsBrieflyForALookupUnderWay) {
+  fake_video::Options options;
+  options.poseLookupNs = 3000000;
+  fake_video::Install fakes(options);
+  fake_xr::install();
+  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
+  worker.start();
+  const uint64_t epoch = ml2rec::XrReader::get().spaceEpoch();
+  ml2rec::FramePoses p;
+  for (int64_t pts = 1; pts <= 20; ++pts) {
+    const int64_t t = ml2rec::monotonicNs();
+    ASSERT_TRUE(worker.request(pts, t, t + fake_video::kMlTimeOffsetNs, epoch));
+    EXPECT_TRUE(worker.take(pts, &p)) << pts;
+  }
+  worker.stop();
+  EXPECT_EQ(worker.counts().notReady, 0u);
+}
+
+// In real time. Once a wait was in vain, the frames after it do not wait, until a result comes.
+TEST(PoseWorker, AStalledLookupMakesOneFrameWait) {
+  fake_video::Options options;
+  options.poseLookupNs = 300000000;
+  fake_video::Install fakes(options);
+  fake_xr::install();
+  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
+  worker.start();
+  const int64_t t = ml2rec::monotonicNs();
+  const uint64_t epoch = ml2rec::XrReader::get().spaceEpoch();
+  for (int64_t pts = 1; pts <= 3; ++pts) {
+    ASSERT_TRUE(worker.request(pts, t + pts, t + pts + fake_video::kMlTimeOffsetNs, epoch));
+  }
+  ml2rec::FramePoses p;
+  const auto took = [&](int64_t pts) {
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(worker.take(pts, &p));
+    return std::chrono::steady_clock::now() - start;
+  };
+  EXPECT_GE(took(1), 9ms);
+  EXPECT_LT(took(2), 2ms);
+  EXPECT_LT(took(3), 2ms);
+  worker.stop();
+  EXPECT_EQ(worker.counts().notReady, 3u);
+}
+
 // The pose thread fails its stream only.
 TEST_F(PoseThread, AFailingLookupFailsTheVideoOnly) {
   fake_video::Options options;

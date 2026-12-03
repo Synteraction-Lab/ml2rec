@@ -306,7 +306,7 @@ void VideoPipeline::drainLoop() {
     } else if (size > 0) {
       FrameMeta meta;
       if (matcher_.take(out.ptsUs, &meta, metaWait)) {
-        addPoses(out.ptsUs, &meta);  // what is ready: the frame never waits for its poses
+        addPoses(out.ptsUs, &meta);  // waits briefly for a lookup under way
         stream_.writeEncoded(data, size, out.keyframe, out.ptsUs, meta);
       } else {
         stream_.encodedFrameLost();

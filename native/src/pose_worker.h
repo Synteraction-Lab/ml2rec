@@ -53,8 +53,9 @@ class PoseWorker {
   // One producer, such as a camera's callback thread: never waits, locks or allocates. False if
   // the queue is full; the frame then gets no poses.
   bool request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch);
-  // One consumer; never waits. The poses of a requested frame, if they have been looked up. Results
-  // of the frames before it are dropped, and a result that comes later is never taken.
+  // One consumer, not a callback thread. The poses of a requested frame, if they have been looked
+  // up; waits up to 10 ms for them unless the last such wait was in vain. Results of the frames
+  // before it are dropped, and a result that comes later is never taken.
   bool take(int64_t ptsUs, FramePoses* out);
 
   PoseCounts counts() const;
@@ -76,10 +77,13 @@ class PoseWorker {
   std::function<void()> failed_;
   // About 270 ms of frames at 30 fps: the runtime answers for times up to 400 ms back.
   SpscQueue<Request, 8> requests_;
+  std::mutex wakeMutex_;
+  MonotonicCondition requested_;  // with wakeMutex_
   std::mutex mutex_;
-  MonotonicCondition requested_;  // signalled without mutex_, which request() must not take
+  MonotonicCondition looked_;  // with mutex_: a result came, or the worker stops
   FixedQueue<Result, 32> results_;  // guarded by mutex_
   int64_t lastTakenPtsUs_ = INT64_MIN;  // guarded by mutex_
+  bool stalled_ = false;  // guarded by mutex_: the last wait for a result was in vain
   std::atomic<bool> closed_{false};
   std::atomic<bool> stopping_{false};
   std::atomic<uint64_t> queueFull_{0}, notReady_{0}, worldUnknown_{0}, mlFailed_{0},
