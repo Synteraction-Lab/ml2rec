@@ -1,4 +1,4 @@
-#include "camera_closer.h"
+#include "camera_rig.h"
 
 #include <algorithm>
 #include <atomic>

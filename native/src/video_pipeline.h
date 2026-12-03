@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 
-#include "camera_closer.h"
+#include "camera_rig.h"
 #include "frame_matcher.h"
 #include "live_frames.h"
 #include "ml2rec/ml2rec.h"

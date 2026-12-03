@@ -44,7 +44,7 @@ set(ML2REC_SOURCES
   src/device_status.cpp
   src/config.cpp
   src/sampler.cpp
-  src/camera_closer.cpp
+  src/camera_rig.cpp
   src/session.cpp
   src/stream_classes.cpp
   src/streams.cpp

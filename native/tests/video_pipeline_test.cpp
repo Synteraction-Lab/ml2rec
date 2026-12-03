@@ -15,7 +15,7 @@
 #include <vrs/RecordFileReader.h>
 #include <vrs/RecordFormatStreamPlayer.h>
 
-#include "camera_closer.h"
+#include "camera_rig.h"
 #include "fake_openxr.h"
 #include "fake_video.h"
 #include "manual_clock.h"
