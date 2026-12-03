@@ -73,13 +73,13 @@ them changes nothing measurable.
 
 | Label | Stream ID | Flavor | Configuration | Data |
 |---|---|---|---|---|
-| `eye_gaze` | 373-1 | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
-| `gaze_behavior` | 373-2 | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
-| `head_pose` | 371-1 | `magicleap2/head` | `HeadPoseConfig` | `HeadPose` |
+| `eye_gaze` | 373-n | `magicleap2/eye_gaze` | `EyeGazeConfig` | `EyeGaze` |
+| `gaze_behavior` | 373-n | `magicleap2/gaze_behavior` | none | `GazeBehavior` |
+| `head_pose` | 371-n | `magicleap2/head` | `HeadPoseConfig` | `HeadPose` |
 | `rendered_pose` | 371-n | `magicleap2/rendered` | none | `RenderedPose` (only if asked for) |
 | `rgb_cv`, `rgb_mr` | 214-n | `magicleap2/rgb_cv`, `magicleap2/rgb_mr` | `ImageConfig` | `ImageData` + `image/video` (H.265, Annex-B; keyframes start with their parameter sets; camera frames are full range BT.601, 0-255, cropped to the picture size, and H.265 streams are labelled so) |
 | `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | 1202-n | `magicleap2/<label>` | `ImuConfig` | `ImuAccelerometer` or `ImuGyroscope`, one record for the samples that arrived together |
-| `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` (once a second, and when the app pauses and resumes) |
+| `time_<DOMAIN>` | 285-n | `magicleap2/time` | `TimeSyncConfig` | `TimeSyncData` (once a second; all but `time_UNITY_REALTIME` also when the app pauses and resumes) |
 | `unity_frame` | 320-n | `ml2rec/unity_frame` | none | `UnityFrame` |
 | `calibration` | 320-n | `magicleap2/calibration` | none | `Calibration` (one when the recording starts, then one for each change) |
 | `world_space` | 320-n | `ml2rec/world_space` | none | `WorldSpace` (when the recording starts, then for each change) |
@@ -125,8 +125,8 @@ their `label`.
 | `frame_number` | uint64 |  |
 | `exposure_duration_s` | float64 |  |
 | `gain` | float64 |  |
-| `image_key_frame_timestamp` | float64 |  |
-| `image_key_frame_index` | uint32 |  |
+| `image_key_frame_timestamp` | float64 | The record time, in seconds, of the keyframe this frame decodes from. |
+| `image_key_frame_index` | uint32 | Frames since that keyframe: 0 on a keyframe. |
 | `encoder_pts_us` | int64 |  |
 | `intrinsics_valid` | bool |  |
 | `intrinsics_image_size_px` | float32[2] |  |
@@ -202,7 +202,7 @@ their `label`.
 | `capture_timestamp_ns` | int64 |  |
 | `xr_time_ns` | int64 |  |
 | `valid` | bool |  |
-| `behavior_type` | uint8 | ML GazeBehaviorType |
+| `behavior_type` | uint8 | 0 unknown, 1 eyes closed, 2 blink, 3 left blink, 4 right blink, 5 fixation, 6 pursuit, 7 saccade (`XrEyeTrackerGazeBehaviorTypeML`) |
 | `onset_timestamp_ns` | int64 |  |
 | `duration_s` | float64 |  |
 | `meta_valid` | bool |  |
