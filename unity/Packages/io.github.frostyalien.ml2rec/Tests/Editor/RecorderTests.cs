@@ -341,6 +341,29 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void ASpanBegunBeforeASleepCannotEndOneOfTheNextFile()
+        {
+            var first = new FakeSession { AsleepNs = 1_000_000_000 };
+            var second = new FakeSession();
+            var recorder = new Recorder(first, () => second);
+            recorder.SetConsent(Consent.Obtained, "p");
+            recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+            recorder.StartSession(root, "x");
+            long before = recorder.BeginSpan("trial");
+            recorder.Pause();
+            recorder.Resume();
+            Assert.IsTrue(recorder.Stopping.Wait(5000));
+            Assert.IsTrue(recorder.IsRunning);
+            long after = recorder.BeginSpan("trial");  // the same id in its own file
+            Assert.AreNotEqual(before, after);
+            Assert.Throws<ArgumentException>(() => recorder.EndSpan(before));
+            Assert.AreEqual(0, second.EndedSpans);
+            Assert.IsTrue(recorder.EndSpan(after));
+            Assert.AreEqual(1, second.EndedSpans);
+            recorder.Dispose();
+        }
+
+        [Test]
         public void ALiveFrameGoesBackToTheFileItCameFrom()
         {
             var first = new FakeSession { AsleepNs = 1_000_000_000, LiveFrames = true };
@@ -651,7 +674,14 @@ namespace Ml2Rec.Tests
             return Use();
         }
 
-        public int EndSpan(long id, string payloadJson, long tNs) => id == 1 ? Use() : (int)Status.InvalidArg;
+        public int EndedSpans;
+
+        public int EndSpan(long id, string payloadJson, long tNs)
+        {
+            if (id != 1) return (int)Status.InvalidArg;
+            ++EndedSpans;
+            return Use();
+        }
         public int NoteState(string name) => Use();
 
         // What Resume says the device slept.

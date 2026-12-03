@@ -363,7 +363,7 @@ As `ImuAccelerometer`.
 | `capture_timestamp_ns` | int64 | The event's time, as the app gave it: for something drawn, when it was shown. |
 | `write_timestamp_ns` | int64 | When it was written. |
 | `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`; `resume`, after a sleep with the payload `asleep_s`, how long the device slept; `focus_lost`, `focus_gained`), 4 what the recorder did: `camera_still_closing` (payload `stream` and `waited_s`) when a stop waited that long for a camera to close and closed the file without it; `camera_reopened` (payload `stream`) when a resume reopened a camera lost during the pause; `video_not_drained` (payload `stream`) when a stop gave up waiting for that video's encoder to end its stream, so its last frames were lost (and counted) |
-| `span_id` | int64 | Of a span, from 1; 0 for the others. A span without an end was open when the recording stopped. |
+| `span_id` | int64 | Of a span, from 1 in each file; 0 for the others. A span without an end was open when the recording stopped, or when a sleep ended its file. |
 | `name` | string | The end of a span has its span's name. |
 | `payload_json` | string | What the app passed: valid JSON (the core refuses anything else), or empty. |
 

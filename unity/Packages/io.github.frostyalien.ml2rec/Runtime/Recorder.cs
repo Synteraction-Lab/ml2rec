@@ -25,7 +25,7 @@ namespace Ml2Rec
         string configJson;
         bool resumeAfterSleep;
         string firstPath, path;
-        int files;
+        volatile int files;
         // The any-thread calls under way; Closed is added when Dispose begins, which then waits for them.
         int calls;
         const int Closed = int.MinValue;
@@ -226,14 +226,16 @@ namespace Ml2Rec
 
         /// <summary>
         /// Like Mark, for something that lasts. Returns the span, for EndSpan; 0 when not recording or when the
-        /// span is dropped, as Mark returns false, and also while 4096 spans are open.
+        /// span is dropped, as Mark returns false, and also while 4096 spans are open. The file's span_id is
+        /// its low 32 bits; the high ones number the file, after a sleep with ResumeAfterSleep.
         /// </summary>
         public long BeginSpan(string name, string payloadJson = null, long tNs = 0)
         {
             if (!Enter()) return 0;
             try
             {
-                return Event(native.BeginSpan(name, payloadJson, tNs, out long id)) ? id : 0;
+                int file = files;
+                return Event(native.BeginSpan(name, payloadJson, tNs, out long id)) ? (long)file << 32 | id : 0;
             }
             finally
             {
@@ -244,14 +246,16 @@ namespace Ml2Rec
         /// <summary>
         /// Ends a span. False when not recording, for span 0, which BeginSpan gives when not recording, and when
         /// the end is dropped as Mark's event is: the span then stays open. Throws an ArgumentException if the
-        /// span is not open, and for a payload or time as Mark does.
+        /// span is not open, a span begun in the file before a sleep included, and for a payload or time as Mark does.
         /// </summary>
         public bool EndSpan(long span, string payloadJson = null, long tNs = 0)
         {
             if (span == 0 || !Enter()) return false;
             try
             {
-                return Event(native.EndSpan(span, payloadJson, tNs));
+                if (span >> 32 != files)
+                    throw new ArgumentException("ml2rec event: the span was begun in the file before a sleep", nameof(span));
+                return Event(native.EndSpan(span & 0xFFFFFFFFL, payloadJson, tNs));
             }
             finally
             {
@@ -741,7 +745,7 @@ namespace Ml2Rec
         /// <summary>
         /// A sleep of the headset ended the recording: its file is closed, and says so. On the main thread, after the
         /// resume. A pause without a sleep is a gap in the same file instead. Without SleepEnd.Resumed the recorder has
-        /// stopped; with it, span ids start again in the next file, so spans begun before cannot be ended there.
+        /// stopped; with it, spans begun before stay open in the file before, and EndSpan refuses them.
         /// </summary>
         public event Action<SleepEnd> EndedBySleep;
 

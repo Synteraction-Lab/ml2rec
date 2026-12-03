@@ -179,10 +179,9 @@ Without `Resumed` the recorder has stopped: dispose it. Spans open at the sleep 
 With `RecordingConfig.ResumeAfterSleep()` (`"resume_after_sleep": true` in JSON, a checkbox in the
 Inspector) the recording goes on instead, in `recording_2.vrs` of the same folder, then `recording_3.vrs`
 and so on: the same configuration and tags, and the tag `continues_file` naming the file before.
-`end.Resumed` says whether it did. Its counters start again from zero, and so do span ids: a span begun
-before the sleep stays open in the file before, and its id means nothing in the next file. Do not end it
-there: `EndSpan` throws `ArgumentException` for an id that is not open, and, once spans have begun in
-the new file, the same number may be one of them. Begin such spans again after the resume.
+`end.Resumed` says whether it did. Its counters start again from zero, and so do the file's span ids. A
+span begun before the sleep stays open in the file before: `EndSpan` throws `ArgumentException` for it,
+and no span of the next file is ended by mistake. Begin such spans again after the resume.
 A stop, discard, quit or `Dispose` while the sleep's file is still closing ends the recording there: the
 next file does not go on, or, if it had just started, is stopped at once.
 
