@@ -39,6 +39,7 @@ typedef struct ml2rec_session ml2rec_session;
 /* ---- Library ---------------------------------------------------------------------------- */
 
 ML2REC_API uint32_t ml2rec_abi_version(void);
+/* The library's version, as the file tag ml2rec_version has it. */
 ML2REC_API const char* ml2rec_version_string(void);
 /* Message for the last error on the calling thread; valid until the next call on that thread. */
 ML2REC_API const char* ml2rec_last_error(void);
@@ -54,8 +55,10 @@ enum ml2rec_struct_id {
   ML2REC_STRUCT_LIVE_FRAME = 9,
   ML2REC_STRUCT_LIVE_FRAME_STATS = 10,
 };
+/* The size of a struct of this ABI, for a mirror of it to check its own; 0 for an unknown id. */
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t struct_id);
 
+/* Now, in nanoseconds: on CLOCK_MONOTONIC, the recording's clock, on CLOCK_BOOTTIME, and in UTC. */
 ML2REC_API int64_t ml2rec_clock_monotonic_ns(void);
 ML2REC_API int64_t ml2rec_clock_boottime_ns(void);
 ML2REC_API int64_t ml2rec_clock_realtime_ns(void);
@@ -73,7 +76,9 @@ typedef struct ml2rec_xr_handles {
   uint64_t reserved;
 } ml2rec_xr_handles;
 
+/* Returns the runtime's own function if the hook cannot be made. */
 ML2REC_API void* ml2rec_xr_hook_get_instance_proc_addr(void* runtime_get_instance_proc_addr);
+/* The instance, session and app space, whenever one of them changes; 0 where there is none. */
 ML2REC_API int32_t ml2rec_xr_set_handles(const ml2rec_xr_handles* handles);
 /* Latest predicted display time seen by the hook, as XrTime and as t_ns (0 if unknown). */
 ML2REC_API int32_t ml2rec_xr_predicted_display_time(int64_t* out_xr_time, int64_t* out_t_ns);
@@ -88,11 +93,12 @@ ML2REC_API int32_t ml2rec_android_set_context(void* java_vm, void* context);
 
 /* ---- Session ------------------------------------------------------------------------------ */
 
+/* A new session, which records one file. */
 ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out_session);
 /* Stops the session first if it is running. No other call on the session may be running, not even a
  * stop, and none may follow: debug builds of the core abort if one is running. */
 ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
-/* File tags. Set before start. */
+/* File tags. Set before start: ERR_STATE from then on. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
 
 /* The streams to record, as JSON. Once, before start:
@@ -101,7 +107,11 @@ ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, co
  *
  * A stream is recorded if it has an entry, which gives every option the stream has (docs/design.md, section 4.6). Other
  * keys at the top level are not read. The whole document becomes the file tag config_json. A mistake is
- * ERR_INVALID_ARG, with the path of the key in ml2rec_last_error, and the call may be made again. */
+ * ERR_INVALID_ARG, with the path of the key in ml2rec_last_error, and the call may be made again.
+ *
+ * A video stream also takes "source", which the registry does not list, for callers of this ABI
+ * that bring their own frames: "camera2" (the default: the core opens the camera), "buffer" (raw
+ * frames, ml2rec_video_submit_frame) or "encoded" (encoded frames, ml2rec_video_write_encoded). */
 ML2REC_API int32_t ml2rec_session_configure(ml2rec_session* s, const char* json);
 
 /* Opens the file and starts the streams. One recording at a time: ERR_STATE, with no file, until
@@ -168,14 +178,15 @@ ML2REC_API int32_t ml2rec_session_note_state(ml2rec_session* s, const char* name
 
 /* ---- Pauses -------------------------------------------------------------------------------
  * The app paused, as Unity's OnApplicationPause(true) says: until the resume the recording has a
- * gap. The event `pause` and a time pair of every clock are written. ERR_STATE when not recording. */
+ * gap. The event `pause` and a time pair of every clock but Unity's are written. ERR_STATE when not
+ * recording. */
 ML2REC_API int32_t ml2rec_session_pause(ml2rec_session* s);
 /* The app resumed. *out_asleep_ns is how long the device slept since the pause, from the jump of
- * CLOCK_BOOTTIME against CLOCK_MONOTONIC, or 0 if it did not. The event `resume` (with the payload
- * {"asleep_s": ...} after a sleep) and a time pair of every clock are written, and every video asks
- * its encoder for a keyframe. Without a sleep, a camera lost during the pause is reopened in the
- * background, and its stream waits for frames again. Nothing happens without a pause before.
- * ERR_STATE when not recording. */
+ * CLOCK_BOOTTIME against CLOCK_MONOTONIC, or 0 if it did not (a jump under 0.1 s). The event
+ * `resume` (with the payload {"asleep_s": ...} after a sleep) and a time pair of every clock but
+ * Unity's are written, and every video asks its encoder for a keyframe. Without a sleep, a camera
+ * lost during the pause is reopened in the background, and its stream waits for frames again.
+ * Nothing happens without a pause before. ERR_STATE when not recording. */
 ML2REC_API int32_t ml2rec_session_resume(ml2rec_session* s, int64_t* out_asleep_ns);
 
 /* ---- Video input ------------------------------------------------------------------------- */
@@ -207,8 +218,11 @@ typedef struct ml2rec_image_frame {
   double gain;                  /* NaN if unknown */
 } ml2rec_image_frame;
 
-/* Called on the camera's thread. Copies the frame into an encoder input buffer and returns; if
- * none is free the frame is dropped and counted. */
+/* For a video stream with "source": "buffer" (ml2rec_session_configure); `stream` is its index,
+ * as in ml2rec_session_get_stats. Called on the camera's thread. Copies the frame into an encoder
+ * input buffer and returns; if none is free the frame is dropped and counted. ERR_STATE for a video
+ * stream with another source and when not recording, ERR_INVALID_ARG for a stream that is not a
+ * video. */
 ML2REC_API int32_t ml2rec_video_submit_frame(ml2rec_session* s, int32_t stream,
                                              const ml2rec_image_frame* frame);
 
@@ -221,6 +235,9 @@ typedef struct ml2rec_encoded_frame {
   uint32_t is_keyframe;
 } ml2rec_encoded_frame;
 
+/* Writes a frame the caller encoded, for a video stream with "source": "encoded". The frame's
+ * presentation time is capture_t_ns / 1000. ERR_INVALID_ARG for any other stream, ERR_STATE when
+ * not recording. */
 ML2REC_API int32_t ml2rec_video_write_encoded(ml2rec_session* s, int32_t stream,
                                               const ml2rec_encoded_frame* frame);
 
@@ -253,11 +270,13 @@ typedef struct ml2rec_health {
   uint32_t sync_failed;        /* 1 once a sync to the disk has failed: a power cut may lose data */
 } ml2rec_health;
 
-/* Every stream of the session, indexed 0 to count - 1, once it is configured. */
+/* Every stream of the session, indexed 0 to count - 1, once it is configured. 0 before. */
 ML2REC_API int32_t ml2rec_session_stream_count(ml2rec_session* s);
-/* Writes the stream's label and a terminating zero. ERR_INVALID_ARG if it does not fit. */
+/* Writes the stream's label and a terminating zero. ERR_INVALID_ARG if it does not fit, or for a
+ * stream out of range. */
 ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream, char* out,
                                                uint32_t capacity);
+/* Any thread, also after the stop, until destroy. ERR_INVALID_ARG for a stream out of range. */
 ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out_stats);
 
@@ -286,11 +305,12 @@ typedef struct ml2rec_gaze_sample {
   uint32_t confidence;           /* 0 low, 1 medium, 2 high */
 } ml2rec_gaze_sample;
 
-/* The newest sample. ERR_STATE if there is none yet, ERR_UNSUPPORTED if the gaze is not recorded. */
+/* The newest sample. ERR_STATE if there is none yet or when not recording, ERR_UNSUPPORTED if the
+ * gaze is not recorded. */
 ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sample* out);
-/* The gaze at a time in the last two seconds, between the samples around it. ERR_STATE if one of them is
- * missing or not valid: nothing is guessed. An openness or pupil diameter that is NaN in either
- * sample is NaN. */
+/* The gaze at a time in the last two seconds, between the samples around it. ERR_STATE if one of
+ * them is missing or not valid, and when not recording: nothing is guessed. An openness or pupil
+ * diameter that is NaN in either sample is NaN. ERR_UNSUPPORTED if the gaze is not recorded. */
 ML2REC_API int32_t ml2rec_session_gaze_at(ml2rec_session* s, int64_t t_ns, ml2rec_gaze_sample* out);
 
 /* ---- Live camera frames ----------------------------------------------------------------------
@@ -317,8 +337,9 @@ typedef struct ml2rec_live_frame {
   double gain;                   /* NaN if unknown */
   uint32_t pose_valid;           /* T_mlworld_camera */
   uint32_t reserved0;
-  /* As the recorded frame's poses, NaN where unknown. T_world_camera is derived from them: the camera in
-   * the app space that gaze uses. */
+  /* As the recorded frame's poses, NaN where unknown. T_world_camera is derived from them: the
+   * camera in `world`, the recording's own OpenXR space. The live gaze (ml2rec_gaze_sample) is in
+   * the app space instead; ml2rec_xr_world_from_app links the two. */
   float t_mlworld_camera_txyz_m[3];
   float t_mlworld_camera_qxyzw[4];
   float t_world_head_txyz_m[3];
@@ -341,7 +362,7 @@ typedef struct ml2rec_live_frame_stats {
  * keeps its frame's slot: with three older frames held, or all four, newer frames are skipped and
  * counted. ERR_UNSUPPORTED without live frames, ERR_STATE when not recording or before the first frame. */
 ML2REC_API int32_t ml2rec_session_acquire_live_frame(ml2rec_session* s, ml2rec_live_frame* out);
-/* ERR_INVALID_ARG for a lease that is not held. */
+/* ERR_INVALID_ARG for a lease that is not held, ERR_UNSUPPORTED without live frames. */
 ML2REC_API int32_t ml2rec_session_release_live_frame(ml2rec_session* s, uint64_t lease);
 /* Since the start. ERR_UNSUPPORTED without live frames. */
 ML2REC_API int32_t ml2rec_session_live_frame_stats(ml2rec_session* s, ml2rec_live_frame_stats* out);

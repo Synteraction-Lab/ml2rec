@@ -1,0 +1,83 @@
+# C ABI
+
+`native/include/ml2rec/ml2rec.h` is the interface of `libml2rec.so`, the native core. The Unity
+package calls it through `Ml2Rec.Native.NativeMethods`; most apps never use it directly. The header
+is the reference: every function and struct field has its comment there. This page says how it fits
+together.
+
+## Conventions
+
+- Every function returns `ML2REC_OK` (0) or a negative `ml2rec_status`, and never lets a C++
+  exception escape. `ml2rec_last_error()` holds the message of the last error on the calling thread.
+- `ML2REC_ERR_FULL` means there was no room: what was offered is dropped and counted in its stream's
+  stats.
+- Times are `int64_t` nanoseconds on CLOCK_MONOTONIC unless a name says otherwise.
+- Poses, positions and directions are in OpenXR's axes: x right, y up, z backwards.
+- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 5) and
+  `ml2rec_struct_size(id)` let a mirror check its layout at start-up.
+- The library exports only `ml2rec_*` functions.
+
+## Lifecycle of a session
+
+```c
+ml2rec_session* s;
+ml2rec_session_create(&s);
+ml2rec_session_set_tag(s, "protocol_id", "p01");          /* any tags, before start */
+ml2rec_session_configure(s, resolved_config_json);         /* once */
+ml2rec_session_start(s, "/path/recording.vrs");
+/* once per app frame, on the main thread: */
+ml2rec_session_write_frame(s, &frame_input);
+/* ... */
+ml2rec_session_stop(s);                                    /* or ml2rec_session_discard(s) */
+ml2rec_session_destroy(s);
+```
+
+- A session records one file. One recording runs at a time: a second start gives `ERR_STATE` until
+  the first one's stop has returned.
+- `ml2rec_session_configure` takes the resolved configuration as JSON
+  ([configuration reference](../configuration.md)). A mistake is `ERR_INVALID_ARG`, with the path of
+  the key in the error message.
+- `ml2rec_session_start` returns `ERR_UNSUPPORTED` if the device lacks what a stream needs; the
+  session keeps running. Cameras open in the background, so a camera that fails shows as
+  `ML2REC_STREAM_FAILED` in its stats, not in the return value.
+- `ml2rec_session_stop` takes most of a second with cameras, and waits at most 2 s for them. It may
+  run on any thread. `ERR_IO` if a write or a sync of the file failed.
+- `ml2rec_session_discard` deletes every part of the file, also after a stop.
+- `ml2rec_session_destroy` stops first if needed. No other call on the session may run during it or
+  after it.
+
+## Functions
+
+| Group | Functions | Notes |
+|---|---|---|
+| Library | `ml2rec_abi_version`, `ml2rec_version_string`, `ml2rec_last_error`, `ml2rec_struct_size` | |
+| Clocks | `ml2rec_clock_monotonic_ns`, `ml2rec_clock_boottime_ns`, `ml2rec_clock_realtime_ns` | Now on each clock. |
+| OpenXR | `ml2rec_xr_hook_get_instance_proc_addr`, `ml2rec_xr_set_handles`, `ml2rec_xr_predicted_display_time`, `ml2rec_xr_world_from_app` | The C# OpenXR feature hands the runtime over, so the core reads the eye tracker and head pose itself. `ml2rec_xr_world_from_app` gives `T_world_app`, the app's space in `world`. |
+| Android | `ml2rec_android_set_context` | The Java VM and a Context, for the device status. Once. |
+| Session | `ml2rec_session_create`, `_destroy`, `_set_tag`, `_configure`, `_start`, `_stop`, `_stop_after_sleep`, `_discard` | As above. `_stop_after_sleep` does not wait for the cameras and marks the file as ended by a sleep. |
+| Per frame | `ml2rec_session_write_frame` | One call per app frame, on the main thread, with `ml2rec_frame_input`. `ERR_IO` once a write to the file has failed. |
+| Events | `ml2rec_session_mark`, `_begin_span`, `_end_span`, `_note_state` | Any thread. A name of at most 256 bytes, a JSON payload of at most 65536 bytes, a time within a second of now and not before the start (0 for now). `ERR_FULL` when 64 MiB of events wait for the storage, or a span begins while 4096 are open. |
+| Pauses | `ml2rec_session_pause`, `_resume` | From the app's pause and resume. `_resume` gives how long the device slept, 0 without a sleep. |
+| Video input | `ml2rec_video_submit_frame`, `ml2rec_video_write_encoded` | For callers that bring their own frames: a video stream configured with `"source": "buffer"` or `"encoded"`. |
+| Health | `ml2rec_session_stream_count`, `_stream_label`, `_get_stats`, `_get_health` | Per stream: `ml2rec_stream_stats` (counters, rate, gaps, state). For the file: `ml2rec_health` (the writer's backlog, write and sync failures). |
+| Live samples | `ml2rec_session_latest_gaze`, `_gaze_at` | Any thread; copies, never waits. The gaze in the app's space, not `world`. |
+| Live frames | `ml2rec_session_acquire_live_frame`, `_release_live_frame`, `_live_frame_stats` | With the `rgb_cv` option `live_frame_interval_frames`. A ring of four frames; a lease keeps its slot until released. |
+
+## Stream states
+
+`ml2rec_stream_stats.state` is one of:
+
+| State | Means |
+|---|---|
+| `ML2REC_STREAM_IDLE` | not started, or stopped without a problem |
+| `ML2REC_STREAM_WAITING` | started, no sample yet |
+| `ML2REC_STREAM_RUNNING` | giving samples |
+| `ML2REC_STREAM_LOST` | gave samples, but none for about 2 s or more; may come back |
+| `ML2REC_STREAM_FAILED` | did not start, or its camera or encoder failed; stays so, but for a camera lost during a pause, which the resume reopens |
+
+## Not verified
+
+- The live frame's `T_world_camera` is in `world`, while the live gaze is in the app's space. An app
+  that uses the two together has to link them with `ml2rec_xr_world_from_app`.
+- The video input functions are tested on the host only. On the headset the core opens the cameras
+  itself.
