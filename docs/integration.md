@@ -1,17 +1,24 @@
 # Recording from your own app
 
-This guide takes a Unity app from nothing to a recording that you read in Python. What a field means is in
+This guide takes a Unity app from nothing to a recording that you read in Python. Every stream and
+option is in [the configuration reference](configuration.md), every call in the API pages
+([C#](api/csharp.md), [Python](api/python.md)), and what a field means in
 [the recording format](format.md); why things are as they are is in [the design](design.md).
 
 ## 1. Set up the project
 
 - Unity 6000.0 with the Android build target, the Magic Leap Unity SDK 2.6.0 and OpenXR 1.14.3, set up for
   Magic Leap 2 as Magic Leap's own guide describes.
-- Build the native library once: `unity/build_native.sh`. It needs the Android NDK that Unity ships and the
-  Magic Leap C SDK (`native/AGENTS.md` says where).
-- Add the package by path, from `unity/Packages/io.github.frostyalien.ml2rec` in the checkout where you built
-  the library. A git URL does not work yet: the library is built into your checkout and is not in git. The
-  package brings Unity's Newtonsoft JSON package with it.
+- Build the native library once, on macOS: `unity/build_native.sh`. It needs CMake, Ninja, the Android
+  NDK that Unity 6000.0.37f1 ships (or set `ANDROID_NDK`) and the Magic Leap C SDK 1.12.0, whose OpenXR
+  headers it reads from `~/MagicLeap/mlsdk/v1.12.0`. It puts `libml2rec.so` into the package.
+- Then add the package by path, from the checkout where you built the library: in *Window > Package
+  Manager*, *+ > Install package from disk*, pick
+  `unity/Packages/io.github.frostyalien.ml2rec/package.json`. Or add this line to the dependencies in
+  your project's `Packages/manifest.json`:
+  `"io.github.frostyalien.ml2rec": "file:<checkout>/unity/Packages/io.github.frostyalien.ml2rec"`.
+  A git URL does not work yet: the library is built into your checkout and is not in git. The package
+  brings Unity's Newtonsoft JSON package with it.
 - In *Project Settings > XR Plug-in Management > OpenXR*, enable the features *Magic Leap 2* and
   *ml2rec recorder*. The second hands the runtime to the recorder and asks for the extensions it needs.
 
@@ -25,8 +32,8 @@ Start from a preset and change it:
 | `cv_only` | the camera image, gaze, head pose and the IMU; your app may open the main camera |
 | `gaze_only` | gaze, head pose and the IMU |
 
-Every recording also has the clocks' time pairs, the app's frames, device status, events and the
-recorder's own statistics.
+Every recording also has the clocks' time pairs, the app's frames, which space `world` is, device
+status, events and the recorder's own statistics.
 
 ```csharp
 using Ml2Rec;
@@ -49,9 +56,9 @@ To check such a file on your computer before you build, run `ml2rec resolve conf
 everything the resolver gives). It lists the streams, what it added and why, and the outputs the
 recording can support. If the configuration cannot be recorded, it lists every mistake and exits with 2.
 
-`registry/registry.json` lists every stream with its options and limits. The resolver adds what a stream or
-a wanted output needs (it says why in `resolved.Added`), but it never switches on a camera or the eye
-tracker by itself: it tells you to.
+[The configuration reference](configuration.md) lists every stream with its options and limits. The
+resolver adds what a stream or a wanted output needs (it says why in `resolved.Added`), but it never
+switches on a camera or the eye tracker by itself: it tells you to.
 
 ## 3. Ask for the permissions
 
@@ -59,10 +66,15 @@ tracker by itself: it tells you to.
 Permissions.Request(resolved.Permissions, granted => { /* start when they are granted */ });
 ```
 
-Denying the camera on the headset also blocks it in Android's app-ops; `tools/device/README.md` says how to
-undo that.
+If the wearer denies the camera, Android also blocks it in its app-ops. This undoes that:
+
+```bash
+adb shell appops set --uid <your.package.name> CAMERA allow
+```
 
 ## 4. Record
+
+Check the headset first: [before each session](#before-each-session).
 
 ```csharp
 var recorder = new Recorder();
@@ -154,8 +166,10 @@ if (recorder.TryAcquireLatestFrame(out LiveFrame frame)) {
 ```
 
 `frame.TNs` is the capture time the recorded frame has, and `frame.Native` holds the rest: the sensor
-timestamp, the intrinsics and the poses. Dispose each frame soon. The frames sit in a ring of four: while
-your app holds three older ones, newer frames are skipped for it, and `TryGetLiveFrameStats` counts them.
+timestamp, the intrinsics and the poses. The camera's pose is in `world`, the recording's own space
+(in Unity's axes), not in the tracking space the live gaze uses. Dispose each frame soon. The frames sit
+in a ring of four: while your app holds three older ones, newer frames are skipped for it, and
+`TryGetLiveFrameStats` counts them.
 The recording never loses a frame to the ring. A frame may be held past `Stop`; the recorder's `Dispose`
 frees the session once the last frame is back. Copying the pixels into a managed array is up to you
 (`frame.Y.CopyTo(array)`), and costs a copy per frame. Without the option no reader is opened and nothing is
@@ -215,11 +229,18 @@ off = not_worn(session.recordings[0])    # when the headset was off the head
 Times are nanoseconds on the headset's CLOCK_MONOTONIC. `rec.get(label, t_ns, domain, query)` also takes
 UTC, the boot clock, OpenXR's and Unity's times.
 
-## Calibrate first
+## Before each session
 
-Run the eye calibration in the headset's settings before a session: gaze is about 3 degrees off without it
-and about 1 degree with it. `ml2rec check` warns when the calibration was missing or coarse, or the headset
-sat badly.
+- **Calibrate the eyes** in the headset's settings (Custom Fit) for each wearer. On the test headset,
+  with one wearer looking at one dot, gaze was about 3 degrees off without it and about 1 degree with
+  it. `ml2rec check` warns when the calibration was missing or coarse, or the headset sat badly.
+- **Keep the headset awake.** A sleep ends the recording's file. The driver keeps the headset awake
+  while it records. Before that, the headset sleeps after the time set in *Settings > Display*, and the
+  power button puts it to sleep at any time.
+- **Light the room.** Tracking needs light. In a dark room the headset shows "head pose lost", and XR
+  apps wait at their start.
+- **Grant the permissions** before the first recording, or be ready to answer the prompts in the
+  headset (step 3). After the camera was denied, run the `appops` command of step 3 too.
 
 ## Try the recorder sample
 
