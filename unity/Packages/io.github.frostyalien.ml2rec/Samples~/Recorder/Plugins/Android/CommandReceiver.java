@@ -1,5 +1,6 @@
 package io.github.frostyalien.ml2rec.samples;
 
+import android.Manifest;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -9,7 +10,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Keeps the commands sent over adb with {@code am broadcast} until the sample takes them. A broadcast
- * reaches the running app without pausing it, which a second {@code am start} does.
+ * reaches the running app without pausing it, which a second {@code am start} does. Only a sender
+ * holding {@code DUMP} is heard: adb's shell holds it, and apps cannot, so no other app on the headset
+ * can start, stop or discard a recording.
  */
 public final class CommandReceiver extends BroadcastReceiver {
     public static final String ACTION = "io.github.frostyalien.ml2rec.COMMAND";
@@ -21,7 +24,8 @@ public final class CommandReceiver extends BroadcastReceiver {
     public static synchronized void register(Context context) {
         if (registered != null) return;
         registered = new CommandReceiver();
-        context.getApplicationContext().registerReceiver(registered, new IntentFilter(ACTION));
+        context.getApplicationContext()
+                .registerReceiver(registered, new IntentFilter(ACTION), Manifest.permission.DUMP, null);
     }
 
     /** The extras of the oldest command not taken yet, or null. Any thread. */

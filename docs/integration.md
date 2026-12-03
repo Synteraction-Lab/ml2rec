@@ -388,7 +388,9 @@ for the file's writer. Set the consent and the protocol on `RecorderSample`, whe
 study protocol. `RecorderSample.cs` holds every call to ml2rec; `RecorderPanel` and `ControllerPointer` only draw
 the panel and point at it. The sample also starts and stops over adb, with broadcasts that a small receiver
 (`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does not pause the app, as a second
-`am start` would (`tools/device/README.md`). A pause of the app, for the home menu, leaves the recording
+`am start` would (`tools/device/README.md`). The receiver hears only senders that hold the `DUMP`
+permission, as adb's shell does and other apps cannot; keep that if you copy it into your app, or leave
+the receiver out. A pause of the app, for the home menu, leaves the recording
 running; the panel says when a sleep of the headset ended it.
 
 The sample records into `recordings/` under `Application.persistentDataPath`:
