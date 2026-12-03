@@ -37,9 +37,34 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void TurnsWorldBackIntoUnity()
+        {
+            var offset = new GameObject("Camera Offset");
+            try
+            {
+                offset.transform.SetPositionAndRotation(new Vector3(0, 1, 0), Quaternion.Euler(0, 90, 0));
+                // The reverse of the case above.
+                AreClose(new Vector3(1, 2, 3), WorldSpace.ToUnity(new Vector3(0, 1, 1), offset.transform, AppInWorld));
+                Ray gaze = WorldSpace.ToUnity(new Ray(new Vector3(0, 1, 1), new Vector3(-1, 0, 0)), offset.transform, AppInWorld);
+                AreClose(new Vector3(1, 2, 3), gaze.origin);
+                AreClose(offset.transform.forward, gaze.direction);
+                var pose = new Pose(new Vector3(0.5f, -1, 2), Quaternion.Euler(10, 20, 30));
+                Pose back = WorldSpace.FromUnity(WorldSpace.ToUnity(pose, offset.transform, AppInWorld), offset.transform, AppInWorld);
+                AreClose(pose.position, back.position);
+                Assert.Less(Quaternion.Angle(pose.rotation, back.rotation), 1e-3f);
+                AreClose(new Vector3(3, -1, 2), WorldSpace.ToUnity(new Vector3(3, -1, -2), null, new Pose(Vector3.zero, Quaternion.identity)));
+            }
+            finally
+            {
+                Object.DestroyImmediate(offset);
+            }
+        }
+
+        [Test]
         public void IsUnknownOutsideAPlayer()
         {
             Assert.IsFalse(WorldSpace.TryFromUnity(Vector3.one, null, out _));
+            Assert.IsFalse(WorldSpace.TryToUnity(Vector3.one, null, out _));
         }
     }
 }

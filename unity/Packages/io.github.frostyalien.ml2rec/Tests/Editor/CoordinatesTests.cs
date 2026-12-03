@@ -20,7 +20,7 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
-        public unsafe void AGazeSampleIsInUnitysAxes()
+        public unsafe void AGazeSampleHasTheRecordingsNumbers()
         {
             var n = new NativeGazeSample { TNs = 5, Flags = 3, Confidence = 2 };
             n.OriginInHeadM[0] = 1;
@@ -29,11 +29,11 @@ namespace Ml2Rec.Tests
             n.PupilDiameter[1] = 0.004f;
             GazeSample s = GazeSample.From(n);
             Assert.AreEqual(5, s.TNs);
-            Assert.IsTrue(s.Valid && s.TrackingSpaceValid);
-            AreClose(new Vector3(1, 0, 2), s.OriginInHead);
-            AreClose(Vector3.forward, s.DirectionInTrackingSpace);
+            Assert.IsTrue(s.Valid && s.WorldValid);
+            AreClose(new Vector3(1, 0, -2), s.OriginInHead);
+            AreClose(new Vector3(0, 0, -1), s.DirectionInWorld);
             Assert.AreEqual(0.004f, s.RightPupilDiameter);
-            Assert.IsFalse(GazeSample.From(new NativeGazeSample { Flags = 1 }).TrackingSpaceValid);
+            Assert.IsFalse(GazeSample.From(new NativeGazeSample { Flags = 1 }).WorldValid);
         }
     }
 }

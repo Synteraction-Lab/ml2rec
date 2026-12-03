@@ -47,8 +47,7 @@ class EyeGazeStream : public StreamBase, public Sampled {
   const vrs::Record* createConfigurationRecord() override;
 
  private:
-  // `linkVersion`: XrReader::appLinkVersion() before the sample was read.
-  void write(const XrEyeSample& sample, const SampleTime& now, uint64_t linkVersion);
+  void write(const XrEyeSample& sample, const SampleTime& now);
   // Writes another configuration record, which replaces the first, once the tracker gives its limits.
   void writeStaticData(const SampleTime& now);
 

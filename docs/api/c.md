@@ -13,7 +13,7 @@ together.
   stats.
 - Times are `int64_t` nanoseconds on CLOCK_MONOTONIC unless a name says otherwise.
 - Poses, positions and directions are in OpenXR's axes: x right, y up, z backwards.
-- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 5) and
+- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 6) and
   `ml2rec_struct_size(id)` let a mirror check its layout at start-up.
 - The library exports only `ml2rec_*` functions.
 
@@ -60,7 +60,7 @@ ml2rec_session_destroy(s);
 | Pauses | `ml2rec_session_pause`, `_resume` | From the app's pause and resume. `_resume` gives how long the device slept, 0 without a sleep. |
 | Video input | `ml2rec_video_submit_frame`, `ml2rec_video_write_encoded` | For callers that bring their own frames: a video stream configured with `"source": "buffer"` or `"encoded"`. |
 | Health | `ml2rec_session_stream_count`, `_stream_label`, `_get_stats`, `_get_health` | Per stream: `ml2rec_stream_stats` (counters, rate, gaps, state). For the file: `ml2rec_health` (the writer's backlog, write and sync failures). |
-| Live samples | `ml2rec_session_latest_gaze`, `_gaze_at` | Any thread; copies, never waits. The gaze in the app's space, not `world`. |
+| Live samples | `ml2rec_session_latest_gaze`, `_gaze_at` | Any thread; copies, never waits. The gaze in `world`, as the recording has it. |
 | Live frames | `ml2rec_session_acquire_live_frame`, `_release_live_frame`, `_live_frame_stats` | With the `rgb_cv` option `live_frame_interval_frames`. A ring of four frames; a lease keeps its slot until released. |
 
 ## Stream states
@@ -77,7 +77,5 @@ ml2rec_session_destroy(s);
 
 ## Not verified
 
-- The live frame's `T_world_camera` is in `world`, while the live gaze is in the app's space. An app
-  that uses the two together has to link them with `ml2rec_xr_world_from_app`.
 - The video input functions are tested on the host only. On the headset the core opens the cameras
   itself.

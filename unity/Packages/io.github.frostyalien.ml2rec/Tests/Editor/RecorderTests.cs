@@ -371,8 +371,9 @@ namespace Ml2Rec.Tests
             Recorder recorder = Started(fake, root);
             Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame frame));
             Assert.IsTrue(frame.CameraPoseValid);
-            Assert.AreEqual(new UnityEngine.Vector3(1, 2, -3), frame.CameraPosition);
-            Assert.AreEqual(UnityEngine.Quaternion.identity, frame.CameraRotation);
+            // The recorded frame's numbers: `world`, OpenXR's axes.
+            Assert.AreEqual(new UnityEngine.Vector3(1, 2, 3), frame.CameraPositionInWorld);
+            Assert.AreEqual(new UnityEngine.Quaternion(0.6f, 0, 0, 0.8f), frame.CameraRotationInWorld);
             Assert.AreEqual(1234, frame.TNs);
             frame.Dispose();
             recorder.Dispose();
@@ -583,7 +584,8 @@ namespace Ml2Rec.Tests
             frame->TWorldCameraTxyzM[0] = 1;
             frame->TWorldCameraTxyzM[1] = 2;
             frame->TWorldCameraTxyzM[2] = 3;
-            frame->TWorldCameraQxyzw[3] = 1;
+            frame->TWorldCameraQxyzw[0] = 0.6f;
+            frame->TWorldCameraQxyzw[3] = 0.8f;
             ++Held;
             return 0;
         }

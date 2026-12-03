@@ -678,7 +678,7 @@ Open decisions show the current recommendation in brackets.
    - `world` is an OpenXR reference space that the library creates itself: Unbounded if the runtime offers it, else Local. The file says which one.
    - The app's space is recorded as a transform to `world`, at the start and at every change, and every change event of `world` itself (a recentre) is recorded too. Data an app logged in Unity coordinates outside the API can then still be converted offline.
    - Unity coordinates are converted in one place (Unity world, to tracking space through the XR Origin, to OpenXR axes, to `world`): `WorldSpace.TryFromUnity`, which apps call before they record a position. Nothing is stored in Unity axes.
-   - The live gaze an app gets stays in Unity's tracking space, put there through the same link.
+   - The live gaze and live frame poses an app gets are in `world` too, in OpenXR's axes: the recording's numbers (settled 2026-12-03). An app converts only what it draws, with `WorldSpace.TryToUnity`, so nothing goes to the app's space and back.
    - Two things cannot be OpenXR: the camera pose, which comes from Magic Leap's perception API in `mlworld` and is linked to `world` per frame (decision 18), and the MLTime of Camera2, which is a clock of its own and is converted at capture.
    - Rejected: using whatever space the app hands over. OpenXR cannot tell which kind of space that is, and a swap would make poses jump in the middle of a file.
 22. **The time of an IMU batch.** **Settled 2026-12-01, revised 2026-12-02.**

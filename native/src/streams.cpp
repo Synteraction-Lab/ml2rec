@@ -65,7 +65,6 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
   newer_.follow(now.generation);
   const int64_t xrTime = xr.latestGazeXrTime(now.generation, now.xrTime);
   if (xrTime != 0 && newer_(xrTime)) {
-    const uint64_t linkVersion = xr.appLinkVersion();
     XrEyeSample sample;
     if (xr.readEye(now.generation, now.xrTime, &sample) && now.generation == xr.generation()) {
       writeStaticData(now);
@@ -74,7 +73,7 @@ int64_t EyeGazeStream::sample(const SampleTime& now) {
       if (sample.gaze.tNs != 0 && newer_(sample.gaze.xrTime)) {
         newer_.last = sample.gaze.xrTime;
         if (!beforeStart(sample.gaze.tNs)) {
-          write(sample, now, linkVersion);
+          write(sample, now);
         }
       }
     }
@@ -99,7 +98,7 @@ const Record* EyeGazeStream::createConfigurationRecord() {
   return writeConfiguration(configTimeS_, config_);
 }
 
-void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now, uint64_t linkVersion) {
+void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now) {
   const int64_t tNs = s.gaze.tNs;
   counters_.framesIn++;
   data_.trackerTimestampNs.set(tNs);
@@ -146,21 +145,17 @@ void EyeGazeStream::write(const XrEyeSample& s, const SampleTime& now, uint64_t 
   const auto copy = [](const Vec3f& v, float* out) { out[0] = v.x, out[1] = v.y, out[2] = v.z; };
   copy(s.gaze.position, live.origin_in_head_m);
   copy(forward(s.gaze.orientation), live.direction_in_head);
-  // The app gets the gaze in its own space, which Unity's tracking space is.
-  XrAppLink link;
-  const bool inAppSpace =
-      s.worldValid && XrReader::get().appInWorld(&link) && link.version == linkVersion;
-  if (inAppSpace) {
-    const Pose appFromWorld = inverse(link.worldFromApp);
-    copy(compose(appFromWorld, {s.worldOrigin, {}}).position, live.origin_in_world_m);
-    copy(rotate(appFromWorld.orientation, s.worldDirection), live.direction_in_world);
+  // In `world`, as recorded: the app converts only what it draws.
+  if (s.worldValid) {
+    copy(s.worldOrigin, live.origin_in_world_m);
+    copy(s.worldDirection, live.direction_in_world);
   }
   for (int i = 0; i < 2; ++i) {
     live.openness[i] = s.geometricValid[i] ? s.openness[i] : layout::kNaNf;
     live.pupil_diameter[i] = s.pupilValid[i] ? s.pupilDiameter[i] : layout::kNaNf;
   }
   live.flags =
-      (s.gaze.valid ? ML2REC_GAZE_VALID : 0u) | (inAppSpace ? ML2REC_GAZE_IN_WORLD_VALID : 0u);
+      (s.gaze.valid ? ML2REC_GAZE_VALID : 0u) | (s.worldValid ? ML2REC_GAZE_IN_WORLD_VALID : 0u);
   live.confidence = s.gaze.confidence;
   ring_.add(live);
 }

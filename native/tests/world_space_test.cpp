@@ -302,20 +302,21 @@ TEST_F(WorldSpace, TheHeadPoseIsInWorld) {
   }
 }
 
-// The gaze is recorded in `world`; the app gets it in its own space.
-TEST_F(WorldSpace, TheGazeIsInWorldAndTheLiveGazeInTheAppSpace) {
+// The gaze is in `world`, recorded and live alike, so the app's numbers are the recording's.
+TEST_F(WorldSpace, TheGazeIsInWorldRecordedAndLive) {
   start(test_config::kEyeGaze);
   clock_.advanceMs(500);
   ml2rec_gaze_sample live{};
   ASSERT_EQ(ml2rec_session_latest_gaze(s_, &live), ML2REC_OK);
   ASSERT_TRUE(live.flags & ML2REC_GAZE_IN_WORLD_VALID);
-  const XrQuaternionf q = fake_xr::yaw(fake_xr::gazeYaw(live.t_ns + fake_xr::gXrOffsetNs));
+  const Pose liveInWorld = ml2rec::compose(
+      kAppInWorld, yawed(fake_xr::gazeYaw(live.t_ns + fake_xr::gXrOffsetNs), {0, 0, 0}));
   const ml2rec::Vec3f liveOrigin{live.origin_in_world_m[0], live.origin_in_world_m[1],
                                  live.origin_in_world_m[2]};
   const ml2rec::Vec3f liveDirection{live.direction_in_world[0], live.direction_in_world[1],
                                     live.direction_in_world[2]};
-  expectNear(liveOrigin, {0, 0, 0}, "live origin");
-  expectNear(liveDirection, ml2rec::forward({q.x, q.y, q.z, q.w}), "live direction");
+  expectNear(liveOrigin, liveInWorld.position, "live origin");
+  expectNear(liveDirection, ml2rec::forward(liveInWorld.orientation), "live direction");
   stop();
   const Gaze g = read<Gaze>("eye_gaze");
   ASSERT_GT(g.valid.size(), 10u);

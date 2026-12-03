@@ -68,16 +68,16 @@ still puts it to sleep), and stops the recording when the app quits.
 
 | Type | What it is |
 |---|---|
-| `GazeSample` | `TNs`, `Valid`, `Confidence` (0 low, 1 medium, 2 high); `OriginInHead`, `DirectionInHead`; `OriginInTrackingSpace`, `DirectionInTrackingSpace` and `TrackingSpaceValid`, in the XR Origin's tracking space; per eye `LeftOpenness`, `RightOpenness`, `LeftPupilDiameter`, `RightPupilDiameter` (NaN if not valid, about 80 ms older than the gaze). In Unity's axes. |
-| `LiveFrame` | A leased frame: `Y` and `UV` are read-only views of NV12 pixels in the library's memory, `Width`, `Height`, `TNs` (the recorded frame's capture time), `CameraPoseValid`, `CameraPosition`, `CameraRotation`, and `Native` with everything else (sensor timestamp, intrinsics, exposure, poses in OpenXR's axes). `Dispose()` returns its slot. Any thread. |
+| `GazeSample` | `TNs`, `Valid`, `Confidence` (0 low, 1 medium, 2 high); `OriginInHead`, `DirectionInHead`, in the head's frame; `OriginInWorld`, `DirectionInWorld` and `WorldValid`, in `world`; per eye `LeftOpenness`, `RightOpenness`, `LeftPupilDiameter`, `RightPupilDiameter` (NaN if not valid, about 80 ms older than the gaze). In OpenXR's axes, the recording's numbers. |
+| `LiveFrame` | A leased frame: `Y` and `UV` are read-only views of NV12 pixels in the library's memory, `Width`, `Height`, `TNs` (the recorded frame's capture time), `CameraPoseValid`, `CameraPositionInWorld`, `CameraRotationInWorld` (in `world`, OpenXR's axes), and `Native` with everything else (sensor timestamp, intrinsics, exposure, poses in OpenXR's axes). `Dispose()` returns its slot. Any thread. |
 | `Clock` | `NowNs`, the recording's clock (CLOCK_MONOTONIC), and `PredictedDisplayTimeNs`, when the frame being made will be shown (0 if not known): pass it to `Mark` for something drawn. |
 | `Coordinates` | `Convert(Vector3)` and `Convert(Quaternion)` between OpenXR's axes and Unity's, either way. |
-| `WorldSpace` | `TryFromUnity(Vector3, XROrigin, out Vector3)` and `TryFromUnity(Pose, XROrigin, out Pose)`: a position or pose in Unity's world, in `world`, with OpenXR's axes, ready to store in an event's payload. False while OpenXR cannot locate the app's space. Any thread. |
+| `WorldSpace` | `TryFromUnity(Vector3, XROrigin, out Vector3)` and `TryFromUnity(Pose, XROrigin, out Pose)`: a position or pose in Unity's world, in `world`, with OpenXR's axes, ready to store in an event's payload. `TryToUnity` the other way, for a position, a pose or a ray (the gaze), to draw at it. False while OpenXR cannot locate the app's space. Any thread. |
 
-A live frame's `CameraPosition` and `CameraRotation` are in `world`, turned into Unity's axes, while
-`GazeSample` is in the tracking space. `WorldSpace.TryFromUnity` puts a position from Unity's world
-into `world` (in OpenXR's axes), so the gaze can be brought there; the package has no call for the
-other way.
+Live poses have the recording's numbers: the gaze's world ray and a live frame's camera pose are in
+`world`, in OpenXR's axes, so they go together and match the file. Only what the app draws needs
+Unity's space: `WorldSpace.TryToUnity` puts it there, and `TryFromUnity` brings a position from Unity
+into `world` before it is recorded.
 
 ## Status types
 

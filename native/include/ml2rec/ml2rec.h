@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 5
+#define ML2REC_ABI_VERSION 6
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -284,7 +284,8 @@ ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
 ML2REC_API int32_t ml2rec_session_get_health(ml2rec_session* s, ml2rec_health* out_health);
 
 /* ---- Live samples --------------------------------------------------------------------------
- * Any thread; copies and never waits for a sensor. Directions and positions have OpenXR's axes. */
+ * Any thread; copies and never waits for a sensor. Positions and directions have OpenXR's axes and
+ * are in `world`, as the recording has them; ml2rec_xr_world_from_app gives the app's space in it. */
 
 enum ml2rec_gaze_flags {
   ML2REC_GAZE_VALID = 1u << 0,
@@ -295,7 +296,7 @@ typedef struct ml2rec_gaze_sample {
   int64_t t_ns;                  /* the tracker's sample time */
   float origin_in_head_m[3];
   float direction_in_head[3];
-  float origin_in_world_m[3];    /* in the app space */
+  float origin_in_world_m[3];    /* in `world`, as the recording has it */
   float direction_in_world[3];
   /* Left, right; NaN if not valid. From the tracker's eye data, which is about 80 ms older than the
    * gaze on ML2; the recording has its own time. */
@@ -338,8 +339,7 @@ typedef struct ml2rec_live_frame {
   uint32_t pose_valid;           /* T_mlworld_camera */
   uint32_t reserved0;
   /* As the recorded frame's poses, NaN where unknown. T_world_camera is derived from them: the
-   * camera in `world`, the recording's own OpenXR space. The live gaze (ml2rec_gaze_sample) is in
-   * the app space instead; ml2rec_xr_world_from_app links the two. */
+   * camera in `world`, the recording's own OpenXR space, like the live gaze. */
   float t_mlworld_camera_txyz_m[3];
   float t_mlworld_camera_qxyzw[4];
   float t_world_head_txyz_m[3];

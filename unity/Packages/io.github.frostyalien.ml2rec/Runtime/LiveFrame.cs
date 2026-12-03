@@ -34,28 +34,28 @@ namespace Ml2Rec
         /// <summary>The capture time on Clock's clock, as the recorded frame's: pass it to TryGetGazeAt.</summary>
         public long TNs => Native.TNs;
 
-        /// <summary>Whether CameraPosition and CameraRotation are known.</summary>
+        /// <summary>Whether CameraPositionInWorld and CameraRotationInWorld are known.</summary>
         public bool CameraPoseValid => !float.IsNaN(Native.TWorldCameraQxyzw[3]);
 
         /// <summary>
-        /// The camera at the exposure in `world`, the recording's OpenXR space, turned into Unity's axes. That
-        /// is not the tracking space that GazeSample uses: `world` is the core's own space, which
-        /// WorldSpace.TryFromUnity converts into.
+        /// The camera at the exposure in `world`, the recording's OpenXR space, with OpenXR's axes: the
+        /// recorded frame's T_world_camera, like GazeSample's world ray. To draw at it, convert with
+        /// WorldSpace.TryToUnity.
         /// </summary>
-        public Vector3 CameraPosition
+        public Vector3 CameraPositionInWorld
         {
             get
             {
-                fixed (float* t = Native.TWorldCameraTxyzM) return Coordinates.FromOpenXr(t);
+                fixed (float* t = Native.TWorldCameraTxyzM) return Coordinates.Read(t);
             }
         }
 
-        /// <summary>Like CameraPosition. The camera looks down its -z axis in OpenXR's axes, +z in Unity's.</summary>
-        public Quaternion CameraRotation
+        /// <summary>Like CameraPositionInWorld. The camera looks down its -z axis.</summary>
+        public Quaternion CameraRotationInWorld
         {
             get
             {
-                fixed (float* q = Native.TWorldCameraQxyzw) return Coordinates.Convert(new Quaternion(q[0], q[1], q[2], q[3]));
+                fixed (float* q = Native.TWorldCameraQxyzw) return new Quaternion(q[0], q[1], q[2], q[3]);
             }
         }
 

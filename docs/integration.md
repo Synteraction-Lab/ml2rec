@@ -135,14 +135,18 @@ the event is counted as dropped. So is a span begun while 4096 are open.
 ## 6. Use the gaze live
 
 ```csharp
+// xrOrigin: the scene's XR Origin (Unity.XR.CoreUtils), or null if the camera has none
 driver.GazeArrived += gaze => {
-    if (gaze.Valid && gaze.TrackingSpaceValid) Debug.DrawRay(gaze.OriginInTrackingSpace, gaze.DirectionInTrackingSpace);
+    if (gaze.Valid && gaze.WorldValid
+        && WorldSpace.TryToUnity(new Ray(gaze.OriginInWorld, gaze.DirectionInWorld), xrOrigin, out Ray ray))
+        Debug.DrawRay(ray.origin, ray.direction);
 };
 recorder.TryGetGazeAt(frameTimeNs, out GazeSample atFrame);   // between the samples around a time
 ```
 
-Samples are in Unity's axes. Positions in the tracking space are in the XR Origin's space: if your XR
-Origin moves, transform them by it. Do not open the eye tracker yourself.
+Samples have the recording's numbers: OpenXR's axes, and the world ray in `world`. To draw at one,
+`WorldSpace.TryToUnity` puts it in Unity's world through your XR Origin (pass null without one). Do not
+open the eye tracker yourself.
 
 ## 7. Use the camera image live
 
@@ -160,14 +164,14 @@ if (recorder.TryAcquireLatestFrame(out LiveFrame frame)) {
     using (frame) {
         // frame.Y and frame.UV: NV12 pixels in the library's memory, read-only, no copy
         recorder.TryGetGazeAt(frame.TNs, out GazeSample gaze);       // the gaze at the exposure
-        if (frame.CameraPoseValid) { /* frame.CameraPosition, frame.CameraRotation */ }
+        if (frame.CameraPoseValid) { /* frame.CameraPositionInWorld, frame.CameraRotationInWorld */ }
     }
 }
 ```
 
 `frame.TNs` is the capture time the recorded frame has, and `frame.Native` holds the rest: the sensor
-timestamp, the intrinsics and the poses. The camera's pose is in `world`, the recording's own space
-(in Unity's axes), not in the tracking space the live gaze uses. Dispose each frame soon. The frames sit
+timestamp, the intrinsics and the poses. The camera's pose is in `world` with OpenXR's axes, like the
+live gaze, so the two go together; `WorldSpace.TryToUnity` puts either in Unity's world. Dispose each frame soon. The frames sit
 in a ring of four: while your app holds three older ones, newer frames are skipped for it, and
 `TryGetLiveFrameStats` counts them.
 The recording never loses a frame to the ring. A frame may be held past `Stop`; the recorder's `Dispose`

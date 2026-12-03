@@ -5,10 +5,10 @@ using UnityEngine;
 namespace Ml2Rec
 {
     /// <summary>
-    /// Puts positions and poses from Unity's world into `world`, the OpenXR space that recordings store
-    /// them in: Unity's world, to the tracking space through the XR Origin, to OpenXR's axes, to `world`
-    /// through where the app's space lies in it now. Convert before you record a position, in an event's
-    /// payload or a tag.
+    /// Converts between Unity's world and `world`, the OpenXR space that recordings and the live gaze and
+    /// frames use: Unity's world, to the tracking space through the XR Origin, to OpenXR's axes, to `world`
+    /// through where the app's space lies in it now, and back. TryFromUnity before you record a position,
+    /// in an event's payload or a tag; TryToUnity to draw at a live gaze or camera pose.
     /// </summary>
     public static class WorldSpace
     {
@@ -33,6 +33,36 @@ namespace Ml2Rec
             inWorld = default;
             if (!TryGetAppInWorld(out Pose appInWorld)) return false;
             inWorld = FromUnity(pose, TrackingSpace(origin), appInWorld);
+            return true;
+        }
+
+        /// <summary>
+        /// A position in `world`, with OpenXR's axes, in Unity's world: the reverse of TryFromUnity. Same
+        /// arguments, failures and threads.
+        /// </summary>
+        public static bool TryToUnity(Vector3 inWorld, XROrigin origin, out Vector3 position)
+        {
+            position = default;
+            if (!TryGetAppInWorld(out Pose appInWorld)) return false;
+            position = ToUnity(inWorld, TrackingSpace(origin), appInWorld);
+            return true;
+        }
+
+        /// <summary>Like the position's, for a pose.</summary>
+        public static bool TryToUnity(Pose inWorld, XROrigin origin, out Pose pose)
+        {
+            pose = default;
+            if (!TryGetAppInWorld(out Pose appInWorld)) return false;
+            pose = ToUnity(inWorld, TrackingSpace(origin), appInWorld);
+            return true;
+        }
+
+        /// <summary>Like the position's, for a ray such as the gaze: new Ray(OriginInWorld, DirectionInWorld).</summary>
+        public static bool TryToUnity(Ray inWorld, XROrigin origin, out Ray ray)
+        {
+            ray = default;
+            if (!TryGetAppInWorld(out Pose appInWorld)) return false;
+            ray = ToUnity(inWorld, TrackingSpace(origin), appInWorld);
             return true;
         }
 
@@ -65,6 +95,24 @@ namespace Ml2Rec
         {
             Quaternion tracking = trackingSpace != null ? Quaternion.Inverse(trackingSpace.rotation) * pose.rotation : pose.rotation;
             return new Pose(FromUnity(pose.position, trackingSpace, appInWorld), appInWorld.rotation * Coordinates.Convert(tracking));
+        }
+
+        internal static Vector3 ToUnity(Vector3 inWorld, Transform trackingSpace, Pose appInWorld)
+        {
+            Vector3 tracking = Coordinates.Convert(Quaternion.Inverse(appInWorld.rotation) * (inWorld - appInWorld.position));
+            return trackingSpace != null ? trackingSpace.TransformPoint(tracking) : tracking;
+        }
+
+        internal static Pose ToUnity(Pose inWorld, Transform trackingSpace, Pose appInWorld)
+        {
+            Quaternion tracking = Coordinates.Convert(Quaternion.Inverse(appInWorld.rotation) * inWorld.rotation);
+            return new Pose(ToUnity(inWorld.position, trackingSpace, appInWorld), trackingSpace != null ? trackingSpace.rotation * tracking : tracking);
+        }
+
+        internal static Ray ToUnity(Ray inWorld, Transform trackingSpace, Pose appInWorld)
+        {
+            Vector3 tracking = Coordinates.Convert(Quaternion.Inverse(appInWorld.rotation) * inWorld.direction);
+            return new Ray(ToUnity(inWorld.origin, trackingSpace, appInWorld), trackingSpace != null ? trackingSpace.TransformDirection(tracking) : tracking);
         }
     }
 }
