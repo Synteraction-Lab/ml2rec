@@ -470,6 +470,12 @@ def check_stream(
     if label == "world_space":
         _check_world(rec, r)
     if label in IRREGULAR:
+        # Each record is one of its own, which nothing else tells again: an app's mark, a change of
+        # calibration or of `world`.
+        dropped = counts.get(label, {}).get("frames_dropped", 0)
+        if dropped:
+            r.native_dropped = dropped
+            r.flag("FAIL", f"core dropped {dropped} records, each one of its own")
         return r
     rate = _nominal_rate(rec, label)
     # What gaps and order are judged on; `mono`, the same samples on the recording's clock, which

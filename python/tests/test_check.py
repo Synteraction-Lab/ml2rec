@@ -1101,3 +1101,13 @@ def test_imu_samples_missing_in_a_pause_are_an_expected_gap(synthetic, monkeypat
         assert (r.gap_drops, r.expected_gaps) == (0, 1), r.messages
     else:
         assert r.gap_drops > 100 and r.expected_gaps == 0
+
+
+@pytest.mark.parametrize("label", ["events", "calibration", "world_space"])
+def test_a_record_of_its_own_that_was_dropped_fails(synthetic, monkeypatch, label):
+    counts = Recording(synthetic).final_counts()
+    counts[label]["frames_dropped"] = 1
+    monkeypatch.setattr(Recording, "final_counts", lambda self: counts)
+    r = result(synthetic, label)
+    assert (r.status, r.native_dropped) == ("FAIL", 1)
+    assert "FAIL: core dropped 1 records, each one of its own" in r.messages
