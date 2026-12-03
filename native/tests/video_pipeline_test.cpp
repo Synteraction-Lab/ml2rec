@@ -320,7 +320,9 @@ TEST_F(VideoPipeline, AResumeStartsEveryVideoWithAKeyframe) {
   }
 }
 
-TEST_F(VideoPipeline, CamerasCloseSideBySide) {
+// Closed side by side, ML2's mixed reality camera took 2 s or more to close, against 0.25 s after
+// the CV camera. One after the other, the cameras share the bound.
+TEST_F(VideoPipeline, CamerasCloseOneAfterTheOther) {
   fake_video::Options options;
   options.cameraCloseNs = 1200000000;
   fake_video::Install fakes(options);
@@ -330,9 +332,16 @@ TEST_F(VideoPipeline, CamerasCloseSideBySide) {
   start();
   clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
   clock.advanceMs(200);
-  EXPECT_LT(stopWhileTimeGoesOn(clock), 1600);
+  const int ms = stopWhileTimeGoesOn(clock);
+  EXPECT_GE(ms, 1900);
+  EXPECT_LE(ms, 2500);
+  const std::vector<std::string> e = fake_video::events();
+  const auto at = [&](const std::string& what) { return std::find(e.begin(), e.end(), what) - e.begin(); };
+  EXPECT_LT(at("rgb_cv camera closed"), at("rgb_mr camera closing"));
   destroy();
-  EXPECT_TRUE(events(4).empty());
+  EXPECT_EQ(events(4), (std::vector<std::pair<std::string, std::string>>{
+                           {"camera_still_closing", "{\"stream\": \"rgb_mr\", \"waited_s\": 2.000}"}}));
+  finishClosing(clock);
 }
 
 // After a sleep ML2's mixed reality camera took 7.9 s to close.

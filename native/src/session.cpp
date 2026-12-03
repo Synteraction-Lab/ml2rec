@@ -207,15 +207,20 @@ void Session::stopStreams() {
   gate_.close();
   sampler_.stop();
   sensors_.stop();
-  // The streams that stop at once go first: all end together. The cameras close side by side.
+  // The streams that stop at once go first: all end together. Then the cameras, one after the
+  // other: closed side by side, ML2's mixed reality camera took 2 s or more to close, against
+  // 0.25 s after the CV camera. All of them together wait no longer than the bound.
   const int64_t deadlineNs = monotonicNs() + closeBoundNs_;
-  for (const bool slow : {false, true}) {
-    for (auto& s : streams_) {
-      if (s->slowToStop() == slow) s->stopSource();
-    }
+  for (auto& s : streams_) {
+    if (!s->slowToStop()) s->stopSource();
   }
   for (auto& s : streams_) {
+    if (!s->slowToStop()) continue;
+    s->stopSource();
     if (!s->awaitSource(deadlineNs)) noteSlowSource(*s);
+  }
+  for (auto& s : streams_) {
+    if (!s->slowToStop() && !s->awaitSource(deadlineNs)) noteSlowSource(*s);
   }
   for (auto& s : streams_) {
     s->drain();
