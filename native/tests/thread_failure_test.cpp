@@ -101,7 +101,7 @@ TEST_F(ThreadFailure, OfAVideosThreadsFailsTheVideo) {
 TEST_F(ThreadFailure, OfTheHousekeepingGivesNoCleanStop) {
   start(test_config::Config().xr(test_config::kTimePairs), 1);
   clock_.advanceMs(2000);
-  clock_.failThread("ml2rec-house");
+  clock_.failThread("ml2rec-maint");
   clock_.advanceMs(1000);
   EXPECT_EQ(state("stats"), ML2REC_STREAM_FAILED);
   EXPECT_EQ(state("time_XR_TIME"), ML2REC_STREAM_FAILED);

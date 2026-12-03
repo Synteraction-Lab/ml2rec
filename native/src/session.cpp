@@ -159,6 +159,9 @@ int Session::startStreams(const std::string& path) {
     writer_.setTag(key, value);
   }
   writer_.trackBackgroundThreadQueueByteSize();
+  writer_.setInitCreatedThreadCallback([](std::thread&, vrs::ThreadRole role, int) {
+    if (role == vrs::ThreadRole::Writer) nameThread("ml2rec-writer");
+  });
 
   // Streams start before the file exists, so what they learn on start (an encoder's name) is in
   // their configuration records. Records made meanwhile wait in memory for the writer.
@@ -322,7 +325,7 @@ void Session::checkFile() {
 }
 
 void Session::housekeeping() {
-  nameThread("ml2rec-house");
+  nameThread("ml2rec-maint");
   tick(Ticked::When::kStart);
   int64_t dueNs = monotonicNs() + kTickNs;
   while (true) {
