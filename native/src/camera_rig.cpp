@@ -59,6 +59,7 @@ CameraRig::CameraRig(CameraListener& camera, FrameReaderListener* reader, const 
 
 CameraRig::~CameraRig() {
   if (thread_.joinable()) thread_.join();
+  if (readerThread_.joinable()) readerThread_.join();
   reader_.reset();
   camera_.reset();
   if (surface_ != nullptr) releaseSurface(surface_);
@@ -93,15 +94,55 @@ void CameraRig::openCamera(const std::function<void()>& failed) {
   }
 }
 
+bool CameraRig::reopenReader() {
+  std::thread previous;
+  {
+    std::lock_guard<std::mutex> lock(readerMutex_);
+    if (opening_ || cancelled_ || readerListener_ == nullptr || readerReopening_.exchange(true)) {
+      return false;
+    }
+    previous = std::move(readerThread_);
+    readerThread_ = std::thread([this] {
+      nameThread("ml2rec-camera");
+      guardThread(
+          "frame reader",
+          [this] {
+            if (reader_ != nullptr) {
+              reader_->stop();
+              reader_.reset();
+            }
+            if (cancelled_ || !waitForClosingCameras(cancel_)) return;
+            reader_ = createFrameReader(*readerListener_, cfg_);
+            if (reader_ == nullptr || reader_->start(nullptr) != ML2REC_OK) {
+              LOGW("live frames: the main camera's reader did not reopen");
+              if (reader_ != nullptr) reader_->stop();
+              reader_.reset();
+              readerListener_->onReaderFailed();
+            }
+          },
+          [this] { readerListener_->onReaderFailed(); });
+      readerReopening_ = false;
+    });
+  }
+  if (previous.joinable()) previous.join();
+  return true;
+}
+
 void CameraRig::closeGates() {
   listener_.close();
   closeReaderGate();
 }
 
 void CameraRig::close() {
-  cancelled_ = true;
+  std::thread readerThread;
+  {
+    std::lock_guard<std::mutex> lock(readerMutex_);
+    cancelled_ = true;
+    readerThread = std::move(readerThread_);
+  }
   cancel_.set();
   if (thread_.joinable()) thread_.join();
+  if (readerThread.joinable()) readerThread.join();
   if (reader_ != nullptr) {
     reader_->stop();
     reader_.reset();

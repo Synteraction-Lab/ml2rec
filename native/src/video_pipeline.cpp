@@ -139,8 +139,12 @@ bool VideoPipeline::reopenLostCamera() {
   {
     std::lock_guard<std::mutex> lock(rigMutex_);
     if (stoppingInput_ || (rig_ && rig_->opening()) || state_ != State::kRunning ||
-        encoderFailed_ || !cameraLost_.exchange(false)) {
+        encoderFailed_) {
       return false;
+    }
+    if (!cameraLost_.exchange(false)) {
+      // Main camera live-frame reader can fail independently while the CV camera keeps running.
+      return live_ != nullptr && live_->readerFailed() && rig_ != nullptr && rig_->reopenReader();
     }
     evictPending_ = false;
     oldRig = std::move(rig_);

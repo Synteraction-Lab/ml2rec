@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <thread>
 
 #include "call_gate.h"
@@ -83,6 +84,8 @@ class CameraRig {
 
   // Starts opening. `failed` runs, through the camera's gate, if the camera does not open.
   void open(std::function<void()> failed);
+  // Reopens only the live-frame reader on its own thread without disturbing the recording camera.
+  bool reopenReader();
   // True while it opens.
   bool opening() const { return opening_; }
   // No image is heard after it returns.
@@ -105,7 +108,10 @@ class CameraRig {
   StopEvent cancel_;
   std::atomic<bool> cancelled_{false};  // cancel_, read without waiting
   std::atomic<bool> opening_{false};
+  std::atomic<bool> readerReopening_{false};
+  std::mutex readerMutex_;  // guards readerThread_ lifecycle against close()
   std::thread thread_;
+  std::thread readerThread_;
 };
 
 // What is being closed on its own thread.

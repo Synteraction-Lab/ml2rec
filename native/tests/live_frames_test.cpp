@@ -547,6 +547,41 @@ TEST_F(LiveFrames, SayWhenTheReaderBreaks) {
   stop();
 }
 
+TEST_F(LiveFrames, ReopenFailedReaderOnResumeWithoutInterruptingCvCamera) {
+  fake_video::Options options;
+  options.readerFailsAfter = 10;
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  for (int i = 0; i < 200 && fake_video::readerImages() < 10; ++i) {
+    clock_.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+  }
+  ASSERT_EQ(fake_video::readerImages(), 10);
+  clock_.advanceMs(200);
+  ASSERT_EQ(liveStats().reader_failed, 1u);
+  ASSERT_EQ(cvStats().state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  const uint64_t publishedBefore = liveStats().frames_published;
+
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock_.advanceMs(100);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  for (int i = 0; i < 200 && liveStats().frames_published <= publishedBefore; ++i) {
+    clock_.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+  }
+  EXPECT_EQ(liveStats().reader_failed, 0u);
+  EXPECT_GT(liveStats().frames_published, publishedBefore);
+  ml2rec_live_frame f{};
+  ASSERT_EQ(ml2rec_session_acquire_live_frame(s_, &f), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  // CV camera itself was never closed during resume.
+  const std::vector<std::string> ev = fake_video::events();
+  EXPECT_EQ(std::count(ev.begin(), ev.end(), "rgb_cv camera closed"), 0);
+  stop();
+}
+
 TEST_F(LiveFrames, AreRefusedBesideMixedReality) {
   create(1, true);
   EXPECT_EQ(status_, ML2REC_ERR_INVALID_ARG);
