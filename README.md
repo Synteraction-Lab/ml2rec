@@ -20,21 +20,20 @@ Made for HCI research: eye-tracking studies, mixed reality interaction, usabilit
 - **High performance.** A native C++ core does the work, and pixels never enter C#. Recording two videos with gaze and head pose takes a median of 0.024 ms per frame on Unity's main thread, and the whole test app uses 0.31 of 8 logical cores.
 - **Hardware-encoded video.** H.265 on the AMD encoder, up to 40 Mb/s per stream. Going from 4.7 to 40 Mb/s added no measurable CPU load.
 - **The real world and the mixed reality view, together.** Record the clean camera image and what the wearer actually saw, with virtual content, at the same time.
-- **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. The Python tools project gaze onto the video; recordings that carry the link this needs between the gaze and the camera: 🚧 v0.1.
-- **Customizable.** Start from a preset, choose streams, resolution, frame rate, bitrate and mixed reality mode, and add your own tags. An Inspector config and custom event streams: 🚧 v0.1.
+- **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. Each frame also records the head's pose that links the camera to the gaze, and the Python tools project gaze onto the video (🚧 not yet verified on the headset).
+- **Customizable.** Start from a preset, choose streams, resolution, frame rate, bitrate and mixed reality mode, in code, JSON or the Inspector. Add your own tags, and mark events and spans on the same clock. Typed streams of your own: 🚧 later.
 - **A toolchain, not just a recorder.** Read recordings as NumPy arrays, query by time, decode exact frames, check data quality with `ml2rec check`, replay in [Rerun](https://rerun.io) with `ml2rec view`, and export each video as an MP4 with its frame times, without encoding it again, with `ml2rec export-mp4`.
 
 ## Sensors
 
 | | Streams |
 |---|---|
-| ✅ **Supported** | Eye gaze (combined and per eye), fixation point, pupil diameter, eye openness · gaze behavior (fixation, saccade, pursuit, blink) · head pose and velocity · RGB camera · mixed reality view · headset IMU (accelerometer and gyroscope) |
-| 🚧 **v0.1** | Eye calibration and headset fit · device status · app state |
+| ✅ **Supported** | Eye gaze (combined and per eye), fixation point, pupil diameter, eye openness · gaze behavior (fixation, saccade, pursuit, blink) · head pose and velocity · RGB camera · mixed reality view · headset IMU (accelerometer and gyroscope) · eye calibration and headset fit · device status · app state |
 | 📋 **Planned** | Hands · controller · facial expression · scene mesh · markers · depth · world cameras · eye cameras · microphones · spatial anchors |
 
 ## Quick start
 
-Build the native library once with `unity/build_native.sh`, then use the package in `unity/Packages/io.github.frostyalien.ml2rec`. Enable the *Magic Leap 2* and *ml2rec recorder* OpenXR features, and request the permissions your streams need with `Ml2Rec.Permissions`.
+Build the native library once with `unity/build_native.sh`, then add the package in `unity/Packages/io.github.frostyalien.ml2rec` by path ([integration guide](docs/integration.md)). Enable the *Magic Leap 2* and *ml2rec recorder* OpenXR features, and request the permissions your streams need with `Ml2Rec.Permissions`.
 
 ```csharp
 using Ml2Rec;
@@ -71,6 +70,7 @@ image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
 
 **v0.1**
 - [ ] Gaze projected onto video (built; not yet verified on the headset)
+- [ ] Presets measured on the headset, the default one for 30 minutes
 - [x] Stream resampling and sync in Python
 - [x] Presets
 - [x] Inspector configuration
@@ -86,9 +86,12 @@ image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
 
 ## Documentation
 
+- [Integration guide](docs/integration.md): from a Unity app to a recording you read in Python
+- [Configuration](docs/configuration.md): every stream, option and preset
+- API: [C#](docs/api/csharp.md), [Python and the command line](docs/api/python.md), [C](docs/api/c.md)
 - [Recording format](docs/format.md): every stream and field
 - [Design](docs/design.md): architecture and decisions
-- [Device measurements](docs/measurements/device-feasibility.md): what was measured on the headset, and what was not
+- [Device measurements](docs/measurements/): what was measured on the headset, and what was not
 - [Device tests](tools/device/README.md): building, installing and testing on the headset
 
 Tested on Magic Leap 2 OS 1.12.0, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0 and OpenXR plugin 1.14.3.
