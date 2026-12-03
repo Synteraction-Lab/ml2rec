@@ -109,7 +109,7 @@ class FakeEncoder : public ml2rec::Encoder {
     gop_ = config.keyframeIntervalFrames > 0 ? static_cast<int>(config.keyframeIntervalFrames) : 30;
     return ML2REC_OK;
   }
-  std::string name() const override { return "fake.hevc.encoder"; }
+  std::string name() const override { return options().encoderName; }
   void* inputSurface() const override { return surface_.get(); }
   void requestSync() override {
     if (gaveOutput_ && options().syncRequestThrows) throw std::runtime_error("sync request");

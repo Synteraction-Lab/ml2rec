@@ -549,6 +549,21 @@ TEST_F(VideoPipeline, ACameraThatDoesNotOpenFails) {
   EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
 }
 
+TEST_F(VideoPipeline, ASoftwareEncoderFailsTheVideo) {
+  for (const char* name : {"c2.android.hevc.encoder", "OMX.google.hevc.encoder"}) {
+    fake_video::Options options;
+    options.encoderName = name;
+    fake_video::Install fakes(options);
+    create(1);
+    // The session records the rest.
+    EXPECT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_ERR_UNSUPPORTED) << name;
+    EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED)) << name;
+    EXPECT_EQ(stats(0).frames_in, 0u) << name;
+    EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+    destroy();
+  }
+}
+
 // The device is the system's, and another app may want it: it is closed at once, not at the stop.
 TEST_F(VideoPipeline, ACameraThatDoesNotOpenIsReleasedAtOnce) {
   fake_video::Options options;
