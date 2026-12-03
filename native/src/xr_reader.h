@@ -286,6 +286,8 @@ class XrReader {
   XrAppLink link_;                 // guarded by linkMutex_
   bool linkKnown_ = false;         // the same
   int64_t nextLinkAttemptNs_ = 0;  // the same
+  // A change announced ahead of its time holds from then: no link is located before it.
+  std::atomic<int64_t> linkNotBeforeNs_{0};
 };
 
 }  // namespace ml2rec

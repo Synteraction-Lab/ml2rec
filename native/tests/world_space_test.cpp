@@ -267,6 +267,43 @@ TEST_F(WorldSpace, AHeadPoseLocatedDuringAChangeIsUnknown) {
   EXPECT_TRUE(std::isnan(head.position.x));
 }
 
+// A recentre announced ahead of its time: the link located before then would be the old one.
+TEST_F(WorldSpace, NoLinkIsTakenBeforeAChangeHolds) {
+  start();
+  clock_.advanceMs(100);
+  fake_xr::changeSpace(worldType(), kRecentre, true, fake_xr::kSession, 70000000);
+  ml2rec::XrReader& xr = ml2rec::XrReader::get();
+  ml2rec::XrAppLink link;
+  EXPECT_FALSE(xr.appInWorld(&link));
+  clock_.advanceMs(20);
+  EXPECT_FALSE(xr.appInWorld(&link));
+  clock_.advanceMs(100);
+  ASSERT_TRUE(xr.appInWorld(&link));
+  const Pose after = ml2rec::compose(ml2rec::inverse(kRecentre), kAppInWorld);
+  expectNear(link.worldFromApp, after, "T_world_app after");
+  const std::vector<WorldRecord> links = stopAndRead().of(2);
+  ASSERT_EQ(links.size(), 3u);
+  expectNear(links[0].worldFromApp, kAppInWorld, "at the start");
+  EXPECT_TRUE(std::isnan(links[1].worldFromApp.position.x));  // polled before the change holds
+  expectNear(links[2].worldFromApp, after, "once it holds");
+}
+
+// Another app space that cannot be located yet ends the link before it.
+TEST_F(WorldSpace, AnAppSpaceNotLocatedYetEndsTheLinkBefore) {
+  start();
+  clock_.advanceMs(100);
+  fake_xr::gAppNotLocated = true;
+  fake_xr::setHandles(fake_xr::kSession, 0x6);
+  clock_.advanceMs(200);
+  fake_xr::gAppNotLocated = false;
+  clock_.advanceMs(200);
+  const std::vector<WorldRecord> links = stopAndRead().of(2);
+  ASSERT_EQ(links.size(), 3u);
+  expectNear(links[0].worldFromApp, kAppInWorld, "at the start");
+  EXPECT_TRUE(std::isnan(links[1].worldFromApp.position.x));
+  expectNear(links[2].worldFromApp, kAppInWorld, "once located");
+}
+
 // Nor is a link found while a space changes.
 TEST_F(WorldSpace, ALinkFoundDuringAChangeIsLookedUpAgain) {
   ml2rec::XrReader& xr = ml2rec::XrReader::get();

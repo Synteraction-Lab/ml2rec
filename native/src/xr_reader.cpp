@@ -166,6 +166,7 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     ++spaceEpoch_;
     ++appLinkVersion_;
     predictedDisplayTime_ = 0;  // it was the old session's
+    linkNotBeforeNs_ = 0;       // and so was its change
   } else if (x.appSpace != reinterpret_cast<XrSpace>(appSpace)) {
     ++appLinkVersion_;  // before appSpace_ changes: see onEndFrame()
   }
@@ -264,6 +265,16 @@ bool XrReader::appInWorld(XrAppLink* out) {
       return linkKnown_;
     }
   }
+  const int64_t notBefore = linkNotBeforeNs_;
+  if (monotonicNs() < notBefore) {
+    // Located now, the link would be the old one, kept under the new version.
+    std::lock_guard<std::mutex> lock(linkMutex_);
+    link_ = {Pose::unknown(), monotonicNs(), version};
+    linkKnown_ = false;
+    nextLinkAttemptNs_ = notBefore;
+    *out = link_;
+    return false;
+  }
   std::shared_lock<std::shared_mutex> lock(handles_);
   Impl& x = *impl();
   if (x.appSpace == XR_NULL_HANDLE || x.worldSpace == XR_NULL_HANDLE || x.locateSpace == nullptr) {
@@ -300,6 +311,10 @@ void XrReader::onSpaceChange(uint64_t session, int32_t referenceSpaceType, int64
   }
   // Read first: a link located after the change is then no older than it.
   const int64_t tNs = monotonicNs();
+  const int64_t holdsNs = cachedMonotonicNs(changeXrTime);
+  int64_t notBefore = linkNotBeforeNs_;
+  while (holdsNs > notBefore && !linkNotBeforeNs_.compare_exchange_weak(notBefore, holdsNs)) {
+  }
   ++appLinkVersion_;  // the app's space may be of that type
   if (referenceSpaceType != worldReferenceType_) {
     return;

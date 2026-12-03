@@ -55,8 +55,8 @@ def world_changes(rec: Recording) -> WorldChanges:
 def app_space_in_world(rec: Recording, t_ns) -> Pose:
     """T_world_app at each time: the link found last before it.
 
-    NaN before the first link, and from a change of `world` (or a new OpenXR session) until the next
-    link: the old one no longer holds then.
+    NaN before the first link, and from a change of `world` (or a new OpenXR session), or a link
+    recorded as unknown, until the next link: the old one no longer holds then.
     """
     at = np.atleast_1d(np.asarray(t_ns, np.int64))
     t = _table(rec)

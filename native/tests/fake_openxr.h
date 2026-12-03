@@ -69,6 +69,9 @@ inline std::atomic<bool> gChangeWorldWhileLocating{false};
 inline void changeWorldNow();
 inline std::mutex gWorldMutex;
 inline ml2rec::Pose gAppInWorld;  // guarded by gWorldMutex
+// Before a change's time the app's space is still where it was: the same.
+inline ml2rec::Pose gAppInWorldBefore;
+inline XrTime gChangeXrTime = 0;
 // Calls made with a destroyed instance.
 inline std::atomic<bool> gInstanceAlive{true};
 inline std::atomic<int> gCallsAfterDestroy{0};
@@ -143,6 +146,12 @@ inline ml2rec::Pose appInWorld() {
 inline void setAppInWorld(const ml2rec::Pose& pose) {
   std::lock_guard<std::mutex> lock(gWorldMutex);
   gAppInWorld = pose;
+  gChangeXrTime = 0;
+}
+// Where the app's space lies at a time.
+inline ml2rec::Pose appInWorldAt(XrTime t) {
+  std::lock_guard<std::mutex> lock(gWorldMutex);
+  return t < gChangeXrTime ? gAppInWorldBefore : gAppInWorld;
 }
 inline ml2rec::Pose toPose(const XrPosef& p) {
   return {{p.position.x, p.position.y, p.position.z},
@@ -173,7 +182,7 @@ inline XrResult XRAPI_CALL locateSpace(XrSpace space, XrSpace base, XrTime t,
   if (reinterpret_cast<uintptr_t>(space) != kViewSpace) {  // the app's space
     ++gAppLocateCalls;
     if (gAppNotLocated) loc->locationFlags = 0;
-    loc->pose = toXr(isWorld(base) ? appInWorld() : ml2rec::Pose{});
+    loc->pose = toXr(isWorld(base) ? appInWorldAt(t) : ml2rec::Pose{});
     return XR_SUCCESS;
   }
   XrPosef head;
@@ -344,8 +353,10 @@ inline XrResult XRAPI_CALL pollEvent(XrInstance, XrEventDataBuffer* event) {
     const XrEventDataReferenceSpaceChangePending change = gSpaceChanges.front();
     gSpaceChanges.pop_front();
     *reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(event) = change;
-    // The change applies as it is polled. The new origin lies at the pose in the old space.
+    // The change applies at its time. The new origin lies at the pose in the old space.
     const ml2rec::Pose oldFromNew = toPose(change.poseInPreviousSpace);
+    gAppInWorldBefore = gAppInWorld;
+    gChangeXrTime = change.changeTime;
     gAppInWorld =
         change.referenceSpaceType == gWorldType
             ? ml2rec::compose(ml2rec::inverse(oldFromNew), gAppInWorld)  // the world moves
@@ -433,15 +444,15 @@ inline void poll() {
   while (gHookedPollEvent(nullptr, &event) == XR_SUCCESS) event = {XR_TYPE_EVENT_DATA_BUFFER};
 }
 // A space of `type` changes (a recentre): its new origin lies at `oldFromNew` in the old one. The
-// app polls it.
+// app polls it; the change holds `aheadNs` later.
 inline void changeSpace(XrReferenceSpaceType type, const ml2rec::Pose& oldFromNew,
-                        bool poseValid = true, uint64_t session = kSession) {
+                        bool poseValid = true, uint64_t session = kSession, int64_t aheadNs = 0) {
   {
     std::lock_guard<std::mutex> lock(gWorldMutex);
     XrEventDataReferenceSpaceChangePending e{XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING};
     e.session = reinterpret_cast<XrSession>(session);
     e.referenceSpaceType = type;
-    e.changeTime = ml2rec_clock_monotonic_ns() + gXrOffsetNs;
+    e.changeTime = ml2rec_clock_monotonic_ns() + gXrOffsetNs + aheadNs;
     e.poseValid = poseValid ? XR_TRUE : XR_FALSE;
     e.poseInPreviousSpace = toXr(oldFromNew);
     gSpaceChanges.push_back(e);
@@ -478,7 +489,9 @@ inline PFN_xrWaitFrame install() {
   PFN_xrVoidFunction pollFunction = nullptr;
   hooked(reinterpret_cast<XrInstance>(0x1), "xrPollEvent", &pollFunction);
   gHookedPollEvent = reinterpret_cast<PFN_xrPollEvent>(pollFunction);
-  setHandles(kSession, 0);  // the app space's link to the world is looked up again
+  // The app space's link to the world is looked up again, and what the reader kept of the session
+  // before, on another test's clock, is forgotten.
+  setHandles(kSession + 1, 0);
   setHandles(kSession);
   return reinterpret_cast<PFN_xrWaitFrame>(wait);
 }

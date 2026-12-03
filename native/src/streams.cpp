@@ -395,6 +395,7 @@ int WorldSpaceStream::start() {
   type_ = WorldType::kNone;
   worldTNs_ = 0;
   linkVersion_ = 0;
+  linkWritten_ = false;
   update(monotonicNs());
   return ML2REC_OK;
 }
@@ -428,12 +429,23 @@ void WorldSpaceStream::update(int64_t nowNs) {
     write(layout::WorldRecordKind::kChange, change.type, change.tNs);
   }
   XrAppLink link;
-  if (xr.appInWorld(&link) && link.version != linkVersion_) {
-    linkVersion_ = link.version;
-    data_.tWorldAppTxyz.set(p3(link.worldFromApp.position));
-    data_.tWorldAppQxyzw.set(q4(link.worldFromApp.orientation));
-    // Found before the start or before `world` was recorded, it holds from then.
-    write(layout::WorldRecordKind::kAppSpace, type_, std::max({link.tNs, configTNs_, worldTNs_}));
+  if (xr.appInWorld(&link)) {
+    if (link.version != linkVersion_ || !linkWritten_) {
+      linkVersion_ = link.version;
+      linkWritten_ = true;
+      data_.tWorldAppTxyz.set(p3(link.worldFromApp.position));
+      data_.tWorldAppQxyzw.set(q4(link.worldFromApp.orientation));
+      // Found before the start or before `world` was recorded, it holds from then.
+      write(layout::WorldRecordKind::kAppSpace, type_, std::max({link.tNs, configTNs_, worldTNs_}));
+    }
+  } else if (linkWritten_ && xr.appLinkVersion() != linkVersion_) {
+    // The app's space changed, or `world`, and the new link is not known yet: the old one ends.
+    linkVersion_ = xr.appLinkVersion();
+    linkWritten_ = false;
+    const Pose unknown = Pose::unknown();
+    data_.tWorldAppTxyz.set(p3(unknown.position));
+    data_.tWorldAppQxyzw.set(q4(unknown.orientation));
+    write(layout::WorldRecordKind::kAppSpace, type_, nowNs);
   }
 }
 

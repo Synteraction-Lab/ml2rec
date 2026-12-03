@@ -45,6 +45,21 @@ def test_a_link_holds_until_the_next_record(rec):
     np.testing.assert_allclose(link.qxyzw[known], np.tile([0, 0, 0, 1.0], (4, 1)), atol=1e-7)
 
 
+def test_a_link_recorded_as_unknown_ends_the_one_before(rec, monkeypatch):
+    t = rec.table("world_space")["capture_timestamp_ns"]
+
+    def edit(table):
+        table = dict(table)
+        last = np.arange(len(table["kind"])) == len(table["kind"]) - 1
+        for key in ("T_world_app_txyz_m", "T_world_app_qxyzw"):
+            table[key] = np.where(last[:, None], np.nan, table[key])
+        return table
+
+    with_table(monkeypatch, "world_space", edit)
+    link = app_space_in_world(Recording(rec.path), np.array([t[1], t[3], t[3] + 10**9]))
+    assert list(np.isfinite(link.txyz_m).all(axis=1)) == [True, False, False]
+
+
 def a_link(monkeypatch, link: Pose, at_ns: int):
     """The recording's links, all replaced by one."""
 

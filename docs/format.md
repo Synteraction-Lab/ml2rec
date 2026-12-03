@@ -384,7 +384,9 @@ One record for each thing the core sees, by `kind`. Fields that another kind fil
   (`XrEventDataReferenceSpaceChangePending`). Poses jump there.
 - 2, where `app` lies in `world`: when the recording starts, after another app space or a change of
   any space, and once the runtime can locate it. It holds until the next record of any kind; between a
-  change and the next link there is none.
+  change and the next link there is none. A record whose link is NaN says that the link before it has
+  ended and the new one is not known yet: the app's space changed and cannot be located, or a change
+  announced ahead of its time does not hold yet. No link is located before a change's time.
 
 | Field | Type | Notes |
 |---|---|---|

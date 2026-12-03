@@ -137,6 +137,7 @@ class WorldSpaceStream : public StreamBase, public Sampled {
   WorldType type_ = WorldType::kNone;
   int64_t worldTNs_ = 0;  // of the last record of `world`
   uint64_t linkVersion_ = 0;
+  bool linkWritten_ = false;  // the last link record, of linkVersion_, has a link
   layout::WorldSpace data_;
 };
 
