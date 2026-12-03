@@ -193,6 +193,14 @@ def render(registry: dict | None = None, presets: dict | None = None) -> str:
         "",
         "## Streams",
         "",
+    ]
+    if "max_encoder_sessions" in registry:
+        lines += [
+            f"A recording may use at most {registry['max_encoder_sessions']} hardware encoder "
+            "sessions across its streams.",
+            "",
+        ]
+    lines += [
         "| Stream | In every recording | Rate | About, at the defaults |",
         "|---|---|---|---|",
     ]

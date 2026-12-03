@@ -23,13 +23,22 @@ namespace Ml2Rec.Tests
         public void ResolvesAsTheSharedCaseSays(JToken c)
         {
             string json = (string)c["json"] ?? c["config"].ToString();
+            JObject overrideRegistry = null;
+            if (c["max_encoder_sessions"] != null)
+            {
+                overrideRegistry = (JObject)Registry.Document.DeepClone();
+                overrideRegistry["max_encoder_sessions"] = c["max_encoder_sessions"].DeepClone();
+            }
+            JObject ResolveCase() => overrideRegistry != null
+                ? Resolver.Resolve(Registry.Parse(json), overrideRegistry, Registry.Presets)
+                : JObject.Parse(RecordingConfig.FromJson(json).Resolve().Json);
             if (c["errors"] != null)
             {
-                var e = Assert.Throws<ConfigException>(() => RecordingConfig.FromJson(json).Resolve());
+                var e = Assert.Throws<ConfigException>(() => ResolveCase());
                 CollectionAssert.AreEqual(c["errors"].Values<string>(), e.Errors);
                 return;
             }
-            JObject resolved = JObject.Parse(RecordingConfig.FromJson(json).Resolve().Json);
+            JObject resolved = ResolveCase();
             Assert.AreEqual(c["resolved"].ToString(), resolved.ToString());
         }
 

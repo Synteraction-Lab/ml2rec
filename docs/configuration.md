@@ -44,6 +44,8 @@ set it ([C ABI](api/c.md)), as ml2rec's synthetic test recording does.
 
 ## Streams
 
+A recording may use at most 5 hardware encoder sessions across its streams.
+
 | Stream | In every recording | Rate | About, at the defaults |
 |---|---|---|---|
 | [`rgb_cv`](#rgb_cv) |  | the option `fps` | 1.25 MB/s |
@@ -83,7 +85,7 @@ The RGB camera's own picture, without virtual content (Camera2's CV stream), enc
 | `width` | integer | `1440` | 16 to 4096 | The picture's width, in pixels. |
 | `height` | integer | `1080` | 16 to 4096 | The picture's height, in pixels. |
 | `fps` | number | `30` | 1 to 60 | Frames per second. rgb_cv and rgb_mr share the camera: recorded together, they must have the same. |
-| `bitrate_bps` | integer | `0` | 0 to 80000000 | The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down. |
+| `bitrate_bps` | integer | `0` | 0 to 80000000 | The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate and capped at 40 Mb/s. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down. |
 | `keyframe_interval_frames` | integer | `0` | 0 to 1000 | Frames from one keyframe to the next. 0 for one second. |
 | `live_frame_interval_frames` | integer | `0` | 0 to 60 | Copies every that-many-th frame for the app, which takes it with Recorder.TryAcquireLatestFrame. 0 for none: no reader is opened. |
 
@@ -105,7 +107,7 @@ What the wearer saw: the RGB camera's picture with the app's virtual content (Ma
 | `width` | integer | `1440` | 16 to 4096 | The picture's width, in pixels. |
 | `height` | integer | `1080` | 16 to 4096 | The picture's height, in pixels. |
 | `fps` | number | `30` | 1 to 60 | Frames per second. rgb_cv and rgb_mr share the camera: recorded together, they must have the same. |
-| `bitrate_bps` | integer | `0` | 0 to 80000000 | The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down. |
+| `bitrate_bps` | integer | `0` | 0 to 80000000 | The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate and capped at 40 Mb/s. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down. |
 | `keyframe_interval_frames` | integer | `0` | 0 to 1000 | Frames from one keyframe to the next. 0 for one second. |
 | `capture_mode` | choice | `mixed_reality` | `mixed_reality`, `virtual_only`, `camera_only` | What the video shows: the camera with the virtual content (`mixed_reality`), the virtual content alone (`virtual_only`), or the camera alone (`camera_only`). |
 

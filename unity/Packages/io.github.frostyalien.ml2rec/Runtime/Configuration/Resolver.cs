@@ -71,7 +71,7 @@ namespace Ml2Rec
                     foreach (JProperty o in known.Properties()) part[o.Name] = (options[o.Name] ?? o.Value["default"]).DeepClone();
                 streams[entry.Name] = part;
             }
-            CheckConflicts(streams, session, entries, errors);
+            CheckConflicts(streams, session, registry, errors);
             if (errors.Count > 0) throw new ConfigException(errors);
 
             var supported = new JArray();
@@ -239,8 +239,15 @@ namespace Ml2Rec
             return string.Format(CultureInfo.InvariantCulture, "must be {0} from {1} to {2}", integer ? "an integer" : "a number", option["min"], option["max"]);
         }
 
-        static void CheckConflicts(JObject streams, JObject session, JObject entries, List<string> errors)
+        static void CheckConflicts(JObject streams, JObject session, JObject registry, List<string> errors)
         {
+            var entries = (JObject)registry["streams"];
+            if (registry["max_encoder_sessions"] is JToken limitToken)
+            {
+                int limit = (int)limitToken;
+                int sessions = streams.Properties().Sum(s => (int?)entries[s.Name]["encoder_sessions"] ?? 0);
+                if (sessions > limit) errors.Add($"streams: needs {sessions} encoder sessions, limit is {limit}");
+            }
             foreach (JProperty s in streams.Properties())
             {
                 if (entries[s.Name]["needs_session"] is JObject needs)

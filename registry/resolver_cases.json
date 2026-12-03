@@ -832,6 +832,12 @@
       "name": "a key given twice in a stream",
       "json": "{\"version\": 1, \"streams\": {\"head_pose\": {\"rate_hz\": 30, \"rate_hz\": 60}}, \"version\": 1}",
       "errors": ["streams.head_pose.rate_hz: given twice"]
+    },
+    {
+      "name": "too many encoder sessions",
+      "max_encoder_sessions": 1,
+      "config": {"version": 1, "streams": {"rgb_cv": {}, "rgb_mr": {}}},
+      "errors": ["streams: needs 2 encoder sessions, limit is 1"]
     }
   ]
 }

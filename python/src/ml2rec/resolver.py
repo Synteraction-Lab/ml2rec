@@ -251,6 +251,11 @@ def _problem(value, option: dict) -> str | None:
 
 
 def _check_conflicts(streams: dict, session: dict, registry: dict, errors: list[str]) -> None:
+    limit = registry.get("max_encoder_sessions")
+    if limit is not None:
+        sessions = sum(registry["streams"][name].get("encoder_sessions", 0) for name in streams)
+        if sessions > limit:
+            errors.append(f"streams: needs {sessions} encoder sessions, limit is {limit}")
     for name in streams:
         entry = registry["streams"][name]
         for key, value in entry.get("needs_session", {}).items():

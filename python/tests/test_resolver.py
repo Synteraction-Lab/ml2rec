@@ -17,12 +17,17 @@ def test_resolves_as_the_shared_case_says(case):
     def config():
         return parse(case["json"]) if "json" in case else case["config"]
 
+    registry = None
+    if "max_encoder_sessions" in case:
+        registry = copy.deepcopy(load_registry())
+        registry["max_encoder_sessions"] = case["max_encoder_sessions"]
+
     if "errors" in case:
         with pytest.raises(ConfigError) as e:
-            resolve(config())
+            resolve(config(), registry=registry)
         assert e.value.errors == case["errors"]
     else:
-        resolved = resolve(config())
+        resolved = resolve(config(), registry=registry)
         assert resolved == case["resolved"]
         assert list(resolved["streams"]) == list(case["resolved"]["streams"])
 

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "max_encoder_sessions": 5,
   "session": {
     "main_camera_owner": {
       "type": "choice", "default": "library", "choices": ["library", "app"],
@@ -36,7 +37,7 @@
         },
         "bitrate_bps": {
           "type": "integer", "default": 0, "min": 0, "max": 80000000,
-          "description": "The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down."
+          "description": "The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate and capped at 40 Mb/s. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down."
         },
         "keyframe_interval_frames": {
           "type": "integer", "default": 0, "min": 0, "max": 1000,
@@ -80,7 +81,7 @@
         },
         "bitrate_bps": {
           "type": "integer", "default": 0, "min": 0, "max": 80000000,
-          "description": "The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down."
+          "description": "The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate and capped at 40 Mb/s. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down."
         },
         "keyframe_interval_frames": {
           "type": "integer", "default": 0, "min": 0, "max": 1000,
