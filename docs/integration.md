@@ -11,7 +11,7 @@ option is in [the configuration reference](configuration.md), every call in the 
   Magic Leap 2 as Magic Leap's own guide describes.
 - Build the native library once, on macOS: `unity/build_native.sh`. It needs CMake, Ninja, the Android
   NDK that Unity 6000.0.37f1 ships (or set `ANDROID_NDK`) and the Magic Leap C SDK 1.12.0, whose OpenXR
-  headers it reads from `~/MagicLeap/mlsdk/v1.12.0`. It puts `libml2rec.so` into the package.
+  headers it reads from `~/MagicLeap/mlsdk/v1.12.0` (or set `ML2REC_MLSDK_DIR`). It puts `libml2rec.so` into the package.
 - Then add the package by path, from the checkout where you built the library: in *Window > Package
   Manager*, *+ > Install package from disk*, pick
   `unity/Packages/io.github.frostyalien.ml2rec/package.json`. Or add this line to the dependencies in
