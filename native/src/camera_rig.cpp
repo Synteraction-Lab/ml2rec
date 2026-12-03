@@ -27,6 +27,8 @@ constexpr int64_t kPollNs = 10000000;
 struct Closing {
   std::mutex mutex;
   std::vector<std::shared_ptr<ClosingCamera::State>> cameras;  // not joined yet
+  // ML2's MR camera stalls when closed concurrently with CV; serialize all background closes.
+  std::mutex closeOrderMutex;
 };
 
 // Never freed: a camera may still be closing when the process exits.
@@ -110,15 +112,24 @@ void CameraRig::close() {
   }
 }
 
-ClosingCamera::ClosingCamera(std::function<void()> close) : state_(std::make_shared<State>()) {
+ClosingCamera::ClosingCamera(std::function<void()> close, bool serialize)
+    : state_(std::make_shared<State>()) {
   std::lock_guard<std::mutex> lock(closing().mutex);
-  state_->thread = std::thread([state = state_.get(), close = std::move(close)]() mutable {
-    nameThread("ml2rec-camclose");
-    guardThread("camera close", [&] { close(); }, [] {});
-    close = nullptr;  // what it closed is freed here
-    state->done = true;
-    state->closed.set();
-  });
+  state_->thread =
+      std::thread([state = state_.get(), close = std::move(close), serialize]() mutable {
+        nameThread("ml2rec-camclose");
+        guardThread("camera close",
+                    [&] {
+                      std::unique_lock<std::mutex> serial(closing().closeOrderMutex,
+                                                          std::defer_lock);
+                      if (serialize) serial.lock();
+                      close();
+                    },
+                    [] {});
+        close = nullptr;  // what it closed is freed here
+        state->done = true;
+        state->closed.set();
+      });
   closing().cameras.push_back(state_);
 }
 

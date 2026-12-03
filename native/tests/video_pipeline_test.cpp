@@ -610,8 +610,64 @@ TEST_F(VideoPipeline, ACameraThatIsTakenAwayFails) {
   clock.waitForSleepers(kHousekeeping + kPerVideo);
   clock.advanceMs(1000);
   EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  // Evicted camera is closed promptly off the callback thread without waiting for stop.
+  bool closedBeforeStop = false;
+  for (int i = 0; i < 200 && !closedBeforeStop; ++i) {
+    const std::vector<std::string> ev = fake_video::events();
+    closedBeforeStop = std::find(ev.begin(), ev.end(), "rgb_cv camera closed") != ev.end();
+    if (!closedBeforeStop) {
+      clock.advanceMs(10);
+      std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+  }
+  EXPECT_TRUE(closedBeforeStop);
   stopWhileTimeGoesOn(clock);
   EXPECT_GE(stats(0).frames_written, 13u);
+}
+
+TEST_F(VideoPipeline, TwoEvictedCamerasCloseSequentiallyAndReopen) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 500000000;
+  options.failingCameras = 2;
+  options.cameraCloseNs = 300000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  withEvents_ = true;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  for (int i = 0; i < 200; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+    const std::vector<std::string> ev = fake_video::events();
+    if (std::count(ev.begin(), ev.end(), "rgb_cv camera closed") == 1 &&
+        std::count(ev.begin(), ev.end(), "rgb_mr camera closed") == 1) {
+      break;
+    }
+  }
+  const std::vector<std::string> ev = fake_video::events();
+  const auto pos = [&](const std::string& what) {
+    return std::find(ev.begin(), ev.end(), what) - ev.begin();
+  };
+  ASSERT_EQ(std::count(ev.begin(), ev.end(), "rgb_cv camera closed"), 1);
+  ASSERT_EQ(std::count(ev.begin(), ev.end(), "rgb_mr camera closed"), 1);
+  // One camera finishes closing before the other begins closing.
+  const bool cvThenMr = pos("rgb_cv camera closed") < pos("rgb_mr camera closing");
+  const bool mrThenCv = pos("rgb_mr camera closed") < pos("rgb_cv camera closing");
+  EXPECT_TRUE(cvThenMr || mrThenCv);
+
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock.advanceMs(100);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  for (int i = 0; i < 120; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  EXPECT_EQ(stats(1).state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  stopWhileTimeGoesOn(clock);
+  finishClosing(clock);
 }
 
 // After about a minute asleep, with the processor awake, ML2's cameras were lost for good.

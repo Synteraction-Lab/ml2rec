@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -49,13 +50,17 @@ class VideoPipeline : private CameraListener {
   void addPoses(int64_t ptsUs, FrameMeta* meta);
   // On a thread of its own; reaches the pipeline only through the rig's gates.
   void openCamera();
+  // Closes an evicted camera off the Camera2 callback thread so HAL resources are freed promptly.
+  void closeEvictedCamera();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
   VideoStream& stream_;
   VideoConfig cfg_;
   std::unique_ptr<Encoder> encoder_;
+  std::mutex rigMutex_;  // guards rig_, closing_, and stoppingInput_
   std::shared_ptr<CameraRig> rig_;  // until the input has ended; the closer keeps it while it closes
   std::unique_ptr<ClosingCamera> closing_;
+  bool stoppingInput_ = false;
   bool fixWarned_ = false;
   std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 
@@ -73,7 +78,8 @@ class VideoPipeline : private CameraListener {
   std::atomic<bool> encoderFailed_{false};
   std::atomic<int64_t> giveUpNs_{0};  // set once the input has ended: stop waiting for end-of-stream
   std::thread drainThread_;
-  std::atomic<bool> cameraLost_{false};  // taken away or broken after it opened
+  std::atomic<bool> cameraLost_{false};    // taken away or broken after it opened
+  std::atomic<bool> evictPending_{false};  // set on Camera2 callback, drained off callback thread
 };
 
 }  // namespace ml2rec
