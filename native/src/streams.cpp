@@ -594,6 +594,7 @@ DeviceStatusStream::DeviceStatusStream()
 void DeviceStatusStream::join(StreamHost& host) {
   host.ticked.push_back(this);
   path_ = host.path;
+  onStatus_ = host.onDeviceStatus;
 }
 
 void DeviceStatusStream::tick(When) {
@@ -602,6 +603,7 @@ void DeviceStatusStream::tick(When) {
   }
   const int64_t tNs = monotonicNs();
   const DeviceStatus s = readDeviceStatus();
+  const int64_t freeBytes = freeStorageBytes(path_.c_str());
   counters_.framesIn++;
   data_.captureTimestampNs.set(tNs);
   data_.batteryPercent.set(s.batteryPercent);
@@ -611,8 +613,11 @@ void DeviceStatusStream::tick(When) {
   data_.plugged.set(s.plugged);
   data_.thermalStatus.set(s.thermalStatus);
   data_.dimmerLevel.set(s.dimmerLevel);
-  data_.freeStorageBytes.set(freeStorageBytes(path_.c_str()));
+  data_.freeStorageBytes.set(freeBytes);
   writeData(tNs, data_);
+  if (onStatus_) {
+    onStatus_(s.thermalStatus, freeBytes);
+  }
 }
 
 // ---- Events -----------------------------------------------------------------------------------

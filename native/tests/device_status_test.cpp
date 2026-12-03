@@ -1,7 +1,25 @@
+#include <algorithm>
+#include <chrono>
+#include <thread>
+#include <utility>
+
 #include "fake_device_status.h"
+#include "fake_video.h"
 #include "xr_recording.h"
 
 namespace {
+
+struct RecorderEvents : vrs::RecordFormatStreamPlayer {
+  std::vector<std::pair<std::string, std::string>> all;
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType == vrs::Record::Type::DATA &&
+        dl.findDataPieceValue<uint8_t>("kind")->get() == 4) {
+      all.emplace_back(dl.findDataPieceString("name")->get(),
+                       dl.findDataPieceString("payload_json")->get());
+    }
+    return true;
+  }
+};
 
 struct Rows : vrs::RecordFormatStreamPlayer {
   std::vector<int64_t> times, free;
@@ -54,6 +72,95 @@ TEST_F(DeviceStatusTest, PreflightRefusesStartWhenFreeStorageIsLow) {
   EXPECT_GT(ml2rec::freeStorageBytes(path_.c_str()), 0);
   ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
   stop();
+}
+
+TEST_F(DeviceStatusTest, ThermalAlertsWarnAndEmergencyStopsProducers) {
+  const fake_device_status::Reset reset;
+  fake_video::Install fakes;
+  create(test_config::Config()
+             .stream("device_status")
+             .stream("events")
+             .xr(test_config::kHeadPose)
+             .video("rgb_cv", "camera2"));
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(4);  // housekeeping, sampler, camera, encoder
+  clock_.advanceMs(1000);
+  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_RUNNING);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
+
+  // SEVERE (3): alert emitted once, streams keep running without degrading.
+  fake_device_status::thermalStatus = 3;
+  clock_.advanceMs(5000);
+  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_RUNNING);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
+  // Same level again at next 5 s tick: deduplicated, no extra alert.
+  clock_.advanceMs(5000);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
+
+  // EMERGENCY (5): alert emitted and producers stop promptly before session_stop.
+  fake_device_status::thermalStatus = 5;
+  clock_.advanceMs(5000);
+  bool cameraClosed = false;
+  for (int i = 0; i < 200; ++i) {
+    const std::vector<std::string> ev = fake_video::events();
+    if (std::find(ev.begin(), ev.end(), "rgb_cv camera closed") != ev.end()) {
+      cameraClosed = true;
+      break;
+    }
+    clock_.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_TRUE(cameraClosed);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_FAILED);
+  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_FAILED);
+  const uint64_t headBefore = stats("head_pose").frames_in;
+  clock_.advanceMs(500);
+  EXPECT_EQ(stats("head_pose").frames_in, headBefore);
+
+  stop();
+  const RecorderEvents events = read<RecorderEvents>("events");
+  EXPECT_EQ(events.all, (std::vector<std::pair<std::string, std::string>>{
+                            {"thermal_alert", "{\"thermal_status\": 3}"},
+                            {"thermal_emergency", "{\"thermal_status\": 5}"}}));
+  EXPECT_EQ(fake_video::violations(), 0);
+}
+
+TEST_F(DeviceStatusTest, LowStorageWarnsAndStopsProducersBeforeDiskFills) {
+  const fake_device_status::Reset reset;
+  create(test_config::Config().stream("device_status").stream("events").xr(test_config::kHeadPose));
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(2);
+  clock_.advanceMs(1000);
+
+  // 400 MiB (< 512 MiB warn, > 128 MiB stop): warns, keeps recording.
+  fake_device_status::freeStorageOverride = 400LL << 20;
+  clock_.advanceMs(5000);
+  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_RUNNING);
+  ml2rec_frame_input in{};
+  EXPECT_EQ(ml2rec_session_write_frame(s_, &in), ML2REC_OK);
+
+  // 64 MiB (< 128 MiB stop): alerts, stops producers, writeFrame returns ERR_IO.
+  fake_device_status::freeStorageOverride = 64LL << 20;
+  clock_.advanceMs(5000);
+  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_FAILED);
+  EXPECT_EQ(ml2rec_session_write_frame(s_, &in), ML2REC_ERR_IO);
+  // Let fault stop thread finish stopping sampler before checking silence.
+  for (int i = 0; i < 100; ++i) {
+    const uint64_t a = stats("head_pose").frames_in;
+    clock_.advanceMs(50);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (stats("head_pose").frames_in == a) break;
+  }
+  const uint64_t headBefore = stats("head_pose").frames_in;
+  clock_.advanceMs(500);
+  EXPECT_EQ(stats("head_pose").frames_in, headBefore);
+
+  // File still closes cleanly because producers stopped before ENOSPC.
+  stop();
+  const RecorderEvents events = read<RecorderEvents>("events");
+  ASSERT_EQ(events.all.size(), 2u);
+  EXPECT_EQ(events.all[0].first, "storage_low_warning");
+  EXPECT_EQ(events.all[1].first, "storage_low");
 }
 
 }  // namespace

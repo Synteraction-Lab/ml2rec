@@ -13,6 +13,7 @@
 #include "config.h"
 #include "device_status.h"
 #include "live_frames.h"
+#include "logging.h"
 #include "stream_factory.h"
 #include "thread_guard.h"
 #include "thread_name.h"
@@ -171,8 +172,16 @@ int Session::start(const std::string& path) {
 
 int Session::startStreams(const std::string& path) {
   const int64_t t0 = monotonicNs();
-  StreamHost host{sampler_, sensors_, ticked_, frameDriven_, streams_,
-                  [this] { return writer_.getBackgroundThreadQueueByteSize(); }, path};
+  StreamHost host{
+      sampler_,
+      sensors_,
+      ticked_,
+      frameDriven_,
+      streams_,
+      [this] { return writer_.getBackgroundThreadQueueByteSize(); },
+      path,
+      [this](int32_t thermalStatus, int64_t freeBytes) { onDeviceStatus(thermalStatus, freeBytes); },
+  };
   for (auto& s : streams_) {
     s->setConfigTime(t0);
     s->setBacklog(&backlog_);
@@ -240,18 +249,25 @@ int Session::startStreams(const std::string& path) {
   sampler_.start();
   sensors_.start();
   gate_.open();
+  inputGate_.open();
   return result;
 }
 
-// The order of every stop: nothing more is accepted, the sources stop, what is in flight is written.
-void Session::stopStreams() {
-  gate_.close();
+// Stops all capture producers and drains in-flight encoded frames. Safe to run from ml2rec-fault
+// without joining ml2rec-maint, and idempotent with Session::stopStreams().
+void Session::stopProducers() {
+  std::lock_guard<std::mutex> lock(producersMutex_);
+  if (producersStopped_) {
+    return;
+  }
+  producersStopped_ = true;
+  inputGate_.close();
   sampler_.stop();
   sensors_.stop();
   // The streams that stop at once go first: all end together. Then the cameras, one after the
   // other: closed side by side, ML2's mixed reality camera took 2 s or more to close, against
   // 0.25 s after the CV camera. All of them together wait no longer than the bound.
-  const int64_t deadlineNs = monotonicNs() + closeBoundNs_;
+  const int64_t deadlineNs = monotonicNs() + closeBoundNs_.load();
   for (auto& s : streams_) {
     if (!s->slowToStop()) s->stopSource();
   }
@@ -269,11 +285,89 @@ void Session::stopStreams() {
   for (auto& s : streams_) {
     if (s->stoppedIncomplete()) noteNotDrained(*s);
   }
+}
+
+void Session::triggerFaultStop() {
+  if (faultStopTriggered_.exchange(true)) {
+    return;
+  }
+  try {
+    // Runs on a dedicated thread so ml2rec-maint never blocks or joins itself.
+    faultStopThread_ = std::thread([this] {
+      nameThread("ml2rec-fault");
+      guardThread("fault stop", [this] { stopProducers(); }, [] {});
+    });
+  } catch (...) {
+    LOGW("failed to start fault stop thread; producers stop on session stop");
+  }
+}
+
+void Session::onDeviceStatus(int32_t thermalStatus, int64_t freeBytes) {
+  if (state_ != State::kRunning) {
+    return;
+  }
+  if (thermalStatus >= kThermalWarnStatus && thermalStatus != lastAlertedThermal_) {
+    lastAlertedThermal_ = thermalStatus;
+    LOGW("thermal status alert: %d", thermalStatus);
+    if (events_ != nullptr) {
+      char payload[64];
+      std::snprintf(payload, sizeof(payload), "{\"thermal_status\": %d}", thermalStatus);
+      events_->recorder(
+          thermalStatus >= kThermalEmergencyStatus ? "thermal_emergency" : "thermal_alert",
+          payload);
+    }
+  } else if (thermalStatus >= 0 && thermalStatus < kThermalWarnStatus) {
+    lastAlertedThermal_ = -1;
+  }
+  if (thermalStatus >= kThermalEmergencyStatus && !emergencyFault_) {
+    emergencyFault_ = true;
+    for (auto& s : streams_) {
+      s->fail();
+    }
+    triggerFaultStop();
+  }
+  if (freeBytes >= 0 && freeBytes < kMinRunFreeBytes) {
+    if (!storageLow_.exchange(true)) {
+      LOGW("free storage critically low: %lld MB", static_cast<long long>(freeBytes >> 20));
+      if (events_ != nullptr) {
+        char payload[64];
+        std::snprintf(payload, sizeof(payload), "{\"free_bytes\": %lld}",
+                      static_cast<long long>(freeBytes));
+        events_->recorder("storage_low", payload);
+      }
+      for (auto& s : streams_) {
+        s->fail();
+      }
+      triggerFaultStop();
+    }
+  } else if (freeBytes >= 0 && freeBytes < kLowStorageWarnBytes) {
+    if (!storageWarned_) {
+      storageWarned_ = true;
+      LOGW("free storage low: %lld MB", static_cast<long long>(freeBytes >> 20));
+      if (events_ != nullptr) {
+        char payload[64];
+        std::snprintf(payload, sizeof(payload), "{\"free_bytes\": %lld}",
+                      static_cast<long long>(freeBytes));
+        events_->recorder("storage_low_warning", payload);
+      }
+    }
+  } else if (freeBytes >= kLowStorageWarnBytes) {
+    storageWarned_ = false;
+  }
+}
+
+// The order of every stop: nothing more is accepted, the sources stop, what is in flight is written.
+void Session::stopStreams() {
+  gate_.close();
+  stopProducers();
   // Last: a camera can take seconds to close, and the clock pairs are due once a second.
   stopHousekeeping_ = true;
   wakeHousekeeping_.set();
   if (housekeeping_.joinable()) {
     housekeeping_.join();
+  }
+  if (faultStopThread_.joinable()) {
+    faultStopThread_.join();
   }
 }
 
@@ -281,7 +375,7 @@ void Session::noteSlowSource(const StreamBase& stream) {
   if (events_ == nullptr) return;
   char payload[128];
   std::snprintf(payload, sizeof(payload), "{\"stream\": \"%s\", \"waited_s\": %.3f}",
-                stream.label().c_str(), nsToSeconds(closeBoundNs_));
+                stream.label().c_str(), nsToSeconds(closeBoundNs_.load()));
   events_->recorder("camera_still_closing", payload);
 }
 
@@ -359,6 +453,7 @@ void Session::checkFile() {
     for (auto& s : streams_) {
       s->fail();
     }
+    triggerFaultStop();
   }
 }
 
@@ -415,9 +510,13 @@ void Session::tickClocks() {
 
 int Session::writeFrame(const ml2rec_frame_input& in) {
   const int64_t start = monotonicNs();
-  const CallGate::Pass pass(gate_);
-  if (!pass) {
+  const CallGate::Pass sessionPass(gate_);
+  if (!sessionPass) {
     return ML2REC_ERR_STATE;
+  }
+  const CallGate::Pass inputPass(inputGate_);
+  if (!inputPass) {
+    return fileFailed_ || storageLow_ ? ML2REC_ERR_IO : ML2REC_OK;
   }
   int64_t displayXr = 0, displayTNs = 0;
   XrReader::get().predictedDisplayTime(&displayXr, &displayTNs);
@@ -427,7 +526,7 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
     f->onFrame(frame);
   }
   lastWriteFrameMs_ = static_cast<float>(monotonicNs() - start) * 1e-6f;
-  return fileFailed_ ? ML2REC_ERR_IO : ML2REC_OK;
+  return fileFailed_ || storageLow_ ? ML2REC_ERR_IO : ML2REC_OK;
 }
 
 template <typename Write>
@@ -498,19 +597,21 @@ int Session::resume(int64_t* outAsleepNs) {
     events_->state("resume", payload);
   }
   // No frame after the gap may depend on one before it.
-  for (int32_t i = 0; i < streamCount(); ++i) {
-    VideoStream* v = video(i);
-    if (v == nullptr) continue;
-    if (*outAsleepNs == 0 && v->reopenLostCamera() && events_ != nullptr) {
-      events_->recorder("camera_reopened", "{\"stream\": \"" + v->label() + "\"}");
+  if (const CallGate::Pass inputPass(inputGate_); inputPass) {
+    for (int32_t i = 0; i < streamCount(); ++i) {
+      VideoStream* v = video(i);
+      if (v == nullptr) continue;
+      if (*outAsleepNs == 0 && v->reopenLostCamera() && events_ != nullptr) {
+        events_->recorder("camera_reopened", "{\"stream\": \"" + v->label() + "\"}");
+      }
+      v->requestSync();
     }
-    v->requestSync();
   }
   return ML2REC_OK;
 }
 
 int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {
-  const CallGate::Pass pass(gate_);
+  const CallGate::Pass pass(inputGate_);
   if (!pass) {
     return ML2REC_ERR_STATE;
   }
@@ -519,7 +620,7 @@ int Session::submitFrame(int32_t stream, const ml2rec_image_frame& frame) {
 }
 
 int Session::writeEncoded(int32_t stream, const ml2rec_encoded_frame& frame) {
-  const CallGate::Pass pass(gate_);
+  const CallGate::Pass pass(inputGate_);
   if (!pass) {
     return ML2REC_ERR_STATE;
   }

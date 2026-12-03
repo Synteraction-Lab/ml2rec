@@ -58,6 +58,7 @@ struct StreamHost {
   const std::vector<std::unique_ptr<StreamBase>>& streams;
   std::function<uint64_t()> writerQueueBytes;
   std::string path;  // of the file
+  std::function<void(int32_t thermalStatus, int64_t freeBytes)> onDeviceStatus;
   // The stream that has one sets it.
   EventStream* events = nullptr;
   GazeRing* gaze = nullptr;

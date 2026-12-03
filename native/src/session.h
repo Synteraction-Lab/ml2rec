@@ -40,6 +40,12 @@ class Session {
   static constexpr size_t kMaxPartMb = 4096;
   // Minimum free storage required before creating a recording file.
   static constexpr int64_t kMinStartFreeBytes = 256LL << 20;
+  // Free storage warning and emergency-stop thresholds during recording.
+  static constexpr int64_t kLowStorageWarnBytes = 512LL << 20;
+  static constexpr int64_t kMinRunFreeBytes = 128LL << 20;
+  // Android PowerManager thermal status thresholds (2 = MODERATE, 5 = EMERGENCY).
+  static constexpr int32_t kThermalWarnStatus = 2;
+  static constexpr int32_t kThermalEmergencyStatus = 5;
   // How long a stop waits for the cameras to close. After a sleep ML2's mixed reality camera
   // took 7.9 s.
   static constexpr int64_t kCameraCloseBoundNs = 2000000000LL;
@@ -100,6 +106,9 @@ class Session {
   void checkLiveFrames();
   int startStreams(const std::string& path);
   int end(layout::EndReason reason);
+  void stopProducers();
+  void triggerFaultStop();
+  void onDeviceStatus(int32_t thermalStatus, int64_t freeBytes);
   void stopStreams();
   void noteSlowSource(const StreamBase& stream);
   // A video whose encoder did not end its stream in time: its last frames are lost.
@@ -114,8 +123,11 @@ class Session {
 
   std::mutex mutex_;
   std::mutex stopMutex_;  // held for a whole stop
+  std::mutex producersMutex_;
+  bool producersStopped_ = false;  // under producersMutex_
   std::atomic<State> state_{State::kNew};  // written under mutex_, read by any thread
-  CallGate gate_;  // open while running: frames from the app
+  CallGate gate_;       // open while running: session queries, events, pause
+  CallGate inputGate_;  // open while producers run: frames, video input, camera resume
   std::map<std::string, std::string> tags_;
   WriterBacklog backlog_;
   std::vector<std::unique_ptr<StreamBase>> streams_;
@@ -127,7 +139,7 @@ class Session {
   const GazeRing* gaze_ = nullptr;
   VideoStream* liveVideo_ = nullptr;  // the stream with live frames
   float lastWriteFrameMs_ = layout::kNaNf;
-  int64_t closeBoundNs_ = kCameraCloseBoundNs;
+  std::atomic<int64_t> closeBoundNs_{kCameraCloseBoundNs};
   int64_t syncIntervalNs_ = DiskSyncThread::kDefaultIntervalNs;
   double autoWriteDelayS_ = 0.5;
   std::atomic<int64_t> lastAutoCollectSteadyNs_{0};
@@ -138,6 +150,12 @@ class Session {
   std::string path_;
   bool discarded_ = false;  // under stopMutex_
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
+  std::atomic<bool> storageLow_{false};  // free storage fell below kMinRunFreeBytes
+  bool storageWarned_ = false;           // housekeeping thread only
+  bool emergencyFault_ = false;          // housekeeping thread only
+  int32_t lastAlertedThermal_ = -1;      // housekeeping thread only
+  std::atomic<bool> faultStopTriggered_{false};
+  std::thread faultStopThread_;
   std::thread housekeeping_;
   DiskSyncThread diskSync_;
   Sampler sampler_;

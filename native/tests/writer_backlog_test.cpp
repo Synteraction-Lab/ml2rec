@@ -18,6 +18,7 @@
 #include "clock.h"
 #include "fake_file.h"
 #include "fake_openxr.h"
+#include "fake_video.h"
 #include "manual_clock.h"
 #include "session.h"
 #include "test_config.h"
@@ -350,6 +351,38 @@ TEST_F(StalledDisk, AFullDiskFailsEveryStreamAndKeepsWhatCameBefore) {
   ASSERT_GT(r.times.count("head_pose"), 0u);
   ASSERT_FALSE(r.times.at("head_pose").empty());
   for (double t : r.times.at("head_pose")) ASSERT_LT(t, fullAtS);
+}
+
+TEST_F(StalledDisk, PermanentWriteFailureStopsCamerasAndProducersPromptly) {
+  fake_video::Install fakes;
+  start({64 << 20, 256 << 20},
+        test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "camera2"));
+  clock_.waitForSleepers(4);  // housekeeping, sampler, camera, encoder
+  clock_.advanceMs(1000);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1200));  // let writer flush once
+  fake_file::fail();
+  const auto failedAt = std::chrono::steady_clock::now();
+  bool cameraClosed = false;
+  while (std::chrono::steady_clock::now() - failedAt < std::chrono::seconds(5)) {
+    clock_.advanceMs(50);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const std::vector<std::string> ev = fake_video::events();
+    if (std::find(ev.begin(), ev.end(), "rgb_cv camera closed") != ev.end()) {
+      cameraClosed = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(cameraClosed) << "camera was not closed promptly on write failure";
+  ml2rec_health health{};
+  ASSERT_EQ(session_->health(&health), ML2REC_OK);
+  EXPECT_EQ(health.file_failed, 1u);
+  EXPECT_EQ(session_->writeFrame({}), ML2REC_ERR_IO);
+  const uint64_t headBefore = stats("head_pose").frames_in;
+  clock_.advanceMs(500);
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_EQ(stats("head_pose").frames_in, headBefore);
+  EXPECT_EQ(session_->stop(), ML2REC_ERR_IO);
+  EXPECT_EQ(fake_video::violations(), 0);
 }
 
 }  // namespace

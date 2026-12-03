@@ -226,6 +226,7 @@ class DeviceStatusStream : public StreamBase, public Ticked {
 
  private:
   std::string path_;
+  std::function<void(int32_t, int64_t)> onStatus_;
   int ticks_ = 0;
   layout::DeviceStatus data_;
 };
