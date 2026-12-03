@@ -30,9 +30,16 @@ struct AlreadyRecording : std::runtime_error {
   AlreadyRecording() : std::runtime_error("another recording is running or still stopping") {}
 };
 
+// A storage or I/O precondition failed (reported as ML2REC_ERR_IO with ml2rec_last_error).
+struct IoError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 class Session {
  public:
   static constexpr size_t kMaxPartMb = 4096;
+  // Minimum free storage required before creating a recording file.
+  static constexpr int64_t kMinStartFreeBytes = 256LL << 20;
   // How long a stop waits for the cameras to close. After a sleep ML2's mixed reality camera
   // took 7.9 s.
   static constexpr int64_t kCameraCloseBoundNs = 2000000000LL;

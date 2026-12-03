@@ -38,11 +38,11 @@ set(ML2REC_SYSTEM_SOURCES
   src/clock.cpp
   src/stop_event.cpp
   src/disk_sync.cpp
+  src/device_status.cpp
 )
 set(ML2REC_SOURCES
   src/capi.cpp
   src/checked_disk_file.cpp
-  src/device_status.cpp
   src/config.cpp
   src/sampler.cpp
   src/camera_rig.cpp

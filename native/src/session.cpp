@@ -11,6 +11,7 @@
 
 #include "clock.h"
 #include "config.h"
+#include "device_status.h"
 #include "live_frames.h"
 #include "stream_factory.h"
 #include "thread_guard.h"
@@ -137,6 +138,15 @@ int Session::start(const std::string& path) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (state_ != State::kConfigured) {
     return ML2REC_ERR_STATE;
+  }
+  const int64_t freeBytes = freeStorageBytes(path.c_str());
+  if (freeBytes >= 0 && freeBytes < kMinStartFreeBytes) {
+    char detail[128];
+    std::snprintf(detail, sizeof(detail),
+                  "not enough free storage (%lld MB free, need at least %lld MB)",
+                  static_cast<long long>(freeBytes >> 20),
+                  static_cast<long long>(kMinStartFreeBytes >> 20));
+    throw IoError(detail);
   }
   if (gRecording.exchange(true)) {
     throw AlreadyRecording();

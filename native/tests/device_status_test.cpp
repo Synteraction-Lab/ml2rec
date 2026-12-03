@@ -40,4 +40,20 @@ TEST_F(DeviceStatusTest, IsReadAtTheStartAndEveryFiveSeconds) {
   EXPECT_EQ(fake_device_status::reads, 4);
 }
 
+TEST_F(DeviceStatusTest, PreflightRefusesStartWhenFreeStorageIsLow) {
+  const fake_device_status::Reset reset;
+  create(test_config::Config().stream("device_status"));
+  fake_device_status::freeStorageOverride = 64LL << 20;
+  EXPECT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_ERR_IO);
+  EXPECT_NE(std::string(ml2rec_last_error()).find("not enough free storage"), std::string::npos)
+      << ml2rec_last_error();
+  EXPECT_NE(std::remove(path_.c_str()), 0) << "preflight created a file";
+
+  // Once space is available, the same configured session can still start.
+  fake_device_status::freeStorageOverride = fake_device_status::kUseRealFreeStorage;
+  EXPECT_GT(ml2rec::freeStorageBytes(path_.c_str()), 0);
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  stop();
+}
+
 }  // namespace
