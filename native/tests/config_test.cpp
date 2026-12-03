@@ -1,9 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <rapidjson/document.h>
+
 #include <string>
 
 #include "ml2rec/ml2rec.h"
 #include "test_config.h"
+#include "video_config.h"
 
 namespace {
 
@@ -81,4 +84,43 @@ TEST(Config, HeadPoseRateHasLimits) {
               ML2REC_ERR_INVALID_ARG)
         << rate;
   }
+}
+
+TEST(Config, VideoRequiresEvenDimensions) {
+  const auto oddW = configure(
+      streams("\"rgb_cv\": {\"width\": 1441, \"height\": 1080, \"fps\": 30, \"bitrate_bps\": 0, "
+              "\"keyframe_interval_frames\": 0, \"live_frame_interval_frames\": 0}"));
+  EXPECT_EQ(oddW.first, ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(oddW.second, "streams.rgb_cv.width: must be even");
+
+  const auto oddH = configure(
+      streams("\"rgb_mr\": {\"width\": 1440, \"height\": 1081, \"fps\": 30, \"bitrate_bps\": 0, "
+              "\"keyframe_interval_frames\": 0, \"capture_mode\": \"mixed_reality\"}"));
+  EXPECT_EQ(oddH.first, ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(oddH.second, "streams.rgb_mr.height: must be even");
+}
+
+TEST(Config, AutoBitrateCapsAtFortyMegabitsPerSecond) {
+  const auto readVideo = [](const char* json) {
+    rapidjson::Document d;
+    d.Parse(json);
+    ml2rec::ConfigPart part(d, "streams.rgb_cv");
+    const ml2rec::VideoConfig cfg = ml2rec::VideoConfig::read(ml2rec::VideoKind::kRgbCv, part);
+    part.finish();
+    return cfg;
+  };
+  const ml2rec::VideoConfig high = readVideo(
+      "{\"width\": 4096, \"height\": 4096, \"fps\": 60, \"bitrate_bps\": 0, "
+      "\"keyframe_interval_frames\": 0, \"live_frame_interval_frames\": 0}");
+  EXPECT_EQ(high.bitrateBps, 40000000u);
+
+  const ml2rec::VideoConfig base = readVideo(
+      "{\"width\": 1440, \"height\": 1080, \"fps\": 30, \"bitrate_bps\": 0, "
+      "\"keyframe_interval_frames\": 0, \"live_frame_interval_frames\": 0}");
+  EXPECT_EQ(base.bitrateBps, 10000000u);
+
+  const ml2rec::VideoConfig explicitHigh = readVideo(
+      "{\"width\": 4096, \"height\": 2160, \"fps\": 60, \"bitrate_bps\": 60000000, "
+      "\"keyframe_interval_frames\": 0, \"live_frame_interval_frames\": 0}");
+  EXPECT_EQ(explicitHigh.bitrateBps, 60000000u);
 }

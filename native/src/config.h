@@ -25,10 +25,10 @@ class ConfigPart {
   size_t choice(const char* key, std::initializer_list<const char*> choices);
   // Throws for a key that nothing read.
   void finish() const;
+  [[noreturn]] void fail(const char* key, const std::string& problem) const;
 
  private:
   const rapidjson::Value& get(const char* key);
-  [[noreturn]] void fail(const char* key, const std::string& problem) const;
 
   const rapidjson::Value& object_;
   const std::string path_;

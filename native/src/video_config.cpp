@@ -1,5 +1,6 @@
 #include "video_config.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -8,6 +9,8 @@ namespace {
 
 // The encoder's target when the config gives none: 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate.
 constexpr double kDefaultBitsPerPixel = 10e6 / (1440.0 * 1080.0 * 30.0);
+// On ML2, H.265 up to 40 Mb/s is exact; at 80 the encoder's rate control breaks down.
+constexpr uint32_t kMaxAutoBitrateBps = 40000000;
 
 }  // namespace
 
@@ -19,7 +22,14 @@ VideoConfig VideoConfig::read(VideoKind kind, ConfigPart& part) {
     c.source = static_cast<VideoSource>(part.choice("source", {"camera2", "buffer", "encoded"}));
   }
   c.width = part.integer("width", 16, 4096);
+  // NV12 chroma subsampling and HEVC hardware encoding require even dimensions.
+  if (c.width % 2 != 0) {
+    part.fail("width", "must be even");
+  }
   c.height = part.integer("height", 16, 4096);
+  if (c.height % 2 != 0) {
+    part.fail("height", "must be even");
+  }
   c.fps = static_cast<float>(part.number("fps", 1, 60));
   // On ML2, H.265 up to 40 Mb/s is exact; at 80 the encoder's rate control breaks down.
   c.bitrateBps = part.integer("bitrate_bps", 0, 80000000);
@@ -36,8 +46,8 @@ VideoConfig VideoConfig::read(VideoKind kind, ConfigPart& part) {
         static_cast<uint8_t>(part.choice("capture_mode", {"mixed_reality", "virtual_only", "camera_only"}));
   }
   if (c.bitrateBps == 0 && c.source != VideoSource::kEncoded) {
-    c.bitrateBps = static_cast<uint32_t>(
-        std::llround(static_cast<double>(c.width) * c.height * c.fps * kDefaultBitsPerPixel));
+    const double scaled = static_cast<double>(c.width) * c.height * c.fps * kDefaultBitsPerPixel;
+    c.bitrateBps = static_cast<uint32_t>(std::min<int64_t>(std::llround(scaled), kMaxAutoBitrateBps));
   }
   return c;
 }
