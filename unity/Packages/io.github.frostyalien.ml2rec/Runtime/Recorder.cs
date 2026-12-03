@@ -29,7 +29,11 @@ namespace Ml2Rec
         // The any-thread calls under way; Closed is added when Dispose begins, which then waits for them.
         int calls;
         const int Closed = int.MinValue;
+        // Start, stop, discard and the sleep hand-over change these under it. An explicit stop wins over the hand-over:
+        // once stopWanted, the next file does not go on.
+        readonly object lifecycle = new object();
         volatile bool running;
+        bool stopWanted;
         Task stopping;
         bool discarded;
         bool consentGiven;
@@ -168,7 +172,11 @@ namespace Ml2Rec
                 throw new InvalidOperationException($"start: {status} {native.LastError()}");
             firstPath = path = vrsPath;
             files = 1;
-            running = true;
+            lock (lifecycle)
+            {
+                stopWanted = false;
+                running = true;
+            }
             return status;
         }
 
@@ -290,22 +298,35 @@ namespace Ml2Rec
 
         void EndAfterSleep(double asleepS)
         {
-            running = false;
-            stopping = Task.Run(() =>
+            lock (lifecycle)
             {
-                int status = native.StopAfterSleep();
-                bool closed = status == (int)Status.Ok && !FileFailed;
-                folder?.Write(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
-                bool resumed = resumeAfterSleep && GoOn();
-                lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
-                if (!resumed) Check(status, "stop after a sleep");
-            });
+                if (!running) return;
+                running = false;
+                stopping = Task.Run(() => HandOver(asleepS));
+            }
+        }
+
+        // The sleep's file closes; with ResumeAfterSleep and no stop wanted, the next one starts. Its task is the stop
+        // that a Stop in this window returns: it ends when nothing records.
+        void HandOver(double asleepS)
+        {
+            INativeSession slept = native;
+            int status = slept.StopAfterSleep();
+            bool closed = status == (int)Status.Ok && !FileFailed;
+            folder?.Write(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
+            bool resumed = resumeAfterSleep && GoOn();
+            lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
+            if (!resumed && status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
         }
 
         // Starts the next file, configured and tagged as the first, and tagged as going on from the one before. False if
-        // it does not start.
+        // it does not start, or if a stop came meanwhile; a file started before the stop came is stopped at once.
         bool GoOn()
         {
+            lock (lifecycle)
+            {
+                if (stopWanted) return false;
+            }
             string before = System.IO.Path.GetFileName(path);
             string next = folder != null
                 ? System.IO.Path.Combine(folder.Path, SessionFolder.FileName(files + 1))
@@ -330,16 +351,24 @@ namespace Ml2Rec
                 session?.Destroy();
                 return false;
             }
-            lock (leaseLock)
+            bool goOn;
+            lock (lifecycle)
             {
-                ended.Add(native);
-                native = session;
+                lock (leaseLock)
+                {
+                    ended.Add(native);
+                    native = session;
+                }
+                path = next;
+                ++files;
+                FileFailed = false;
+                goOn = !stopWanted;
+                running = goOn;
             }
-            path = next;
-            ++files;
-            FileFailed = false;
-            running = true;
-            return true;
+            if (goOn) return true;
+            int stopped = session.Stop();
+            folder?.Write(stopped == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+            return false;
         }
 
         static void Expect(INativeSession session, int status, string what)
@@ -546,20 +575,29 @@ namespace Ml2Rec
 
         /// <summary>
         /// Like Stop, but on a background thread. The task completes when the file is closed. GetStats and
-        /// GetLabel stay usable; WriteFrame does nothing from here on.
+        /// GetLabel stay usable; WriteFrame does nothing from here on. While a sleep's file closes, it ends the
+        /// recording there: with ResumeAfterSleep the next file does not go on.
         /// </summary>
         public Task StopAsync()
         {
-            if (!running) return stopping ?? Task.CompletedTask;
-            running = false;
-            stopping = Task.Run(() =>
+            lock (lifecycle)
             {
-                int status = native.Stop();
-                folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
-                Check(status, "stop");
-            });
-            return stopping;
+                stopWanted = true;
+                // While a sleep hands over to the next file, its task: the next file then does not go on.
+                if (!running) return stopping ?? Task.CompletedTask;
+                running = false;
+                stopping = Task.Run(() =>
+                {
+                    int status = native.Stop();
+                    folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+                    Check(status, "stop");
+                });
+                return stopping;
+            }
         }
+
+        // The sleep's hand-over, for tests.
+        internal Task Stopping => stopping;
 
         /// <summary>
         /// Stops on a background thread and deletes the recording, with its folder if it has one. After Stop or
@@ -567,20 +605,33 @@ namespace Ml2Rec
         /// </summary>
         public Task DiscardAsync()
         {
-            if (discarded || Volatile.Read(ref calls) < 0 || (!running && stopping == null)) return stopping ?? Task.CompletedTask;
-            discarded = true;
-            Task stop = running ? null : stopping;
-            running = false;
-            stopping = Task.Run(() =>
+            lock (lifecycle)
             {
-                // A failed stop is deleted all the same.
-                if (stop != null) Finish(stop);
-                foreach (INativeSession before in ended) before.Discard();
-                int status = native.Discard();
-                folder?.Delete();
-                Check(status, "discard");
-            });
-            return stopping;
+                if (discarded || Volatile.Read(ref calls) < 0 || (!running && stopping == null)) return stopping ?? Task.CompletedTask;
+                discarded = true;
+                stopWanted = true;
+                Task stop = running ? null : stopping;
+                running = false;
+                stopping = Task.Run(() =>
+                {
+                    // A failed stop is deleted all the same.
+                    if (stop != null) Finish(stop);
+                    foreach (INativeSession before in ended) before.Discard();
+                    int status = native.Discard();
+                    folder?.Delete();
+                    Check(status, "discard");
+                });
+                return stopping;
+            }
+        }
+
+        // For RecorderDriver at quit: stops whatever records, a sleep's next file too, and waits. Throws only if this stop fails.
+        internal void StopForQuit()
+        {
+            bool wasRunning = running;
+            Task stop = StopAsync();
+            if (wasRunning) stop.GetAwaiter().GetResult();
+            else Finish(stop);
         }
 
         JArray StreamsInfo()
@@ -760,7 +811,7 @@ namespace Ml2Rec
         // Without it session.json stays "recording". Unity does not call it when the system kills the app.
         void OnApplicationQuit()
         {
-            if (Recorder != null && Recorder.IsRunning) Recorder.Stop();
+            Recorder?.StopForQuit();
         }
     }
 }

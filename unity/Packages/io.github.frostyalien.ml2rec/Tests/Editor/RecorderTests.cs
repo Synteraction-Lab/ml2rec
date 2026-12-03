@@ -138,7 +138,7 @@ namespace Ml2Rec.Tests
                 Call(driver, "OnApplicationPause", true);
                 Call(driver, "OnApplicationPause", false);
                 Assert.IsFalse(recorder.IsRunning);
-                Assert.IsTrue(recorder.StopAsync().Wait(5000));
+                Assert.IsTrue(recorder.Stopping.Wait(5000));
                 Call(driver, "Update");
                 Call(driver, "Update");
                 Assert.AreEqual(1, ends.Count);
@@ -169,7 +169,7 @@ namespace Ml2Rec.Tests
             driver.EndedBySleep += ends.Add;
             Call(driver, "OnApplicationPause", true);
             Call(driver, "OnApplicationPause", false);
-            Assert.IsTrue(recorder.StopAsync().Wait(5000));
+            Assert.IsTrue(recorder.Stopping.Wait(5000));
             Call(driver, "Update");
             return recorder;
         }
@@ -221,11 +221,122 @@ namespace Ml2Rec.Tests
             recorder.StartSession(root, "x");
             recorder.Pause();
             recorder.Resume();
-            Assert.IsTrue(recorder.StopAsync().Wait(5000));
+            Assert.IsTrue(recorder.Stopping.Wait(5000));
             Assert.IsFalse(recorder.IsRunning);
             Assert.IsTrue(recorder.TakeSleepEnd(out SleepEnd end));
             Assert.IsFalse(end.Resumed);
             CollectionAssert.IsEmpty(second.Lifecycle);
+            recorder.Dispose();
+        }
+
+        // A recorder with ResumeAfterSleep, woken from a sleep, whose file is still closing: the first session's SleepGate holds it.
+        Recorder InTheHandOver(FakeSession first, FakeSession second)
+        {
+            first.AsleepNs = 1_000_000_000;
+            first.SleepGate = new ManualResetEventSlim();
+            var recorder = new Recorder(first, () => second);
+            recorder.SetConsent(Consent.Obtained, "p");
+            recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+            Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
+            recorder.Pause();
+            recorder.Resume();
+            return recorder;
+        }
+
+        static void SetLater(ManualResetEventSlim gate) => Task.Delay(100).ContinueWith(_ => gate.Set());
+
+        [Test]
+        public void AStopWhileTheSleepsFileClosesEndsTheRecording()
+        {
+            var first = new FakeSession();
+            var second = new FakeSession();
+            Recorder recorder = InTheHandOver(first, second);
+            Task stop = recorder.StopAsync();
+            first.SleepGate.Set();
+            Assert.IsTrue(stop.Wait(5000));
+            Assert.IsFalse(recorder.IsRunning);
+            CollectionAssert.IsEmpty(second.Lifecycle);
+            Assert.IsTrue(recorder.TakeSleepEnd(out SleepEnd end));
+            Assert.IsFalse(end.Resumed);
+            Assert.AreEqual("ended_by_sleep", (string)Sidecar(recorder.FolderPath)["status"]);
+            recorder.Dispose();
+        }
+
+        [Test]
+        public void AStopWhileTheNextFileStartsStopsIt()
+        {
+            var first = new FakeSession();
+            var second = new FakeSession { StartGate = new ManualResetEventSlim() };
+            Recorder recorder = InTheHandOver(first, second);
+            first.SleepGate.Set();
+            Assert.IsTrue(second.StartEntered.Wait(5000));
+            Task stop = recorder.StopAsync();
+            second.StartGate.Set();
+            Assert.IsTrue(stop.Wait(5000));
+            Assert.IsFalse(recorder.IsRunning);
+            CollectionAssert.AreEqual(new[] { "start", "stop" }, second.Lifecycle);
+            Assert.IsTrue(recorder.TakeSleepEnd(out SleepEnd end));
+            Assert.IsFalse(end.Resumed);
+            JObject info = Sidecar(recorder.FolderPath);
+            Assert.AreEqual("complete", (string)info["status"]);
+            Assert.AreEqual("complete", (string)info["recordings"][1]["status"]);
+            recorder.Dispose();
+        }
+
+        [Test]
+        public void QuitWhileTheSleepsFileClosesEndsTheRecording()
+        {
+            var first = new FakeSession();
+            var second = new FakeSession();
+            Recorder recorder = InTheHandOver(first, second);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                SetLater(first.SleepGate);
+                Call(driver, "OnApplicationQuit");
+                Assert.IsTrue(recorder.Stopping.IsCompleted);
+                Assert.IsFalse(recorder.IsRunning);
+                CollectionAssert.IsEmpty(second.Lifecycle);
+                Assert.AreNotEqual("recording", (string)Sidecar(recorder.FolderPath)["status"]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
+        public void DisposeWhileTheSleepsFileClosesEndsTheRecording()
+        {
+            var first = new FakeSession();
+            var second = new FakeSession();
+            Recorder recorder = InTheHandOver(first, second);
+            SetLater(first.SleepGate);
+            recorder.Dispose();
+            Assert.IsFalse(recorder.IsRunning);
+            CollectionAssert.IsEmpty(second.Lifecycle);
+            Assert.AreNotEqual("recording", (string)Sidecar(recorder.FolderPath)["status"]);
+            Assert.IsTrue(first.Destroyed);
+        }
+
+        [Test]
+        public void DiscardWhileTheNextFileStartsDeletesItAll()
+        {
+            var first = new FakeSession();
+            var second = new FakeSession { StartGate = new ManualResetEventSlim() };
+            Recorder recorder = InTheHandOver(first, second);
+            first.SleepGate.Set();
+            Assert.IsTrue(second.StartEntered.Wait(5000));
+            Task discard = recorder.DiscardAsync();
+            second.StartGate.Set();
+            Assert.IsTrue(discard.Wait(5000));
+            Assert.IsFalse(recorder.IsRunning);
+            Assert.IsFalse(Directory.Exists(recorder.FolderPath));
+            CollectionAssert.AreEqual(new[] { "start", "stop", "discard" }, second.Lifecycle);
+            CollectionAssert.Contains(first.Lifecycle, "discard");
             recorder.Dispose();
         }
 
@@ -241,7 +352,7 @@ namespace Ml2Rec.Tests
             Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame frame));
             recorder.Pause();
             recorder.Resume();
-            Assert.IsTrue(recorder.StopAsync().Wait(5000));
+            Assert.IsTrue(recorder.Stopping.Wait(5000));
             Assert.IsTrue(recorder.IsRunning);
             recorder.Dispose();
             Assert.IsFalse(first.Destroyed);
@@ -491,8 +602,14 @@ namespace Ml2Rec.Tests
             return 0;
         }
 
+        // Start sets the first and waits for the second, if it is set.
+        public readonly ManualResetEventSlim StartEntered = new ManualResetEventSlim();
+        public ManualResetEventSlim StartGate;
+
         public int Start(string vrsPath)
         {
+            StartEntered.Set();
+            StartGate?.Wait();
             Note("start");
             Path = vrsPath;
             return 0;
@@ -545,9 +662,12 @@ namespace Ml2Rec.Tests
             return Use();
         }
 
+        // StopAfterSleep waits for it, if it is set.
+        public ManualResetEventSlim SleepGate;
+
         public int StopAfterSleep()
         {
-            StopGate?.Wait();
+            SleepGate?.Wait();
             Note("stop_after_sleep");
             return StopStatus;
         }

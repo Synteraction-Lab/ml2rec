@@ -183,6 +183,8 @@ and so on: the same configuration and tags, and the tag `continues_file` naming 
 before the sleep stays open in the file before, and its id means nothing in the next file. Do not end it
 there: `EndSpan` throws `ArgumentException` for an id that is not open, and, once spans have begun in
 the new file, the same number may be one of them. Begin such spans again after the resume.
+A stop, discard, quit or `Dispose` while the sleep's file is still closing ends the recording there: the
+next file does not go on, or, if it had just started, is stopped at once.
 
 One recording at a time. The driver keeps the headset awake while it records (`Screen.sleepTimeout`); a
 sleep forced with the power button still comes.
