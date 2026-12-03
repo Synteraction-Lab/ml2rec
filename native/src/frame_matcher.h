@@ -14,7 +14,7 @@
 
 #include "fixed_queue.h"
 #include "monotonic_condition.h"
-#include "recordable.h"
+#include "stream_base.h"
 #include "video_stream.h"
 
 namespace ml2rec {

@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "layouts.h"
-#include "recordable.h"
+#include "stream_base.h"
 #include "video_config.h"
 #include "xr_reader.h"
 

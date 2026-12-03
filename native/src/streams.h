@@ -11,7 +11,7 @@
 
 #include "gaze_ring.h"
 #include "layouts.h"
-#include "recordable.h"
+#include "stream_base.h"
 #include "sampler.h"
 #include "xr_reader.h"
 

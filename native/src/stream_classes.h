@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "config.h"
-#include "recordable.h"
+#include "stream_base.h"
 
 namespace ml2rec {
 

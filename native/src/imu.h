@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "layouts.h"
-#include "recordable.h"
+#include "stream_base.h"
 #include "sensor_platform.h"
 
 namespace ml2rec {

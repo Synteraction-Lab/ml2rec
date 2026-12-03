@@ -1,4 +1,5 @@
-// A VRS recordable with at most one configuration layout and one data layout.
+// The base of every stream: a VRS recordable with at most one configuration layout and one data
+// layout, and its counters.
 #pragma once
 
 #include <atomic>
