@@ -41,6 +41,7 @@ set(ML2REC_SYSTEM_SOURCES
 )
 set(ML2REC_SOURCES
   src/capi.cpp
+  src/checked_disk_file.cpp
   src/device_status.cpp
   src/config.cpp
   src/sampler.cpp
@@ -114,6 +115,7 @@ if(ML2REC_BUILD_TESTS)
     tests/pose_thread_test.cpp
     tests/calibration_test.cpp
     tests/capi_test.cpp
+    tests/checked_disk_file_test.cpp
     tests/config_test.cpp
     tests/writer_backlog_test.cpp
     tests/monotonic_condition_test.cpp

@@ -37,7 +37,12 @@ std::string gPath;
 Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file, size_t maxPartMb)
     : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }) {
   if (file != nullptr) {
+    diskFile_ = dynamic_cast<CheckedDiskFile*>(file.get());
     writer_.setWriteFileHandler(std::move(file));
+  } else {
+    auto checked = std::make_unique<CheckedDiskFile>();
+    diskFile_ = checked.get();
+    writer_.setWriteFileHandler(std::move(checked));
   }
   writer_.setMaxChunkSizeMB(maxPartMb);
   tags_["device_type"] = "MagicLeap2";
@@ -177,12 +182,12 @@ int Session::startStreams(const std::string& path) {
     }
   }
   path_ = path;
-  // Unbuffered: on Android VRS keeps up to 128 KB in stdio (DiskFileChunk::create) and flushes it
-  // only when a part starts, where DiskSyncThread's fsync cannot reach it and a killed app loses it.
+  // Buffered 128 KiB stdio avoids ~500 unbuffered write(2)/s; CheckedDiskFile flushes every 1 s
+  // so low-rate recordings reach the OS page cache promptly and latches rollover addChunk() errors.
   vrs::FileSpec spec;
   spec.fileHandlerName = vrs::DiskFile::staticName();
   spec.chunks = {path};
-  spec.extras["io_buffer_size"] = "0";
+  spec.extras["io_buffer_size"] = "131072";
   const int status = writer_.createFileAsync(spec.toJson());
   if (status != 0) {
     state_ = State::kStopped;

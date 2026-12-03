@@ -14,6 +14,7 @@
 #include <vrs/WriteFileHandler.h>
 
 #include "call_gate.h"
+#include "checked_disk_file.h"
 #include "disk_sync_thread.h"
 #include "recording_parts.h"
 #include "imu.h"
@@ -119,6 +120,7 @@ class Session {
   int64_t closeBoundNs_ = kCameraCloseBoundNs;
 
   vrs::RecordFileWriter writer_;
+  CheckedDiskFile* diskFile_ = nullptr;  // owned by writer_ when using default or CheckedDiskFile
   std::string path_;
   bool discarded_ = false;  // under stopMutex_
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
