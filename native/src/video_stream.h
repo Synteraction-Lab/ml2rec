@@ -9,7 +9,7 @@
 #include "record_layouts.h"
 #include "stream_base.h"
 #include "video_config.h"
-#include "xr_reader.h"
+#include "pose.h"
 
 namespace ml2rec {
 
