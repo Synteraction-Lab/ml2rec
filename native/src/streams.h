@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "gaze_ring.h"
-#include "layouts.h"
+#include "record_layouts.h"
 #include "stream_base.h"
 #include "sampler.h"
 #include "xr_reader.h"

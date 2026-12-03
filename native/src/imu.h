@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-#include "layouts.h"
+#include "record_layouts.h"
 #include "stream_base.h"
 #include "sensor_platform.h"
 

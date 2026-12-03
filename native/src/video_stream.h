@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "layouts.h"
+#include "record_layouts.h"
 #include "stream_base.h"
 #include "video_config.h"
 #include "xr_reader.h"
