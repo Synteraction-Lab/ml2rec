@@ -16,9 +16,9 @@ ml2rec refactors and expands my earlier internal ML2 capture code, part of my pr
 
 Made for HCI research: eye-tracking studies, mixed reality interaction, usability tests and egocentric datasets. 🚧 marks what is still in development.
 
-- **Time-synced at the sample level.** Every stream shares one nanosecond clock. Gaze is stamped when the eye tracker sampled it and video at the centre of each frame's exposure, and every frame stays paired with its own metadata. Conversion between the OpenXR, boot and UTC clocks is stable to within 10 µs. Gaze-to-video sync has a target of 5 ms or better (🚧 validation).
-- **High performance.** A native C++ core does the work, and pixels never enter C#. Recording two videos with gaze and head pose takes a median of 0.024 ms per frame on Unity's main thread, and the whole test app uses 0.31 of 8 logical cores.
-- **Hardware-encoded video.** H.265 on the AMD encoder, up to 40 Mb/s per stream. Going from 4.7 to 40 Mb/s added no measurable CPU load.
+- **Time-synced at the sample level.** Every stream shares one nanosecond clock. Gaze is stamped when the eye tracker sampled it and video at the centre of each frame's exposure, and every frame stays paired with its own metadata. OpenXR's time is the monotonic clock exactly, and camera times convert to it within 2 µs for 99 % of frames (155 µs at worst). Gaze-to-video sync has a target of 5 ms or better (🚧 validation).
+- **High performance.** A native C++ core does the work, and pixels never enter C#. Recording two videos with gaze and head pose takes a median of 0.02 ms per frame on Unity's main thread, and the whole test app uses 0.30 of 8 logical cores.
+- **Hardware-encoded video.** H.265 on the AMD encoder, up to 40 Mb/s per stream; it hits its target bitrate exactly from 4.7 to 40 Mb/s.
 - **The real world and the mixed reality view, together.** Record the clean camera image and what the wearer actually saw, with virtual content, at the same time.
 - **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. Each frame also records the head's pose that links the camera to the gaze, and the Python tools project gaze onto the video (🚧 not yet verified on the headset).
 - **Customizable.** Start from a preset, choose streams, resolution, frame rate, bitrate and mixed reality mode, in code, JSON or the Inspector. Add your own tags, and mark events and spans on the same clock. Typed streams of your own: 🚧 later.
