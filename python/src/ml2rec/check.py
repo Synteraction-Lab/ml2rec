@@ -40,6 +40,7 @@ LEVELS = ("PASS", "WARN", "FAIL")
 
 
 def load_thresholds(path: str | Path | None = None) -> dict:
+    """A threshold set from a JSON file, by default the packaged one (version 2)."""
     if path is not None:
         return json.loads(Path(path).read_text())
     return json.loads(
@@ -75,6 +76,7 @@ class StreamResult:
     gaps: list[Gap] = field(default_factory=list)
 
     def flag(self, level: str, message: str) -> None:
+        """Adds a message; the stream's status becomes the level if that is worse."""
         self.messages.append(f"{level}: {message}")
         if LEVELS.index(level) > LEVELS.index(self.status):
             self.status = level
@@ -700,6 +702,7 @@ def output_dir(path: str | Path) -> Path | None:
 
 
 def format_result(result: CheckResult) -> str:
+    """The result as `ml2rec check` prints it: the status, the messages, then a line per stream."""
     lines = [f"{result.status}  {result.path}"]
     lines += [f"  {m}" for m in result.messages]
     for r in result.streams:

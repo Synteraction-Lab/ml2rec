@@ -62,6 +62,7 @@ class Pose:
         return Pose(self.points(other.txyz_m), multiply(self.qxyzw, other.qxyzw))
 
     def inverse(self) -> Pose:
+        """T_b_a."""
         q = conjugate(self.qxyzw)
         return Pose(-rotate(q, self.txyz_m), q)
 

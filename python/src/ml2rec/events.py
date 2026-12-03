@@ -10,6 +10,8 @@ from .reader import Recording
 
 
 class EventKind(IntEnum):
+    """The `kind` of an event record."""
+
     MARK = 0
     SPAN_BEGIN = 1
     SPAN_END = 2
@@ -19,6 +21,8 @@ class EventKind(IntEnum):
 
 @dataclass(frozen=True)
 class Mark:
+    """An instant: an app's mark, or a state or recorder event."""
+
     t_ns: int
     name: str
     payload: object
@@ -27,6 +31,8 @@ class Mark:
 
 @dataclass(frozen=True)
 class Span:
+    """A span the app began, with its end if it ended."""
+
     begin_ns: int
     end_ns: int | None
     """None if the span was open when the recording stopped."""

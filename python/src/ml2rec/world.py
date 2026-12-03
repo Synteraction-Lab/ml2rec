@@ -40,6 +40,7 @@ def world_type(rec: Recording) -> str | None:
 
 
 def world_changes(rec: Recording) -> WorldChanges:
+    """Every change of `world` the runtime announced, such as a recentre; empty without one."""
     t = _table(rec)
     k = np.flatnonzero(np.asarray(t.get("kind", []), np.int64) == CHANGE)
     if not len(k):

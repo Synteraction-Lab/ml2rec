@@ -1,4 +1,4 @@
-"""ml2rec command line: info, check, export, view, resolve."""
+"""ml2rec command line: info, check, export, export-mp4, view, resolve."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ def _open(args) -> Recording:
 
 
 def cmd_info(args) -> int:
+    """`ml2rec info`: the file tags and every stream with its number of records."""
     rec = Recording(args.path)
     print(f"{rec.path}")
     for key, value in sorted(rec.file_tags.items()):
@@ -36,6 +37,7 @@ def cmd_info(args) -> int:
 
 
 def cmd_check(args) -> int:
+    """`ml2rec check`: the worst status of the files checked, as the exit code."""
     thresholds = check_mod.load_thresholds(args.thresholds)
     folder = Path(args.path)
     paths = recording_files(folder) if folder.is_dir() else [folder]
@@ -59,6 +61,7 @@ def cmd_check(args) -> int:
 
 
 def cmd_export(args) -> int:
+    """`ml2rec export`: one table per stream; prints the files."""
     out_dir = args.out_dir or output_dir(args.path)
     for path in export_tables(_open(args), out_dir, args.format, args.streams):
         print(path)
@@ -66,6 +69,7 @@ def cmd_export(args) -> int:
 
 
 def cmd_export_mp4(args) -> int:
+    """`ml2rec export-mp4`: an MP4 and a table of frame times per video; prints the files."""
     rec = _open(args)
     try:
         paths = export_mp4(rec, args.out_dir, args.streams, args.gaze)
@@ -77,6 +81,7 @@ def cmd_export_mp4(args) -> int:
 
 
 def cmd_view(args) -> int:
+    """`ml2rec view`: the recording in Rerun."""
     from .view import view
 
     rec = _open(args)
@@ -85,6 +90,7 @@ def cmd_view(args) -> int:
 
 
 def cmd_resolve(args) -> int:
+    """`ml2rec resolve`: what a configuration records; exits 2 with every mistake if it cannot."""
     text = sys.stdin.read() if args.config == "-" else Path(args.config).read_text()
     try:
         resolved = resolve(parse(text))
@@ -119,6 +125,7 @@ def cmd_resolve(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Runs `ml2rec` with these arguments, or the process's; returns the exit code."""
     parser = argparse.ArgumentParser(prog="ml2rec")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("info", help="list tags and streams")

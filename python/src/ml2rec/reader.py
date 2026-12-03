@@ -29,6 +29,8 @@ from .video import VideoDecoder
 
 @dataclass(frozen=True)
 class StreamInfo:
+    """A stream of the file: its VRS id (`214-1`), flavor, label and stream tags."""
+
     stream_id: str
     flavor: str
     label: str
@@ -36,10 +38,12 @@ class StreamInfo:
 
     @property
     def is_video(self) -> bool:
+        """Whether it is an RGB video stream."""
         return self.stream_id.startswith("214-")
 
     @property
     def is_imu(self) -> bool:
+        """Whether it is an IMU stream, whose records hold several samples each."""
         return self.stream_id.startswith("1202-")
 
     @property
@@ -135,6 +139,7 @@ class Recording:
     """A recording, opened for reading."""
 
     def __init__(self, path: str | Path):
+        """Opens the file, the first part of a split one. Records are read when asked for."""
         self.path = Path(path)
         self._reader = pyvrs.SyncVRSReader(str(self.path))
         self._tables: dict[str, dict] = {}
@@ -144,6 +149,7 @@ class Recording:
 
     @cached_property
     def file_tags(self) -> dict:
+        """The file's tags (docs/format.md), as strings."""
         return dict(self._reader.file_tags)
 
     @cached_property
@@ -153,6 +159,7 @@ class Recording:
 
     @cached_property
     def streams(self) -> list[StreamInfo]:
+        """Every stream of the file, by VRS id."""
         out = []
         for sid in sorted(self._reader.stream_ids):
             tags = dict(self._reader.stream_tags[sid])
@@ -161,12 +168,14 @@ class Recording:
         return out
 
     def stream(self, label: str) -> StreamInfo:
+        """The stream with that label. Raises KeyError, naming the labels there are."""
         for s in self.streams:
             if s.label == label:
                 return s
         raise KeyError(f"no stream labelled {label!r}; have {[s.label for s in self.streams]}")
 
     def has(self, label: str) -> bool:
+        """Whether the file has a stream with that label."""
         return any(s.label == label for s in self.streams)
 
     def _records(self, label: str, record_type: str = "data"):
@@ -396,14 +405,18 @@ class VideoStream:
         return len(self._records)
 
     def packet(self, i: int) -> bytes:
+        """Frame i as recorded: H.265 in Annex-B."""
         return np.asarray(self._records[i].image_blocks[0]).tobytes()
 
     def frame(self, i: int) -> np.ndarray:
+        """Frame i, decoded from its keyframe, as RGB uint8 (height, width, 3)."""
         return self._decoder.frame(i)
 
     def index_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST) -> int:
+        """The index of the frame captured at a time, or -1, as `Recording.get` finds samples."""
         return index_at(self.timestamps_ns, t_ns, query)
 
     def frame_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST):
+        """(picture, index) of the frame captured at a time, or (None, -1) if there is none."""
         i = self.index_at(t_ns, query)
         return (None, -1) if i < 0 else (self.frame(i), i)

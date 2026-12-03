@@ -26,6 +26,8 @@ COPY_MARGIN_DB = 3.0
 
 @dataclass
 class RawCopy:
+    """One raw copy, as its file name describes it."""
+
     path: Path
     raw_capture_time_ns: int
     width: int
@@ -43,6 +45,8 @@ class RawCopy:
 
 @dataclass
 class CopyMatch:
+    """How one raw copy compares with the recorded frames."""
+
     copy: RawCopy
     index: int  # of the recorded frame with its timestamp; -1 if there is none
     psnr_db: float  # against that frame
@@ -50,6 +54,7 @@ class CopyMatch:
 
     @property
     def ok(self) -> bool:
+        """Whether the copy matches its own frame, and clearly better than the frames next to it."""
         return (
             self.index >= 0
             and self.psnr_db >= COPY_PSNR_DB

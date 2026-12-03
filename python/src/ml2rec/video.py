@@ -32,6 +32,7 @@ class VideoDecoder:
         self._next = -1  # index of the frame the decoder would produce next
 
     def keyframe_of(self, i: int) -> int:
+        """The index of the keyframe that frame i is decoded from."""
         return i - int(self._key_index[i])
 
     def frame(self, i: int) -> np.ndarray:

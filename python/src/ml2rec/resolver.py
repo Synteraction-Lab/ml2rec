@@ -23,10 +23,12 @@ class ConfigError(ValueError):
 
 @cache
 def load_registry() -> dict:
+    """The package's copy of `registry/registry.json`."""
     return _data("registry.json")
 
 
 def load_presets() -> dict:
+    """The presets of the package's copy of `registry/presets.json`, by name."""
     return _data("presets.json")["presets"]
 
 

@@ -21,13 +21,16 @@ NOT_WORN = 1
 
 @dataclass(frozen=True)
 class Interval:
+    """A time span of the recording, on its clock."""
+
     begin_ns: int
     end_ns: int
     what: str
-    """`pause`, `focus_lost` or `not_worn`."""
+    """`pause`, `focus_lost` or `not_worn`; `sleep` between the files of a `Session`."""
 
     @property
     def duration_s(self) -> float:
+        """Its length in seconds."""
         return (self.end_ns - self.begin_ns) * 1e-9
 
 

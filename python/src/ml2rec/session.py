@@ -78,6 +78,7 @@ class Session:
         return _joined([rec.samples(label) for rec in self._with(label)])
 
     def times_ns(self, label: str) -> np.ndarray:
+        """As `Recording.times_ns`, over every file."""
         return np.concatenate([rec.times_ns(label) for rec in self._with(label)])
 
     def get(
@@ -141,6 +142,7 @@ class Session:
         return sorted(out, key=lambda i: i.begin_ns)
 
     def video(self, label: str) -> SessionVideo:
+        """The stream's video over every file."""
         return SessionVideo([rec.video(label) for rec in self._with(label)])
 
 
@@ -158,6 +160,7 @@ class SessionVideo:
         return len(self.timestamps_ns)
 
     def frame(self, i: int) -> np.ndarray:
+        """Frame i of the whole, as `VideoStream.frame`."""
         for part in self._parts:
             if i < len(part):
                 return part.frame(i)
@@ -165,4 +168,5 @@ class SessionVideo:
         raise IndexError(i)
 
     def index_at(self, t_ns: int, query: TimeQuery = TimeQuery.CLOSEST) -> int:
+        """As `VideoStream.index_at`, over every file."""
         return index_at(self.timestamps_ns, t_ns, query)
