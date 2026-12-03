@@ -14,7 +14,8 @@
 #include <vrs/WriteFileHandler.h>
 
 #include "call_gate.h"
-#include "file_sync.h"
+#include "disk_sync_thread.h"
+#include "recording_parts.h"
 #include "imu.h"
 #include "sampler.h"
 #include "stop_event.h"
@@ -122,7 +123,7 @@ class Session {
   bool discarded_ = false;  // under stopMutex_
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::thread housekeeping_;
-  FileSync fileSync_;
+  DiskSyncThread diskSync_;
   Sampler sampler_;
   SensorThread sensors_;
   // Wakes the housekeeping thread, to stop or for clock pairs: no other thread calls the runtime.

@@ -1,8 +1,8 @@
-#include "file_sync.h"
+#include "disk_sync_thread.h"
 
 #include <unistd.h>
 
-#include "sync_file.h"
+#include "disk_sync.h"
 #include "thread_guard.h"
 #include "thread_name.h"
 
@@ -15,17 +15,7 @@ bool exists(const std::string& path) { return access(path.c_str(), F_OK) == 0; }
 
 }  // namespace
 
-std::string partPath(const std::string& path, int index) {
-  return index == 0 ? path : path + "_" + std::to_string(index);
-}
-
-std::vector<std::string> partPaths(const std::string& path) {
-  std::vector<std::string> paths;
-  for (int i = 0; exists(partPath(path, i)); ++i) paths.push_back(partPath(path, i));
-  return paths;
-}
-
-void FileSync::start(const std::string& path) {
+void DiskSyncThread::start(const std::string& path) {
   path_ = path;
   const size_t slash = path.rfind('/');
   folder_ = slash == std::string::npos ? "." : path.substr(0, slash + 1);
@@ -37,7 +27,7 @@ void FileSync::start(const std::string& path) {
       [this] { guardThread("sync", [this] { run(); }, [this] { failed_ = true; }); });
 }
 
-bool FileSync::stop() {
+bool DiskSyncThread::stop() {
   if (!thread_.joinable()) {
     return !failed_;
   }
@@ -58,13 +48,13 @@ bool FileSync::stop() {
   return !failed_;
 }
 
-void FileSync::sync(const std::string& path) {
-  if (!syncFile(path)) {
+void DiskSyncThread::sync(const std::string& path) {
+  if (!syncToDisk(path)) {
     failed_ = true;
   }
 }
 
-void FileSync::run() {
+void DiskSyncThread::run() {
   nameThread("ml2rec-sync");
   // Once, so that a new file is not lost whole.
   sync(folder_);

@@ -37,7 +37,7 @@ include(VrsCore)
 set(ML2REC_SYSTEM_SOURCES
   src/clock.cpp
   src/stop_event.cpp
-  src/sync_file.cpp
+  src/disk_sync.cpp
 )
 set(ML2REC_SOURCES
   src/capi.cpp
@@ -48,7 +48,8 @@ set(ML2REC_SOURCES
   src/session.cpp
   src/stream_classes.cpp
   src/streams.cpp
-  src/file_sync.cpp
+  src/disk_sync_thread.cpp
+  src/recording_parts.cpp
   src/frame_matcher.cpp
   src/pose_worker.cpp
   src/gaze_ring.cpp
@@ -119,7 +120,7 @@ if(ML2REC_BUILD_TESTS)
     tests/device_status_test.cpp
     tests/events_test.cpp
     tests/eye_sampling_test.cpp
-    tests/file_sync_test.cpp
+    tests/disk_sync_thread_test.cpp
     tests/registry_test.cpp
     tests/gaze_ring_test.cpp
     tests/head_pose_test.cpp

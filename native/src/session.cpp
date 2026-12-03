@@ -137,7 +137,7 @@ int Session::start(const std::string& path) {
     stopStreams();
     finishStreams();
     writer_.waitForFileClosed();
-    fileSync_.stop();
+    diskSync_.stop();
     throw;
   }
 }
@@ -171,7 +171,7 @@ int Session::startStreams(const std::string& path) {
   }
   path_ = path;
   // Unbuffered: on Android VRS keeps up to 128 KB in stdio (DiskFileChunk::create) and flushes it
-  // only when a part starts, where FileSync's fsync cannot reach it and a killed app loses it.
+  // only when a part starts, where DiskSyncThread's fsync cannot reach it and a killed app loses it.
   vrs::FileSpec spec;
   spec.fileHandlerName = vrs::DiskFile::staticName();
   spec.chunks = {path};
@@ -183,7 +183,7 @@ int Session::startStreams(const std::string& path) {
     finishStreams();
     return ML2REC_ERR_IO;
   }
-  fileSync_.start(path);
+  diskSync_.start(path);
   writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
   state_ = State::kRunning;
   housekeeping_ = std::thread([this] {
@@ -271,7 +271,7 @@ int Session::end(layout::EndReason reason) {
   tick(Ticked::When::kEnd);
   finishStreams();
   const int status = writer_.waitForFileClosed();
-  const bool synced = fileSync_.stop();
+  const bool synced = diskSync_.stop();
   return status != 0 || !synced ? ML2REC_ERR_IO : ML2REC_OK;
 }
 
@@ -501,7 +501,7 @@ int Session::health(ml2rec_health* out) {
   out->writer_backlog_bytes = backlog_.bytes();
   out->writer_limit_bytes = backlog_.videoLimitBytes();
   out->file_failed = fileFailed_ ? 1 : 0;
-  out->sync_failed = fileSync_.failed() ? 1 : 0;
+  out->sync_failed = diskSync_.failed() ? 1 : 0;
   return ML2REC_OK;
 }
 

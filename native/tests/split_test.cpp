@@ -9,7 +9,7 @@
 #include <vrs/RecordFileReader.h>
 
 #include "clock.h"
-#include "file_sync.h"
+#include "recording_parts.h"
 #include "session.h"
 #include "test_config.h"
 

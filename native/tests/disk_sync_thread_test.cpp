@@ -20,10 +20,10 @@ using namespace ml2rec;
 
 constexpr uint32_t kFrameBytes = 100000;
 
-class FileSyncTest : public ::testing::Test {
+class DiskSyncThreadTest : public ::testing::Test {
  protected:
-  FileSyncTest() { fake_file::takeSynced(); }
-  ~FileSyncTest() override {
+  DiskSyncThreadTest() { fake_file::takeSynced(); }
+  ~DiskSyncThreadTest() override {
     fake_file::failSyncs(false);
     for (const char* part : {"", "_1", "_2", "_3"}) std::remove((path_ + part).c_str());
   }
@@ -51,7 +51,7 @@ class FileSyncTest : public ::testing::Test {
   const std::string path_ = folder_ + "ml2rec_sync" + std::to_string(getpid()) + ".vrs";
 };
 
-TEST_F(FileSyncTest, SyncsTheFolderThenTheFileOnceASecondAndAtTheEnd) {
+TEST_F(DiskSyncThreadTest, SyncsTheFolderThenTheFileOnceASecondAndAtTheEnd) {
   Session session;
   start(session);
   std::this_thread::sleep_for(std::chrono::milliseconds(2500));
@@ -63,7 +63,7 @@ TEST_F(FileSyncTest, SyncsTheFolderThenTheFileOnceASecondAndAtTheEnd) {
   EXPECT_EQ(fake_file::takeSynced(), std::vector<std::string>{path_});
 }
 
-TEST_F(FileSyncTest, ReportsASyncThatFailed) {
+TEST_F(DiskSyncThreadTest, ReportsASyncThatFailed) {
   Session session;
   start(session);
   ml2rec_health health{};
@@ -79,7 +79,7 @@ TEST_F(FileSyncTest, ReportsASyncThatFailed) {
 }
 
 // The thread syncs nothing more: the recording is not safe from a power cut.
-TEST_F(FileSyncTest, ASyncThreadThatThrowsFailsTheSync) {
+TEST_F(DiskSyncThreadTest, ASyncThreadThatThrowsFailsTheSync) {
   Session session;
   start(session);
   fake_file::throwOnNextSync();
@@ -90,7 +90,7 @@ TEST_F(FileSyncTest, ASyncThreadThatThrowsFailsTheSync) {
   EXPECT_EQ(session.stop(), ML2REC_ERR_IO);
 }
 
-TEST_F(FileSyncTest, AFailedLastSyncFailsTheStop) {
+TEST_F(DiskSyncThreadTest, AFailedLastSyncFailsTheStop) {
   Session session;
   start(session);
   std::this_thread::sleep_for(std::chrono::milliseconds(1500));
@@ -101,7 +101,7 @@ TEST_F(FileSyncTest, AFailedLastSyncFailsTheStop) {
   EXPECT_EQ(session.stop(), ML2REC_ERR_IO);
 }
 
-TEST_F(FileSyncTest, SplitsALargeRecordingAndSyncsEveryPart) {
+TEST_F(DiskSyncThreadTest, SplitsALargeRecordingAndSyncsEveryPart) {
   Session session({}, nullptr, 2);
   start(session);
   // 5 MB, which are written 2 s later.
@@ -130,7 +130,7 @@ TEST_F(FileSyncTest, SplitsALargeRecordingAndSyncsEveryPart) {
 }
 
 // Records wait 2 s before they are written, so the stop writes these parts.
-TEST_F(FileSyncTest, SyncsTheFolderOfPartsMadeByTheStop) {
+TEST_F(DiskSyncThreadTest, SyncsTheFolderOfPartsMadeByTheStop) {
   Session session({}, nullptr, 2);
   start(session);
   write(session, 50);
@@ -142,7 +142,7 @@ TEST_F(FileSyncTest, SyncsTheFolderOfPartsMadeByTheStop) {
 }
 
 // What the writer has written is in the file, not in a buffer that a crash would lose.
-TEST_F(FileSyncTest, WrittenRecordsReachTheFileWhileRecording) {
+TEST_F(DiskSyncThreadTest, WrittenRecordsReachTheFileWhileRecording) {
   Session session;
   ASSERT_EQ(session.configure(test_config::Config().stream("events").json().c_str()), ML2REC_OK);
   ASSERT_EQ(session.start(path_), ML2REC_OK);

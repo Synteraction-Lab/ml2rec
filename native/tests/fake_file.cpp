@@ -7,7 +7,7 @@
 
 #include <vrs/DiskFile.h>
 
-#include "sync_file.h"
+#include "disk_sync.h"
 
 namespace fake_file {
 namespace {
@@ -81,7 +81,7 @@ std::vector<std::string> takeSynced() {
 
 namespace ml2rec {
 
-bool syncFile(const std::string& path) {
+bool syncToDisk(const std::string& path) {
   std::lock_guard<std::mutex> lock(fake_file::gMutex);
   fake_file::gSynced.push_back(path);
   if (fake_file::gSyncThrows) {
