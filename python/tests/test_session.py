@@ -101,3 +101,24 @@ def test_check_takes_a_folder_file_by_file(slept, capsys):
     assert "recording.vrs" in out and "recording_2.vrs" in out
     for stem in ("recording", "recording_2"):
         assert (slept / "derived" / "check" / stem / "summary.json").exists()
+
+
+@pytest.fixture
+def one_missing(slept, tmp_path):
+    """The folder as an unfinished copy has it: session.json and the first file only."""
+    for name in ("session.json", "recording.vrs"):
+        (tmp_path / name).write_bytes((slept / name).read_bytes())
+    return tmp_path
+
+
+def test_a_file_listed_but_missing_is_named(one_missing):
+    assert [p.name for p in recording_files(one_missing)] == ["recording.vrs", "recording_2.vrs"]
+    with pytest.raises(FileNotFoundError, match="recording_2.vrs"):
+        Session(one_missing)
+
+
+def test_check_fails_a_file_listed_but_missing_and_checks_the_rest(one_missing, capsys):
+    assert cli.main(["check", str(one_missing)]) == 2
+    out = capsys.readouterr().out
+    assert "listed in session.json but missing" in out
+    assert (one_missing / "derived" / "check" / "recording" / "summary.json").exists()

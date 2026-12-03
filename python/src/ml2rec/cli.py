@@ -46,6 +46,12 @@ def cmd_check(args) -> int:
         return check_mod.LEVELS.index("FAIL")
     worst = 0
     for path in paths:
+        if not path.exists():
+            message = "FAIL: listed in session.json but missing"
+            result = check_mod.CheckResult(str(path), "FAIL", thresholds["version"], [], [message])
+            print(check_mod.format_result(result))
+            worst = max(worst, check_mod.LEVELS.index("FAIL"))
+            continue
         try:
             result = check_mod.check(path, thresholds, args.every_frame)
         except Exception as e:  # a file that cannot be read fails; it must not look like a warning

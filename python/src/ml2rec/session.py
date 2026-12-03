@@ -28,13 +28,14 @@ from .timequery import TimeDomain, TimeQuery, index_at
 
 
 def recording_files(folder: str | Path) -> list[Path]:
-    """The folder's recordings in order: as session.json lists them, else by their numbers."""
+    """The folder's recordings in order: as session.json lists them, a missing one too (a copy that
+    did not finish), else by their numbers."""
     folder = Path(folder)
     sidecar = folder / "session.json"
     if sidecar.exists():
         listed = json.loads(sidecar.read_text()).get("recordings")
         if listed:
-            return [folder / r["file"] for r in listed if (folder / r["file"]).exists()]
+            return [folder / r["file"] for r in listed]
 
     def number(path: Path) -> int:
         found = re.fullmatch(r"recording(?:_(\d+))?\.vrs", path.name)
@@ -48,7 +49,13 @@ class Session:
 
     def __init__(self, folder: str | Path):
         self.folder = Path(folder)
-        self.recordings = [Recording(path) for path in recording_files(self.folder)]
+        files = recording_files(self.folder)
+        missing = [p.name for p in files if not p.exists()]
+        if missing:
+            raise FileNotFoundError(
+                f"{self.folder}: session.json lists {', '.join(missing)}, missing"
+            )
+        self.recordings = [Recording(path) for path in files]
         if not self.recordings:
             raise FileNotFoundError(f"no recording in {self.folder}")
 
