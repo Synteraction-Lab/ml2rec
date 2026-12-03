@@ -72,7 +72,8 @@ int32_t guarded(const char* what, ml2rec_session* s, F&& f) {
 extern "C" {
 
 ML2REC_API uint32_t ml2rec_abi_version(void) { return ML2REC_ABI_VERSION; }
-ML2REC_API const char* ml2rec_version_string(void) { return "0.0.1-dev"; }
+// The project version in native/CMakeLists.txt.
+ML2REC_API const char* ml2rec_version_string(void) { return ML2REC_VERSION; }
 ML2REC_API const char* ml2rec_last_error(void) { return gLastError; }
 
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {

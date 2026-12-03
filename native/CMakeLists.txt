@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ml2rec VERSION 0.0.1 LANGUAGES C CXX)
+project(ml2rec VERSION 0.1.0 LANGUAGES C CXX)
 
 # Two targets: Android x86-64 (the product) and the host, for quick tests only.
 set(CMAKE_CXX_STANDARD 17)
@@ -78,7 +78,8 @@ add_library(ml2rec SHARED ${ML2REC_SOURCES} ${ML2REC_SYSTEM_SOURCES} ${ML2REC_PL
 target_include_directories(ml2rec
   PUBLIC include
   PRIVATE src)
-target_compile_definitions(ml2rec PRIVATE ML2REC_BUILDING XR_USE_TIMESPEC)
+target_compile_definitions(ml2rec PRIVATE ML2REC_BUILDING XR_USE_TIMESPEC
+  ML2REC_VERSION="${PROJECT_VERSION}")
 target_compile_options(ml2rec PRIVATE -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden)
 target_link_libraries(ml2rec PRIVATE vrs_core ml2rec_openxr_headers)
 if(ANDROID)
@@ -97,7 +98,8 @@ if(ML2REC_BUILD_TESTS)
   add_library(ml2rec_test_core STATIC ${ML2REC_SOURCES} tests/manual_clock.cpp
     tests/fake_device_status.cpp tests/fake_file.cpp tests/fake_video.cpp tests/fake_sensors.cpp)
   target_include_directories(ml2rec_test_core PUBLIC include src tests)
-  target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC)
+  target_compile_definitions(ml2rec_test_core PRIVATE XR_USE_TIMESPEC
+    ML2REC_VERSION="${PROJECT_VERSION}")
   target_compile_options(ml2rec_test_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
   target_link_libraries(ml2rec_test_core PUBLIC vrs_core ml2rec_openxr_headers)
 

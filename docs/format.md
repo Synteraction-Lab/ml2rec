@@ -14,7 +14,8 @@ changes a field's type, unit or meaning: new fields are added and the layout's v
   itself: UNBOUNDED if the runtime offers it, else LOCAL. `app` is the space the app renders in,
   which Unity's tracking space is. All three are right-handed, in metres. The `world_space` stream
   says which space `world` is, records each change of it, and links `app` to it. `mlworld` is Magic
-  Leap's perception world. `T_a_b` maps b into a and is stored as `T_a_b_txyz_m` plus `T_a_b_qxyzw`.
+  Leap's perception world. Every file has a `world_space` stream, and its poses in `world` hold from
+  `ml2rec_version` 0.1.0 on. `T_a_b` maps b into a and is stored as `T_a_b_txyz_m` plus `T_a_b_qxyzw`.
   Directions are unit vectors along the pose's -Z axis.
 - **Axes are OpenXR's, not Unity's.** In `head`, `world` and `app`, x is right, y is up and z points
   backwards. Unity is left-handed, with z forwards; nothing is stored in its axes. To convert, in
