@@ -27,6 +27,14 @@ option, plus what it added and why. It adds streams that others need, and the st
 every recording, but never a sensitive stream (a camera or the eye tracker): it asks for that
 instead. Check a configuration file on your computer with `ml2rec resolve config.json`.
 
+An `integer` option takes a whole number only (`20000000`, not `20000000.0`); a `number` option takes
+either. In C#, `RecordingConfig.Set` has a `long` overload for the first and a `double` overload for
+the second, and an `int` literal picks `long`, which suits both.
+
+A video stream in a file's `config_json` may also have `"source"`. It is not an option of this page,
+and the resolver refuses it: only programs that call the C ABI themselves and bring their own frames
+set it ([C ABI](api/c.md)), as ml2rec's synthetic test recording does.
+
 ## Session options
 
 | Option | Type | Default | Limits | What it does |
