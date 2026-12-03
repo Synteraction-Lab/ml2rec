@@ -59,9 +59,11 @@ bool FrameMatcher::take(int64_t ptsUs, FrameMeta* out, std::chrono::milliseconds
       pending_.pop();
       drop(1);
     }
-    return !pending_.empty() && pending_.front().ptsUs == ptsUs;
+    // Capture results arrive in PTS order; a later frame proves ptsUs will not arrive at front.
+    return !pending_.empty() && pending_.front().ptsUs >= ptsUs;
   };
-  if (!added_.waitForNs(lock, std::chrono::nanoseconds(timeout).count(), find)) {
+  if (!added_.waitForNs(lock, std::chrono::nanoseconds(timeout).count(), find) ||
+      pending_.front().ptsUs > ptsUs) {
     counters_.framesIn++;
     drop(1);
     settle(ptsUs);

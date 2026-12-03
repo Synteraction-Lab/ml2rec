@@ -189,3 +189,38 @@ TEST(FrameMatcher, CountsAFrameOnceWhoseMetadataComesLaterThanItsHistory) {
   m.finish();
   expectCounts(c, 65, 0, 65);
 }
+
+TEST(FrameMatcher, FailsFastWhenLaterMetadataIsQueued) {
+  StreamCounters c;
+  FrameMatcher m(c);
+  m.captured(20, meta(200));
+  FrameMeta out;
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(m.take(10, &out, milliseconds(2000)));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, milliseconds(200));
+  m.captured(10, meta(100));  // late metadata is not counted again
+  ASSERT_TRUE(m.take(20, &out, kNoWait));
+  EXPECT_EQ(out.captureTNs, 200);
+  write(c);
+  m.finish();
+  expectCounts(c, 2, 1, 1);
+}
+
+TEST(FrameMatcher, FailsFastWhenLaterMetadataArrivesWhileWaiting) {
+  StreamCounters c;
+  FrameMatcher m(c);
+  std::thread camera([&] {
+    std::this_thread::sleep_for(milliseconds(20));
+    m.captured(20, meta(200));
+  });
+  FrameMeta out;
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(m.take(10, &out, milliseconds(2000)));
+  EXPECT_LT(std::chrono::steady_clock::now() - start, milliseconds(500));
+  camera.join();
+  ASSERT_TRUE(m.take(20, &out, kNoWait));
+  EXPECT_EQ(out.captureTNs, 200);
+  write(c);
+  m.finish();
+  expectCounts(c, 2, 1, 1);
+}
