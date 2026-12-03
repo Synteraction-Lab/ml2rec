@@ -66,7 +66,7 @@ set(ML2REC_SOURCES
 if(ANDROID)
   set(ML2REC_PLATFORM_SOURCES
     src/android/media_codec_encoder.cpp
-    src/android/android_status.cpp
+    src/android/android_device_status.cpp
     src/android/camera2_source.cpp
     src/android/ml_perception.cpp
     src/android/sensor_queues.cpp
