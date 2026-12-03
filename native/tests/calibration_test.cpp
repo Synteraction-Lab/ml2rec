@@ -1,3 +1,4 @@
+#include "fake_video.h"
 #include "xr_reader.h"
 #include "xr_recording.h"
 
@@ -88,6 +89,48 @@ TEST_F(CalibrationTest, ANewInstanceIsUnknownUntilItReports) {
   ml2rec_xr_set_handles(&handles);
   EXPECT_EQ(fake_xr::gCalibrationEnabled, before + 1);
   EXPECT_EQ(ml2rec::XrReader::get().captureUserState().headsetFit, 0);
+}
+
+TEST_F(CalibrationTest, InitialStateStartsAtSessionStartWhenVideoStartIsSlow) {
+  fake_xr::install();
+  fake_xr::changeFit(XR_HEADSET_FIT_STATUS_NOT_WORN_ML);
+  fake_xr::changeCalibration(XR_EYE_CALIBRATION_STATUS_FINE_ML);
+  int64_t fitChangeAt = 0;
+  fake_video::Options options;
+  options.onEncoderStart = [&] {
+    clock_.advanceMs(30);
+    fake_xr::changeFit(XR_HEADSET_FIT_STATUS_GOOD_FIT_ML);
+    fitChangeAt = ml2rec_clock_monotonic_ns();
+    clock_.advanceMs(30);
+  };
+  fake_video::Install fakes(options);
+
+  const int64_t t0 = ml2rec_clock_monotonic_ns();
+  create(test_config::Config()
+             .video(test_config::kCv, "buffer")
+             .xr(test_config::kEyeGaze | test_config::kCalibration));
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(3);  // housekeeping, sampler, encoder drain
+  clock_.advanceMs(1200);
+  stop();
+
+  const auto all = read<States>("calibration").all;
+  ASSERT_EQ(all.size(), 2u);
+  EXPECT_EQ(all[0], (States::State{t0, 1, 3}));
+  EXPECT_EQ(all[1], (States::State{fitChangeAt, 2, 3}));
+
+  vrs::RecordFileReader reader;
+  ASSERT_EQ(reader.openFile(path_), 0);
+  int64_t firstGazeNs = 0;
+  for (const auto& rec : reader.getIndex()) {
+    if (rec.recordType == vrs::Record::Type::DATA &&
+        reader.getFlavor(rec.streamId) == "magicleap2/eye_gaze") {
+      firstGazeNs = static_cast<int64_t>(std::llround(rec.timestamp * 1e9));
+      break;
+    }
+  }
+  ASSERT_GT(firstGazeNs, 0);
+  EXPECT_GE(firstGazeNs, all[0].t);
 }
 
 }  // namespace

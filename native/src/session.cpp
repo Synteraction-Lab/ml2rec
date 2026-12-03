@@ -165,11 +165,15 @@ int Session::startStreams(const std::string& path) {
 
   // Streams start before the file exists, so what they learn on start (an encoder's name) is in
   // their configuration records. Records made meanwhile wait in memory for the writer.
+  // Fast streams start before slow cameras so initial state (calibration, world) is captured at t0.
   int result = ML2REC_OK;
-  for (auto& s : streams_) {
-    const int st = s->start();
-    if (st != ML2REC_OK && result == ML2REC_OK) {
-      result = st;  // the session keeps running; the stream reports its failure in its stats
+  for (bool slow : {false, true}) {
+    for (auto& s : streams_) {
+      if (s->slowToStop() != slow) continue;
+      const int st = s->start();
+      if (st != ML2REC_OK && result == ML2REC_OK) {
+        result = st;  // the session keeps running; the stream reports its failure in its stats
+      }
     }
   }
   path_ = path;

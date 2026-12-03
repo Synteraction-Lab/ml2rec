@@ -558,7 +558,10 @@ CalibrationStream::CalibrationStream()
 
 int CalibrationStream::start() {
   StreamBase::start();
-  write(XrReader::get().captureUserState());
+  XrUserState initial = XrReader::get().captureUserState();
+  // Stamp the initial fit at session start (t0) so early gaze samples never precede it.
+  if (configTNs_ > 0) initial.tNs = configTNs_;
+  write(initial);
   return ML2REC_OK;
 }
 

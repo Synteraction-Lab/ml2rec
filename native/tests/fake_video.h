@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,7 @@ struct Options {
   // A frame into an encoder whose input has ended is dropped, as Android's surface input drops it,
   // instead of counted as a violation: for a stop that gives up waiting while the camera streams.
   bool framesAfterEndDropped = false;
+  std::function<void()> onEncoderStart;  // called synchronously in FakeEncoder::start
 };
 
 // Installs the fakes while in scope.

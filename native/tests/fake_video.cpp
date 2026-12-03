@@ -103,7 +103,9 @@ class FakeEncoder : public ml2rec::Encoder {
   }
 
   int start(const ml2rec::VideoConfig& config, bool) override {
-    if (fake_video::options().encoderThrows) throw std::runtime_error("no encoder");
+    const Options opt = fake_video::options();
+    if (opt.onEncoderStart) opt.onEncoderStart();
+    if (opt.encoderThrows) throw std::runtime_error("no encoder");
     kind_ = config.kind;
     ++gEncodersWithInput;
     gop_ = config.keyframeIntervalFrames > 0 ? static_cast<int>(config.keyframeIntervalFrames) : 30;
