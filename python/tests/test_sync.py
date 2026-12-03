@@ -2,10 +2,12 @@
 
 import numpy as np
 import pytest
+from conftest import without_world_changes
 
 from ml2rec import Recording
 from ml2rec.geometry import multiply
 from ml2rec.sync import as_of, column_times_ns, linear, resample, slerp
+from ml2rec.world import world_change_bands_ns, world_changes
 
 MS = 1_000_000
 START = 10**18  # where a float no longer holds a nanosecond
@@ -122,7 +124,7 @@ def test_two_samples_of_one_time_count_as_the_later():
 
 @pytest.fixture
 def rec(synthetic):
-    return Recording(synthetic)
+    return without_world_changes(Recording(synthetic))
 
 
 def test_a_stream_at_its_own_times_is_itself(rec):
@@ -323,3 +325,35 @@ def test_a_per_eye_column_bridges_one_repeat_and_not_two(rec, monkeypatch, colum
     out = resample(rec, "eye_gaze", column, np.array([one, two]))
     assert list(out.valid) == [True, False]
     assert resample(rec, "eye_gaze", "gaze_confidence", np.array([one])).valid.all()
+
+
+def test_a_pose_in_world_is_not_interpolated_across_a_change_of_it(synthetic):
+    rec = Recording(synthetic)
+    ((start, end),) = world_change_bands_ns(rec)
+    t = rec.times_ns("head_pose")
+    at = (t[:-1] + t[1:]) // 2
+    crossing = (t[:-1] <= end) & (t[1:] >= start)
+    assert crossing.sum() >= 2
+    for column in ("T_world_head_txyz_m", "T_world_head_qxyzw"):
+        out = resample(rec, "head_pose", column, at)
+        assert list(np.flatnonzero(~out.valid)) == list(np.flatnonzero(crossing)), column
+        assert np.isnan(out.values[crossing]).all()
+    assert (
+        not resample(rec, "head_pose", "angular_velocity_in_world_rad_per_s", at)
+        .valid[crossing]
+        .any()
+    )
+    # What is not in `world` is.
+    g = rec.times_ns("eye_gaze")
+    mid = (g[:-1] + g[1:]) // 2
+    near = (mid >= start) & (mid <= end)
+    assert near.any() and resample(rec, "eye_gaze", "gaze_direction_in_head", mid).valid[near].all()
+
+
+def test_the_band_of_a_change_starts_a_head_pose_query_before_it(synthetic):
+    rec = Recording(synthetic)
+    changes = world_changes(rec)
+    delay = round(rec.configuration("head_pose")["query_delay_s"] * 1e9)
+    ((start, end),) = world_change_bands_ns(rec)
+    assert start == min(changes.change_t_ns[0], changes.t_ns[0]) - delay
+    assert end == max(changes.change_t_ns[0], changes.t_ns[0])

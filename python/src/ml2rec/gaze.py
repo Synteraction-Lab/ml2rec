@@ -10,6 +10,7 @@ from .geometry import CameraModel, Pose, ProjectionFlag
 from .reader import Recording
 from .resolver import load_registry
 from .sync import column_valid, default_gap_ns, direction, linear, resample
+from .world import crosses_world_change
 
 # eye_gaze confidence: 0 low, 1 medium, 2 high. An unworn headset reports valid gaze, always low.
 DEFAULT_MIN_CONFIDENCE = 1
@@ -134,6 +135,9 @@ def gaze_in_video(
     gap = default_gap_ns(rays.t_ns) if max_gap_ns is None else max_gap_ns
     origin = linear(rays.t_ns, rays.origin_m, t, gap, rays.valid).values
     toward = direction(rays.t_ns, rays.direction, t, gap, rays.valid).values
+    # Not across a change of `world`: the rays on either side are in different spaces.
+    crossed = crosses_world_change(rec, rays.t_ns[rays.valid], t)
+    origin[crossed], toward[crossed] = np.nan, np.nan
     if distance_m is None:
         distance = _vergence_distance_m(rec, t, gap)
         reliable = distance <= RELIABLE_VERGENCE_M

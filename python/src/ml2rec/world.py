@@ -52,6 +52,45 @@ def world_changes(rec: Recording) -> WorldChanges:
     )
 
 
+# How long after its time a head pose is located when the recording does not say.
+DEFAULT_QUERY_DELAY_NS = 100_000_000
+
+
+def world_change_bands_ns(rec: Recording) -> np.ndarray:
+    """Around each change of `world`, when a pose may be in either: (start, end) rows, in ns.
+
+    From the change, or its poll if that came first, less the head pose's query delay (a pose of
+    an earlier time may be located after the change), to the later of the two.
+    """
+    changes = world_changes(rec)
+    if not len(changes.t_ns):
+        return np.zeros((0, 2), np.int64)
+    delay_s = rec.configuration("head_pose").get("query_delay_s") if rec.has("head_pose") else None
+    delay = int(delay_s * 1e9) if delay_s else DEFAULT_QUERY_DELAY_NS
+    when = np.where(changes.change_t_ns > 0, changes.change_t_ns, changes.t_ns)
+    start = np.minimum(when, changes.t_ns) - delay
+    end = np.maximum(when, changes.t_ns)
+    return np.stack([start, end], axis=1).astype(np.int64)
+
+
+def crosses_world_change(rec: Recording, sample_t_ns, at_ns) -> np.ndarray:
+    """For each time, whether the samples around it, the last at or before it and the first at or
+    after it, may be in different `world`s: then nothing between them is known."""
+    at = np.atleast_1d(np.asarray(at_ns, np.int64))
+    bands = world_change_bands_ns(rec)
+    t = np.sort(np.asarray(sample_t_ns, np.int64))
+    crossed = np.zeros(len(at), bool)
+    if not len(bands) or not len(t):
+        return crossed
+    i = np.searchsorted(t, at, side="right") - 1
+    j = np.searchsorted(t, at, side="left")
+    lo = np.where(i >= 0, t[np.clip(i, 0, len(t) - 1)], at)
+    hi = np.where(j < len(t), t[np.clip(j, 0, len(t) - 1)], at)
+    for start, end in bands:
+        crossed |= (lo <= end) & (hi >= start)
+    return crossed
+
+
 def app_space_in_world(rec: Recording, t_ns) -> Pose:
     """T_world_app at each time: the link found last before it.
 

@@ -13,6 +13,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .reader import Recording
+from .world import crosses_world_change
 
 # XrSpaceLocationFlags: orientation and position valid, then tracked.
 HEAD_VALID_AND_TRACKED = 0xF
@@ -97,7 +98,8 @@ def resample(
     and the rest by `as_of`. Uses the column's own times, which for the pupils, for example, are
     not those of the gaze, and its own valid flags; NaN and values that mean "unknown" are invalid
     too. `max_gap_ns` defaults to 1.5 median periods, and to `PER_EYE_GAP_PERIODS` for the
-    per-eye pupil, openness and eye-in-skull columns.
+    per-eye pupil, openness and eye-in-skull columns. A column in `world` is not interpolated
+    across a change of it (`world.crosses_world_change`).
     """
     table = rec.samples(label)
     values = np.asarray(table[column])
@@ -110,9 +112,23 @@ def resample(
     if values.dtype.kind != "f":
         return as_of(t, values, at_ns, max_gap_ns, valid)
     if "qxyzw" in column:
-        return slerp(t, values, at_ns, max_gap_ns, valid)
-    method = direction if "direction_in_" in column else linear
-    return method(t, values, at_ns, max_gap_ns, valid)
+        out = slerp(t, values, at_ns, max_gap_ns, valid)
+    else:
+        method = direction if "direction_in_" in column else linear
+        out = method(t, values, at_ns, max_gap_ns, valid)
+    if _in_world(column):
+        # Not across a change of `world`: the samples on either side are in different spaces.
+        crossed = crosses_world_change(rec, t[valid], at_ns)
+        if np.any(crossed):
+            values, ok = out.values.copy(), out.valid & ~crossed
+            values[~ok] = np.nan
+            out = Resampled(values, ok)
+    return out
+
+
+def _in_world(column: str) -> bool:
+    """A column in `world`, whose values jump at a change of it."""
+    return column.startswith("T_world_") or "_in_world" in column
 
 
 # Columns that have their own time or valid flag: stream, column, time column, flag.

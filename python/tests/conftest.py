@@ -2,11 +2,21 @@ import os
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 NATIVE_BUILD = Path(os.environ.get("ML2REC_NATIVE_BUILD", REPO / "native/build/host"))
 WRITER = NATIVE_BUILD / "ml2rec_write_synthetic"
+
+
+def without_world_changes(rec):
+    """The recording as if `world` never changed: the synthetic one has one change (a recentre
+    that moves nothing), around which poses in `world` are not interpolated."""
+    t = rec.table("world_space")
+    keep = np.asarray(t["kind"]) != 1
+    rec._tables["world_space"] = {k: np.asarray(v)[keep] for k, v in t.items()}
+    return rec
 
 
 @pytest.fixture(scope="session")

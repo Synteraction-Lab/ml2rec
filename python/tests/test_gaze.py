@@ -4,6 +4,7 @@ import copy
 
 import numpy as np
 import pytest
+from conftest import without_world_changes
 from synthetic_gaze import (
     FIXATION_M,
     HEAD_CAMERA,
@@ -25,11 +26,12 @@ from ml2rec.gaze import (
     gaze_in_world,
 )
 from ml2rec.geometry import Pose, ProjectionFlag, multiply
+from ml2rec.world import world_change_bands_ns
 
 
 @pytest.fixture
 def rec(synthetic):
-    return Recording(synthetic)
+    return without_world_changes(Recording(synthetic))
 
 
 def test_gaze_in_world_turns_and_moves_with_the_head(rec):
@@ -253,3 +255,15 @@ def test_the_camera_in_world(rec):
         UnsupportedError, match="camera of rgb_mr in world needs .* no T_world_head"
     ):
         camera_in_world(rec, "rgb_mr")
+
+
+def test_no_gaze_point_is_mixed_from_two_worlds(synthetic):
+    """The synthetic recording's change of `world`: the frames around it get no gaze point."""
+    rec = Recording(synthetic)
+    out = gaze_in_video(rec, "rgb_cv", *projecting_head(rec, "rgb_cv"), distance_m=2.5)
+    ((start, end),) = world_change_bands_ns(rec)
+    t = rec.times_ns("rgb_cv")
+    near = (t >= start - 50_000_000) & (t <= end + 50_000_000)
+    assert near.any() and (out.flag[near] == ProjectionFlag.NO_INPUT).any()
+    far = ~near & (t > rec.times_ns("eye_gaze")[0] + 100_000_000)
+    assert (out.flag[far] == ProjectionFlag.OK).mean() > 0.9
