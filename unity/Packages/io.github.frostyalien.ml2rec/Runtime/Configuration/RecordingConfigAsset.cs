@@ -10,6 +10,7 @@ namespace Ml2Rec
         [TextArea(3, 20)]
         public string Json = "{\"version\": 1, \"preset\": \"cv_mr\", \"streams\": {}}";
 
+        /// <summary>The configuration, to change or to pass to Recorder.Configure.</summary>
         public RecordingConfig ToConfig() => RecordingConfig.FromJson(Json);
     }
 }

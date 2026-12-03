@@ -8,6 +8,7 @@ namespace Ml2Rec
     {
         /// <summary>When the eyes were there, on Clock's clock.</summary>
         public long TNs;
+        /// <summary>Whether the tracker gave a gaze. An unworn headset gives valid gaze at low confidence.</summary>
         public bool Valid;
         /// <summary>0 low, 1 medium, 2 high.</summary>
         public int Confidence;
@@ -15,6 +16,7 @@ namespace Ml2Rec
         public Vector3 OriginInHead, DirectionInHead;
         /// <summary>In the XR Origin's tracking space. With an XR Origin that is moved, transform it by that.</summary>
         public Vector3 OriginInTrackingSpace, DirectionInTrackingSpace;
+        /// <summary>Whether the two above are known: false while the app's space is not located.</summary>
         public bool TrackingSpaceValid;
         /// <summary>NaN if not valid. About 80 ms older than the gaze: the tracker's eye data comes later.</summary>
         public float LeftOpenness, RightOpenness;

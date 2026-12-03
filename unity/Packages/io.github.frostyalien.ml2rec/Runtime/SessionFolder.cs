@@ -11,6 +11,7 @@ namespace Ml2Rec
     /// <summary>Whether the people recorded agreed. Every recording says so.</summary>
     public enum Consent
     {
+        /// <summary>The people recorded agreed, under the protocol given with it.</summary>
         Obtained,
         /// <summary>For example a test without participants.</summary>
         NotRequired,

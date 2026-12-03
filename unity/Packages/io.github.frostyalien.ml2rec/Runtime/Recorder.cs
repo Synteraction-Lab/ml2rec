@@ -45,6 +45,7 @@ namespace Ml2Rec
         bool destroyWhenReturned;
         SleepEnd? sleepEnd;  // under leaseLock
 
+        /// <summary>True from Start until a stop, a discard, or a sleep that ends the file.</summary>
         public bool IsRunning => running;
 
         /// <summary>
@@ -53,6 +54,10 @@ namespace Ml2Rec
         /// </summary>
         public bool FileFailed { get; private set; }
 
+        /// <summary>
+        /// Makes the native session. Throws PlatformNotSupportedException outside a Magic Leap 2 player, the
+        /// Editor included, and InvalidOperationException if the native library does not match the package.
+        /// </summary>
         public Recorder()
         {
             if (!NativeMethods.Available) throw new PlatformNotSupportedException("ml2rec runs on Magic Leap 2 only");
@@ -80,6 +85,7 @@ namespace Ml2Rec
             nextSession = next;
         }
 
+        /// <summary>A file tag, before Start; every file of the recording gets it. Throws once started.</summary>
         public void SetTag(string key, string value)
         {
             Check(native.SetTag(key, value), "set_tag");
@@ -94,6 +100,10 @@ namespace Ml2Rec
             return resolved;
         }
 
+        /// <summary>
+        /// Like Configure(RecordingConfig), for a configuration resolved already. Also tags the file with the
+        /// requested configuration, the app's id and version, the Unity and OS versions and the device id.
+        /// </summary>
         public void Configure(ResolvedConfig config)
         {
             preset = config.Preset;
@@ -188,7 +198,9 @@ namespace Ml2Rec
         /// Records an instant. The payload is JSON. Any thread; allocates nothing. For something drawn, pass
         /// Clock.PredictedDisplayTimeNs. tNs is 0 for now, and must be within a second of it. Returns false
         /// when not recording, once disposed, and when 64 MiB of events already wait for the storage, as in a
-        /// stall: the event is then dropped and counted in the events stream's stats.
+        /// stall: the event is then dropped and counted in the events stream's stats. Throws an
+        /// ArgumentException for a name over 256 bytes, a payload that is not JSON or over 65536 bytes, and
+        /// a time out of its limits.
         /// </summary>
         public bool Mark(string name, string payloadJson = null, long tNs = 0)
         {
@@ -222,7 +234,8 @@ namespace Ml2Rec
 
         /// <summary>
         /// Ends a span. False when not recording, for span 0, which BeginSpan gives when not recording, and when
-        /// the end is dropped as Mark's event is: the span then stays open. Throws if another span is not open.
+        /// the end is dropped as Mark's event is: the span then stays open. Throws an ArgumentException if the
+        /// span is not open, and for a payload or time as Mark does.
         /// </summary>
         public bool EndSpan(long span, string payloadJson = null, long tNs = 0)
         {
@@ -389,6 +402,7 @@ namespace Ml2Rec
         /// <summary>Every stream of the session, once it is configured.</summary>
         public int StreamCount => native.StreamCount();
 
+        /// <summary>The label of a stream, from 0 to StreamCount - 1.</summary>
         public string GetLabel(int stream)
         {
             byte* label = stackalloc byte[128];
@@ -396,6 +410,7 @@ namespace Ml2Rec
             return Marshal.PtrToStringAnsi((IntPtr)label);
         }
 
+        /// <summary>A stream's counters and state. Usable after the stop too, until Dispose.</summary>
         public StreamStats GetStats(int stream)
         {
             native.GetStats(stream, out StreamStats s);
@@ -657,6 +672,7 @@ namespace Ml2Rec
     [DefaultExecutionOrder(-1000)]
     public sealed class RecorderDriver : MonoBehaviour
     {
+        /// <summary>The recorder it drives; null for none.</summary>
         public Recorder Recorder;
 
         /// <summary>A new gaze sample, at most once per frame: the newest.</summary>

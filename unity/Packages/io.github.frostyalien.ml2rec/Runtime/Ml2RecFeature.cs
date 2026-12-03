@@ -24,6 +24,7 @@ namespace Ml2Rec
 #endif
     public sealed class Ml2RecFeature : OpenXRFeature
     {
+        /// <summary>The feature's id in the OpenXR settings.</summary>
         public const string FeatureId = "io.github.frostyalien.ml2rec.feature";
 
         static XrHandles handles;

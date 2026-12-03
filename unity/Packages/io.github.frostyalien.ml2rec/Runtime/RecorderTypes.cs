@@ -6,24 +6,37 @@ using System.Runtime.InteropServices;
 
 namespace Ml2Rec
 {
+    /// <summary>What a native call returned, as ml2rec_status.</summary>
     public enum Status
     {
         Ok = 0,
+        /// <summary>An argument or a configuration value is out of its limits.</summary>
         InvalidArg = -1,
+        /// <summary>Not now: not recording, already started, or another recording runs.</summary>
         State = -2,
+        /// <summary>A write to the file, a sync of it or a deletion failed.</summary>
         IO = -3,
+        /// <summary>The device or the configuration lacks what the call needs; the session goes on.</summary>
         Unsupported = -4,
+        /// <summary>A camera, encoder or sensor did not open, or failed.</summary>
         Device = -5,
+        /// <summary>Something failed in the core that should not; the exception's message says what.</summary>
         Internal = -6,
+        /// <summary>No room: what was offered is dropped and counted in its stream's stats.</summary>
         Full = -7,
     }
 
+    /// <summary>Where a stream is, in StreamStats.State.</summary>
     public enum StreamState : uint
     {
         /// <summary>Not started, or stopped without a problem.</summary>
         Idle = 0,
+        /// <summary>Giving samples.</summary>
         Running = 1,
-        /// <summary>Did not start, or its camera or encoder failed. Stays so.</summary>
+        /// <summary>
+        /// Did not start, or its camera or encoder failed. Stays so, but for a camera lost during a pause,
+        /// which the resume reopens.
+        /// </summary>
         Failed = 2,
         /// <summary>Gave samples, but none for about 2 s or more. May come back.</summary>
         Lost = 3,
@@ -31,13 +44,19 @@ namespace Ml2Rec
         Waiting = 4,
     }
 
+    /// <summary>A stream's counters since the start, from Recorder.GetStats. Counts are samples, not records.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct StreamStats
     {
+        /// <summary>Samples the source offered.</summary>
         public ulong FramesIn;
+        /// <summary>Samples handed to the file's writer, which writes them about 2 s later.</summary>
         public ulong FramesWritten;
+        /// <summary>Samples dropped anywhere: no input buffer, no capture metadata, the writer's backlog.</summary>
         public ulong FramesDropped;
+        /// <summary>The records' contents, before compression.</summary>
         public ulong BytesWritten;
+        /// <summary>The newest sample's time, on Clock's clock.</summary>
         public long LastTNs;
         /// <summary>Times that a sample came much later than the stream's rate says.</summary>
         public ulong Gaps;
@@ -46,6 +65,7 @@ namespace Ml2Rec
         public StreamState State;
     }
 
+    /// <summary>The file's writer, from Recorder.TryGetHealth, about once a second.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Health
     {
@@ -53,11 +73,13 @@ namespace Ml2Rec
         public ulong WriterBacklogBytes;
         /// <summary>From here on video is dropped.</summary>
         public ulong WriterLimitBytes;
+        /// <summary>1 once a write has failed: see Recorder.FileFailed.</summary>
         public uint FileFailed;
         /// <summary>1 once a sync to the disk has failed: a power cut may lose data.</summary>
         public uint SyncFailed;
     }
 
+    /// <summary>What became of the live frames since the start, from Recorder.TryGetLiveFrameStats.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LiveFrameStats
     {

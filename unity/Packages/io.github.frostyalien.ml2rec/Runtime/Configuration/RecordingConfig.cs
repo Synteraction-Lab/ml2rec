@@ -34,6 +34,7 @@ namespace Ml2Rec
     {
         readonly JObject json;
 
+        /// <summary>No preset and no streams: only those in every recording, until some are enabled.</summary>
         public RecordingConfig() : this(new JObject { ["version"] = Resolver.Version, ["streams"] = new JObject() }) { }
 
         RecordingConfig(JObject json) => this.json = json;
@@ -55,16 +56,23 @@ namespace Ml2Rec
         /// <summary>The presets' names.</summary>
         public static IEnumerable<string> Presets => Registry.Presets.Properties().Select(p => p.Name);
 
+        /// <summary>Records a stream, with its options at their defaults unless Set changes them.</summary>
         public RecordingConfig Enable(string stream) => SetValue(stream, "enabled", true);
 
+        /// <summary>Like Enable, for each stream, such as Streams.Imu.</summary>
         public RecordingConfig Enable(IEnumerable<string> streams)
         {
             foreach (string s in streams) Enable(s);
             return this;
         }
 
+        /// <summary>
+        /// Switches a stream off, also one the preset records. One that another stream or a wanted output
+        /// needs then makes Resolve fail; it is never switched back on.
+        /// </summary>
         public RecordingConfig Disable(string stream) => SetValue(stream, "enabled", false);
 
+        /// <summary>Like Disable, for each stream.</summary>
         public RecordingConfig Disable(IEnumerable<string> streams)
         {
             foreach (string s in streams) Disable(s);
@@ -74,8 +82,10 @@ namespace Ml2Rec
         /// <summary>An option of a stream, which it also enables unless it is disabled.</summary>
         public RecordingConfig Set(string stream, string option, double value) => SetValue(stream, option, value);
 
+        /// <summary>Like Set, for an integer option.</summary>
         public RecordingConfig Set(string stream, string option, long value) => SetValue(stream, option, value);
 
+        /// <summary>Like Set, for a choice.</summary>
         public RecordingConfig Set(string stream, string option, string value) => SetValue(stream, option, value);
 
         RecordingConfig SetValue(string stream, string option, JToken value)
@@ -111,6 +121,7 @@ namespace Ml2Rec
             return this;
         }
 
+        /// <summary>The configuration document, as FromJson reads it.</summary>
         public string ToJson() => json.ToString(Formatting.None);
 
         /// <summary>The streams to record, or a ConfigException with every mistake.</summary>
@@ -124,14 +135,17 @@ namespace Ml2Rec
         public string RequestedJson { get; }
         /// <summary>What the core gets and the file keeps.</summary>
         public string Json { get; }
+        /// <summary>Every stream it records, in the order of the registry.</summary>
         public IReadOnlyList<string> Streams { get; }
         /// <summary>The preset's name, or empty.</summary>
         public string Preset { get; }
         /// <summary>The streams that were not asked for, each with the reason.</summary>
         public IReadOnlyDictionary<string, string> Added { get; }
+        /// <summary>The outputs the recording will support.</summary>
         public IReadOnlyList<string> SupportedOutputs { get; }
         /// <summary>The outputs that will not be possible, each with the streams it lacks.</summary>
         public IReadOnlyDictionary<string, string[]> UnsupportedOutputs { get; }
+        /// <summary>A wanted output that a stream not recorded would improve.</summary>
         public IReadOnlyList<string> Warnings { get; }
         /// <summary>The Android permissions the streams need.</summary>
         public string[] Permissions { get; }

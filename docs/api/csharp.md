@@ -1,0 +1,112 @@
+# C# API
+
+The Unity package `io.github.frostyalien.ml2rec`, namespace `Ml2Rec`. Recording runs only in a Magic
+Leap 2 player: in the Editor `new Recorder()` throws `PlatformNotSupportedException`. The
+configuration classes and the resolver work in the Editor too. [The integration guide](../integration.md)
+shows the calls in order; [the configuration reference](../configuration.md) lists every stream and
+option. Every member below also has a doc comment in the code.
+
+## Recorder
+
+One recording: its file, or its files after a sleep with `resume_after_sleep`. `Recorder` is
+`IDisposable`. Calls without a thread named belong on the main thread.
+
+| Member | What it does |
+|---|---|
+| `Recorder()` | Makes the native session. Throws `PlatformNotSupportedException` outside a Magic Leap 2 player, and `InvalidOperationException` if the native library does not match the package. |
+| `SetConsent(Consent consent, string protocolId)` | Whether the people recorded agreed, and the protocol. Required: `Start` throws without it. |
+| `SetTag(string key, string value)` | A file tag, before `Start`. Every file of the recording gets it. |
+| `ResolvedConfig Configure(RecordingConfig config)` | Resolves and sets the streams, once, before `Start`. Throws `ConfigException` with every mistake. |
+| `Configure(ResolvedConfig config)` | The same, for a configuration resolved already. Also tags the file with the requested configuration, the app, Unity and OS versions and the device id. |
+| `Status StartSession(string root, string label)` | Like `Start`, into a new folder under `root` named after the UTC time, the app and the label, with `recording.vrs` and `session.json`. |
+| `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, and while another recording runs. A camera opens in the background: watch its state. |
+| `string FolderPath` | The session folder, or null after `Start`. |
+| `bool IsRunning` | From `Start` until a stop, a discard, or a sleep that ends the file. |
+| `bool FileFailed` | True once a write to the file failed, as on a full disk; nothing more is recorded. Known about a second later. |
+| `void WriteFrame()` | Records the Unity frame. Once per frame, main thread, no allocation. `RecorderDriver` calls it. |
+| `bool Mark(string name, string payloadJson = null, long tNs = 0)` | An instant, with an optional JSON payload. Any thread, no allocation. `tNs` 0 is now; it must be within a second of now. False when not recording, after `Dispose`, and when 64 MiB of events wait for the storage (dropped and counted). Throws `ArgumentException` for a name over 256 bytes, a payload that is not JSON or over 65,536 bytes, and a time out of its limits. |
+| `long BeginSpan(string name, string payloadJson = null, long tNs = 0)` | Like `Mark`, for something that lasts. Returns the span's id, or 0 when `Mark` would return false and while 4096 spans are open. |
+| `bool EndSpan(long span, string payloadJson = null, long tNs = 0)` | Ends a span. False as `Mark`, and for span 0; a dropped end leaves the span open. Throws `ArgumentException` if the span is not open. |
+| `int StreamCount`, `string GetLabel(int stream)`, `StreamStats GetStats(int stream)` | Every stream of the session, once configured, with its counters and state. Usable after the stop, until `Dispose`. |
+| `bool TryGetHealth(out Health health)` | How far the file's writer is behind. Any thread. False when not recording. |
+| `bool TryGetLatestGaze(out GazeSample sample)` | The newest gaze sample, about 20 ms old. Any thread, no allocation. |
+| `bool TryGetGazeAt(long tNs, out GazeSample sample)` | The gaze at a time in the last two seconds, between the samples around it. False if one is missing, not valid or too far: nothing is guessed. Any thread. |
+| `bool TryAcquireLatestFrame(out LiveFrame frame)` | Leases the newest live frame of the RGB camera (`rgb_cv` option `live_frame_interval_frames`). Any thread; copies no pixels. False when not recording, before the first frame and without live frames. |
+| `bool TryGetLiveFrameStats(out LiveFrameStats stats)` | What became of the live frames. Any thread. |
+| `void Stop()` | Stops and closes the file, blocking for most of a second when cameras run. |
+| `Task StopAsync()` | The same on a background thread; the task completes when the file is closed. |
+| `Task DiscardAsync()` | Stops and deletes the recording, with its folder; after a stop, waits for it, then deletes. |
+| `void Dispose()` | Stops, waits for calls on other threads, and frees the session, or lets the last live frame returned free it. |
+
+`Status` (`Ok`, `InvalidArg`, `State`, `IO`, `Unsupported`, `Device`, `Internal`, `Full`) mirrors the
+C ABI's status codes ([C ABI](c.md)).
+
+## RecorderDriver
+
+A `MonoBehaviour` that runs first in each frame (`DefaultExecutionOrder(-1000)`). Set its `Recorder`
+field. Every frame it calls `WriteFrame`; it records the app's pauses, resumes and focus changes in
+the events stream, keeps the headset awake while recording (`Screen.sleepTimeout`; the power button
+still puts it to sleep), and stops the recording when the app quits.
+
+| Event | When |
+|---|---|
+| `GazeArrived(GazeSample)` | A new gaze sample, at most once per frame: the newest. |
+| `StreamChanged(string label, StreamState before, StreamState now)` | A stream's state changed. Checked once a second. |
+| `EndedBySleep(SleepEnd)` | A sleep of the headset ended the file, on the main thread after the resume. `SleepEnd` has `AsleepS`, `Closed` (the file closed cleanly) and `Resumed` (the recording goes on in the next file). |
+
+## Configuration
+
+| Type | Members |
+|---|---|
+| `RecordingConfig` | `FromPreset(string)`, `FromJson(string)`, `Presets`; `Enable` and `Disable` (one stream or several), `Set(stream, option, double / long / string)`, `Want(output)`, `AppOwnsMainCamera()`, `ResumeAfterSleep(bool on = true)`, `ToJson()`, `Resolve()`. The builders return the configuration, so calls chain. |
+| `Streams` | The stream names as constants (`Streams.RgbCv`, `Streams.EyeGaze`, ...), and `Streams.Imu`, the four IMU streams. |
+| `ResolvedConfig` | What `Resolve` gives and `Recorder.Configure` takes: `Json` (what the file keeps), `RequestedJson`, `Streams`, `Preset`, `Added` (each stream the resolver added, with the reason), `SupportedOutputs`, `UnsupportedOutputs` (with what each lacks), `Warnings`, `Permissions` (the Android permissions the streams need), `BytesPerSecond` and `EncoderSessions` (estimates from the registry, not measurements), `ResumeAfterSleep`. |
+| `ConfigException` | Thrown by `Resolve`; `Errors` has one line per mistake, starting with the key's path. |
+| `RecordingConfigAsset` | A `ScriptableObject` (*Create > ml2rec > Recording Config*). Its `Json` holds the configuration; its Inspector shows each stream with its options, what it records and costs, and any mistake. `ToConfig()` gives a `RecordingConfig`. |
+
+## Live data
+
+| Type | What it is |
+|---|---|
+| `GazeSample` | `TNs`, `Valid`, `Confidence` (0 low, 1 medium, 2 high); `OriginInHead`, `DirectionInHead`; `OriginInTrackingSpace`, `DirectionInTrackingSpace` and `TrackingSpaceValid`, in the XR Origin's tracking space; per eye `LeftOpenness`, `RightOpenness`, `LeftPupilDiameter`, `RightPupilDiameter` (NaN if not valid, about 80 ms older than the gaze). In Unity's axes. |
+| `LiveFrame` | A leased frame: `Y` and `UV` are read-only views of NV12 pixels in the library's memory, `Width`, `Height`, `TNs` (the recorded frame's capture time), `CameraPoseValid`, `CameraPosition`, `CameraRotation`, and `Native` with everything else (sensor timestamp, intrinsics, exposure, poses in OpenXR's axes). `Dispose()` returns its slot. Any thread. |
+| `Clock` | `NowNs`, the recording's clock (CLOCK_MONOTONIC), and `PredictedDisplayTimeNs`, when the frame being made will be shown (0 if not known): pass it to `Mark` for something drawn. |
+| `Coordinates` | `Convert(Vector3)` and `Convert(Quaternion)` between OpenXR's axes and Unity's, either way. |
+| `WorldSpace` | `TryFromUnity(Vector3, XROrigin, out Vector3)` and `TryFromUnity(Pose, XROrigin, out Pose)`: a position or pose in Unity's world, in `world`, with OpenXR's axes, ready to store in an event's payload. False while OpenXR cannot locate the app's space. Any thread. |
+
+A live frame's `CameraPosition` and `CameraRotation` are in `world`, turned into Unity's axes, while
+`GazeSample` is in the tracking space. `WorldSpace.TryFromUnity` puts a position from Unity's world
+into `world` (in OpenXR's axes), so the gaze can be brought there; the package has no call for the
+other way.
+
+## Status types
+
+All are plain structs that mirror the C ABI's, read with no allocation.
+
+| Type | Fields |
+|---|---|
+| `StreamState` | `Idle` (not started, or stopped cleanly), `Waiting` (started, no sample yet), `Running`, `Lost` (no sample for about 2 s; may come back), `Failed` (stays so, but for a camera lost during a pause, which the resume reopens). |
+| `StreamStats` | `FramesIn`, `FramesWritten`, `FramesDropped` (samples, not records), `BytesWritten`, `LastTNs`, `Gaps` (samples much later than the rate says), `RateHz` (over the last second), `State`. |
+| `Health` | `WriterBacklogBytes`, `WriterLimitBytes` (video is dropped from there on), `FileFailed`, `SyncFailed` (a power cut may lose data). |
+| `LiveFrameStats` | `FramesIn`, `FramesPublished`, `FramesSkipped` (the app held every other slot), `FramesUnmatched` (no capture result came). |
+
+## Permissions and consent
+
+- `Permissions.Request(string[] wanted, Action<HashSet<string>> done)` asks for the missing ones and
+  calls `done` with those granted. The constants `Permissions.Camera`, `EyeTracking` and `PupilSize`
+  name them; `ResolvedConfig.Permissions` lists what a configuration needs. The package declares all
+  three in the Android manifest.
+- `Consent` is `Obtained` or `NotRequired`, for `Recorder.SetConsent`.
+
+## OpenXR feature
+
+`Ml2RecFeature` (*ml2rec recorder* in the OpenXR settings) hands the runtime to the native core and
+asks for the extensions it needs: `XR_ML_eye_tracker`, `XR_ML_user_calibration`,
+`XR_KHR_convert_timespec_time` and `XR_MSFT_unbounded_reference_space`. Enable it beside *Magic Leap
+2*. Do not open the eye tracker yourself.
+
+## Ml2Rec.Native
+
+`NativeMethods` declares the C ABI, and `NativeLiveFrame`, `NativeGazeSample`, `FrameInput` and
+`XrHandles` mirror its structs. `NativeMethods.CheckAbi()` compares every struct's size with the
+library's. Apps need none of it but `LiveFrame.Native`.

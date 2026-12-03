@@ -9,6 +9,7 @@ namespace Ml2Rec
     /// <summary>Why a configuration cannot be recorded, one line per mistake.</summary>
     public sealed class ConfigException : Exception
     {
+        /// <summary>Each mistake, starting with the path of its key, such as "streams.head_pose.rate_hz".</summary>
         public IReadOnlyList<string> Errors { get; }
 
         public ConfigException(IReadOnlyList<string> errors) : base(string.Join("\n", errors)) => Errors = errors;

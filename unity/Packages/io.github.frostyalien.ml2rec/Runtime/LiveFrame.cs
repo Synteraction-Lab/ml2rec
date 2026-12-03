@@ -27,6 +27,7 @@ namespace Ml2Rec
         /// <summary>The chroma, Height / 2 rows of Width bytes: U and V in turn (NV12), full range.</summary>
         public NativeArray<byte>.ReadOnly UV;
 
+        /// <summary>The picture's size in pixels, as the rgb_cv stream records it.</summary>
         public int Width => (int)Native.Width;
         public int Height => (int)Native.Height;
 
@@ -36,7 +37,11 @@ namespace Ml2Rec
         /// <summary>Whether CameraPosition and CameraRotation are known.</summary>
         public bool CameraPoseValid => !float.IsNaN(Native.TWorldCameraQxyzw[3]);
 
-        /// <summary>The camera at the exposure, in the XR Origin's tracking space, in Unity's axes.</summary>
+        /// <summary>
+        /// The camera at the exposure in `world`, the recording's OpenXR space, turned into Unity's axes. That
+        /// is not the tracking space that GazeSample uses: `world` is the core's own space, which
+        /// WorldSpace.TryFromUnity converts into.
+        /// </summary>
         public Vector3 CameraPosition
         {
             get

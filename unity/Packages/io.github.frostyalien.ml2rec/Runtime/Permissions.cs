@@ -7,11 +7,17 @@ namespace Ml2Rec
     /// <summary>Requests the runtime permissions the configured streams need.</summary>
     public static class Permissions
     {
+        /// <summary>For rgb_cv and rgb_mr.</summary>
         public const string Camera = "android.permission.CAMERA";
+        /// <summary>For eye_gaze and gaze_behavior.</summary>
         public const string EyeTracking = "com.magicleap.permission.EYE_TRACKING";
+        /// <summary>For the pupil diameter in eye_gaze.</summary>
         public const string PupilSize = "com.magicleap.permission.PUPIL_SIZE";
 
-        /// <summary>Asks for every missing permission, then calls done with the ones granted.</summary>
+        /// <summary>
+        /// Asks for every missing permission, then calls done with the ones granted. wanted: for example
+        /// ResolvedConfig.Permissions.
+        /// </summary>
         public static void Request(string[] wanted, Action<HashSet<string>> done)
         {
             var granted = new HashSet<string>();
