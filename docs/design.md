@@ -131,7 +131,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
    - A stream that goes silent raises a warning; it is never quietly empty.
    - The offline health check is part of the core (section 4.4).
 10. **Survive the device.**
-   - VRS's background writer flushes records older than a cutoff about 2 s behind now, so late camera frames still land in order. The file is fsynced every second.
+   - VRS's background writer flushes records older than a cutoff about 2 s behind now, so late camera frames still land in order. Writes use a 128 KiB stdio buffer flushed at least once a second so a process kill (`SIGKILL`) loses at most about 3 s (the 2 s cutoff plus up to 1 s buffered), while `fsync` runs every 10 s (followed by `POSIX_FADV_DONTNEED` to keep page cache bounded) and on part rollover and stop, leaving at most about a 12 s sudden power-loss window.
    - File tags are written at start, and a JSON sidecar is finalised at stop.
    - A pause or a loss of focus is a gap in the same file, not the end of the session: the time pairs are written at both ends, every video starts again with a keyframe, and a camera lost meanwhile is reopened. Taking the headset off while it stays awake is no gap: every stream goes on, and the calibration stream records the fit. A sleep of the headset ends the file, at once and without waiting for the cameras, and the file and `session.json` say so; with the session option `resume_after_sleep` the recording goes on in the next file of the folder (decision 16).
    - A stop waits at most 2 s for the cameras to close: after a sleep the mixed reality camera took 7.9 s. They close one after the other, CV first: closed side by side, the mixed reality camera took 2 s or more, against 0.25 s after CV. One still closing is noted in the events stream, and the next camera to open waits for it.
@@ -417,7 +417,7 @@ Tiling is allowed only for frames captured at the same instant. Each tile keeps 
 - **How.**
   - libopus (BSD, plain C, built for real-time voice on phones) is cross-compiled into `libml2rec.so`.
   - Microphone buffers arrive natively (AAudio, or the ML audio C API); the C# `MLAudioBuffer` path allocates per buffer.
-  - Samples are cut into 20 ms frames (960 samples at 48 kHz, as in Aria's template) and encoded on the audio thread or a small worker.
+  - Samples are cut into 20 ms frames (960 samples at 48 kHz, as in Aria's template), copied without blocking into a bounded ring in the real-time audio callback, and encoded on a dedicated worker thread.
   - Opus accepts 8, 12, 16, 24 or 48 kHz, which matches ML2's 16 kHz voice and 48 kHz capture modes.
   - Default 128 kb/s stereo (~58 MB/h, about 12× smaller than PCM), or 32–64 kb/s for mono voice. Set per preset; the encoder complexity is tunable.
 - **Timing.**
