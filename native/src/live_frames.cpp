@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <limits>
 
 #include "clock.h"
 #include "logging.h"
@@ -17,10 +16,8 @@
 namespace ml2rec {
 namespace {
 
-// captured() signals without the mutex, so a signal can come just before the thread waits. It then
-// looks again after this long at the latest.
+// The idle thread looks for work this often, besides being woken.
 constexpr int64_t kIdleWaitNs = 20000000;
-constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
 void put(const Pose& pose, float* txyz, float* qxyzw) {
   txyz[0] = pose.position.x;
@@ -85,9 +82,9 @@ int LiveFrameRing::pickSlot() {
   return free;
 }
 
-void LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs) {
+bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs) {
   if (image.width != width_ || image.height != height_) {
-    return;
+    return false;
   }
   const bool wanted = offered_++ % intervalFrames_ == 0;
   int slot;
@@ -95,12 +92,12 @@ void LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalT
     std::lock_guard<std::mutex> lock(mutex_);
     ++stats_.frames_in;
     if (!wanted) {
-      return;
+      return false;
     }
     slot = pickSlot();
     if (slot < 0) {
       ++stats_.frames_skipped;
-      return;
+      return false;
     }
     slots_[slot].state = State::kWriting;
   }
@@ -112,34 +109,70 @@ void LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalT
   s.frame = {};
   s.frame.raw_capture_time_ns = rawNs;
   s.frame.arrival_t_ns = arrivalTNs;
-  while (!results_.empty() && results_.front().raw_capture_time_ns < rawNs) {
+  while (!results_.empty() && results_.front().meta.rawTimeNs < rawNs) {
     results_.pop();  // frames that were not copied
   }
   if (rawNs <= latestRawNs_) {
     s.state = State::kFree;  // a newer frame is out already
     ++stats_.frames_unmatched;
-  } else if (!results_.empty() && results_.front().raw_capture_time_ns == rawNs) {
-    const ml2rec_live_frame meta = results_.front();
+  } else if (!results_.empty() && results_.front().meta.rawTimeNs == rawNs) {
+    pair(slot, results_.front());
     results_.pop();
-    publish(slot, meta);
+    return true;
   } else {
     s.state = State::kAwaiting;
   }
+  return false;
 }
 
-void LiveFrameRing::addResult(const ml2rec_live_frame& meta) {
+void LiveFrameRing::addResult(const Result& result) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (meta.raw_capture_time_ns <= latestRawNs_) {
+  if (result.meta.rawTimeNs <= latestRawNs_) {
     return;
   }
   for (size_t i = 0; i < slots_.size(); ++i) {
     if (slots_[i].state == State::kAwaiting &&
-        slots_[i].frame.raw_capture_time_ns == meta.raw_capture_time_ns) {
-      publish(i, meta);
+        slots_[i].frame.raw_capture_time_ns == result.meta.rawTimeNs) {
+      pair(i, result);
       return;
     }
   }
-  results_.push(meta);  // drops the oldest
+  results_.push(result);  // drops the oldest
+}
+
+void LiveFrameRing::pair(size_t slot, const Result& result) {
+  slots_[slot].result = result;
+  slots_[slot].state = State::kPaired;
+}
+
+bool LiveFrameRing::takePair(size_t* slot, Result* result) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  int oldest = -1;
+  for (size_t i = 0; i < slots_.size(); ++i) {
+    if (slots_[i].state == State::kPaired &&
+        (oldest < 0 || slots_[i].frame.raw_capture_time_ns < slots_[oldest].frame.raw_capture_time_ns)) {
+      oldest = static_cast<int>(i);
+    }
+  }
+  if (oldest < 0) {
+    return false;
+  }
+  slots_[oldest].state = State::kPosing;
+  *slot = static_cast<size_t>(oldest);
+  *result = slots_[oldest].result;
+  return true;
+}
+
+void LiveFrameRing::publishPair(size_t slot, const ml2rec_live_frame& meta) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (slots_[slot].state != State::kPosing) {
+    return;
+  }
+  if (meta.raw_capture_time_ns <= latestRawNs_) {
+    slots_[slot].state = State::kFree;  // a newer frame is out already
+    return;
+  }
+  publish(slot, meta);
 }
 
 void LiveFrameRing::publish(size_t slot, const ml2rec_live_frame& meta) {
@@ -162,7 +195,7 @@ void LiveFrameRing::publish(size_t slot, const ml2rec_live_frame& meta) {
       ++stats_.frames_unmatched;
     }
   }
-  while (!results_.empty() && results_.front().raw_capture_time_ns <= latestRawNs_) {
+  while (!results_.empty() && results_.front().meta.rawTimeNs <= latestRawNs_) {
     results_.pop();
   }
 }
@@ -239,12 +272,26 @@ void LiveFrames::captured(const FrameMeta& meta, uint64_t spaceEpoch) {
     requestsLost_.fetch_add(1, std::memory_order_relaxed);
     return;
   }
-  requested_.notifyOne();
+  wake();
 }
 
 void LiveFrames::onImage(const ml2rec_image_frame& image) {
   readerFailed_ = false;  // a reader reopened after a pause
-  guardThread("live image", [&] { ring_.offerImage(image, monotonicNs()); }, [] {});
+  bool paired = false;
+  guardThread("live image", [&] { paired = ring_.offerImage(image, monotonicNs()); }, [] {});
+  if (paired) {
+    paired_ = true;
+    wake();
+  }
+}
+
+void LiveFrames::wake() {
+  {
+    // Not contended: the thread holds it only between finding no work and waiting. Without it, the
+    // signal could come in between and be lost.
+    std::lock_guard<std::mutex> lock(mutex_);
+  }
+  requested_.notifyOne();
 }
 
 void LiveFrames::onReaderFailed() {
@@ -253,24 +300,36 @@ void LiveFrames::onReaderFailed() {
 
 void LiveFrames::run() {
   nameThread("ml2rec-live");
-  Request r;
+  LiveFrameRing::Result r;
+  size_t slot = 0;
   while (!stopping_) {
-    if (!requests_.pop(&r)) {
+    paired_ = false;
+    bool worked = false;
+    while (requests_.pop(&r)) {
+      ring_.addResult(r);
+      worked = true;
+    }
+    // Only the frames the ring keeps, paired with their pixels, are looked up.
+    while (!stopping_ && ring_.takePair(&slot, &r)) {
+      FrameMeta& m = r.meta;
+      if (m.captureMlTimeNs != 0) {
+        // The runtime calls can stall: the app then gets its frames later, the recording is not
+        // touched.
+        const FramePoses p = lookUpPoses(m.captureTNs, m.captureMlTimeNs, r.spaceEpoch);
+        m.poseValid = p.cameraValid;
+        m.position = p.cameraPosition;
+        m.orientation = p.cameraOrientation;
+        m.headInWorld = p.headInWorld;
+        m.headInMlworld = p.headInMlworld;
+      }
+      ring_.publishPair(slot, liveFrameMeta(m));
+      worked = true;
+    }
+    if (!worked) {
       std::unique_lock<std::mutex> lock(mutex_);
-      requested_.waitForNs(lock, kIdleWaitNs, [this] { return stopping_ || !requests_.empty(); });
-      continue;
+      requested_.waitForNs(lock, kIdleWaitNs,
+                           [this] { return stopping_ || paired_ || !requests_.empty(); });
     }
-    FrameMeta& m = r.meta;
-    if (m.captureMlTimeNs != 0) {
-      // The runtime calls can stall: the app then gets its frames later, the recording is not touched.
-      const FramePoses p = lookUpPoses(m.captureTNs, m.captureMlTimeNs, r.spaceEpoch);
-      m.poseValid = p.cameraValid;
-      m.position = p.cameraPosition;
-      m.orientation = p.cameraOrientation;
-      m.headInWorld = p.headInWorld;
-      m.headInMlworld = p.headInMlworld;
-    }
-    ring_.addResult(liveFrameMeta(m));
   }
 }
 

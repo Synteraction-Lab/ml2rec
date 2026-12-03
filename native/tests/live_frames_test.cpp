@@ -50,18 +50,37 @@ struct Image {
   ml2rec_image_frame frame{};
 };
 
-ml2rec_live_frame result(int64_t rawNs) {
-  ml2rec_live_frame m{};
-  m.raw_capture_time_ns = rawNs;
-  m.t_ns = rawNs - 1000;
-  m.frame_number = static_cast<uint64_t>(rawNs);
-  return m;
+LiveFrameRing::Result result(int64_t rawNs) {
+  LiveFrameRing::Result r;
+  r.meta.rawTimeNs = rawNs;
+  r.meta.captureTNs = rawNs - 1000;
+  r.meta.frameNumber = static_cast<uint64_t>(rawNs);
+  return r;
+}
+
+// Publishes what is paired, as the result thread does once it has looked up the poses.
+int publishPairs(LiveFrameRing& ring) {
+  size_t slot = 0;
+  LiveFrameRing::Result r;
+  int n = 0;
+  for (; ring.takePair(&slot, &r); ++n) ring.publishPair(slot, ml2rec::liveFrameMeta(r.meta));
+  return n;
+}
+
+void offerImage(LiveFrameRing& ring, const ml2rec_image_frame& image, int64_t arrivalTNs) {
+  ring.offerImage(image, arrivalTNs);
+  publishPairs(ring);
+}
+
+void addResult(LiveFrameRing& ring, int64_t rawNs) {
+  ring.addResult(result(rawNs));
+  publishPairs(ring);
 }
 
 // Offers a frame's image and its result.
 void offer(LiveFrameRing& ring, int64_t rawNs, uint8_t value) {
-  ring.offerImage(Image(rawNs, value).frame, rawNs);
-  ring.addResult(result(rawNs));
+  offerImage(ring, Image(rawNs, value).frame, rawNs);
+  addResult(ring, rawNs);
 }
 
 bool allBytes(const ml2rec_live_frame& f, uint8_t value) {
@@ -77,9 +96,9 @@ TEST(LiveFrameRing, PublishesAFrameOnceItHasPixelsAndResult) {
   LiveFrameRing ring(kW, kH, 1);
   ml2rec_live_frame f{};
   EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);
-  ring.offerImage(Image(100, 7).frame, 5);
+  offerImage(ring, Image(100, 7).frame, 5);
   EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);  // no time yet
-  ring.addResult(result(100));
+  addResult(ring, 100);
   ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
   EXPECT_EQ(f.raw_capture_time_ns, 100);
   EXPECT_EQ(f.t_ns, 100 - 1000);
@@ -90,11 +109,11 @@ TEST(LiveFrameRing, PublishesAFrameOnceItHasPixelsAndResult) {
   EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
 
   // The result first.
-  ring.addResult(result(200));
+  addResult(ring, 200);
   EXPECT_EQ(ring.acquire(&f), ML2REC_OK);
   EXPECT_EQ(f.raw_capture_time_ns, 100);
   EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
-  ring.offerImage(Image(200, 9).frame, 6);
+  offerImage(ring, Image(200, 9).frame, 6);
   ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
   EXPECT_EQ(f.raw_capture_time_ns, 200);
   EXPECT_TRUE(allBytes(f, 9));
@@ -147,9 +166,9 @@ TEST(LiveFrameRing, SkipsTheFramesThatFindEverySlotHeld) {
 
 TEST(LiveFrameRing, DropsAFrameWhoseResultNeverCame) {
   LiveFrameRing ring(kW, kH, 1);
-  ring.offerImage(Image(100, 1).frame, 0);  // its result is lost
+  offerImage(ring, Image(100, 1).frame, 0);  // its result is lost
   offer(ring, 101, 2);
-  ring.addResult(result(100));  // too late: a newer frame is out
+  addResult(ring, 100);  // too late: a newer frame is out
   ml2rec_live_frame f{};
   ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
   EXPECT_EQ(f.raw_capture_time_ns, 101);
@@ -157,7 +176,7 @@ TEST(LiveFrameRing, DropsAFrameWhoseResultNeverCame) {
   EXPECT_EQ(ring.stats().frames_published, 1u);
   // Images without results take no slot from the newer frames.
   for (int i = 0; i < 10; ++i) {
-    ring.offerImage(Image(200 + i, 3).frame, 0);
+    offerImage(ring, Image(200 + i, 3).frame, 0);
   }
   offer(ring, 300, 4);
   EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
@@ -178,10 +197,23 @@ TEST(LiveFrameRing, CopiesEveryNthFrame) {
   EXPECT_EQ(f.raw_capture_time_ns, 106);
 }
 
+// A frame that is not copied is never paired, so its poses are not looked up.
+TEST(LiveFrameRing, PairsOnlyTheFramesItCopies) {
+  LiveFrameRing ring(kW, kH, 3);
+  int pairs = 0;
+  for (int i = 0; i < 9; ++i) {
+    ring.addResult(result(100 + i));  // the result first, as usual
+    ring.offerImage(Image(100 + i, 1).frame, 0);
+    pairs += publishPairs(ring);
+  }
+  EXPECT_EQ(pairs, 3);
+  EXPECT_EQ(ring.stats().frames_published, 3u);
+}
+
 TEST(LiveFrameRing, IgnoresAnImageOfAnotherSize) {
   LiveFrameRing ring(kW, kH, 1);
-  ring.offerImage(Image(100, 1, kW * 2, kH).frame, 0);
-  ring.addResult(result(100));
+  offerImage(ring, Image(100, 1, kW * 2, kH).frame, 0);
+  addResult(ring, 100);
   ml2rec_live_frame f{};
   EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);
 }
@@ -476,6 +508,9 @@ TEST_F(LiveFrames, CopyEveryNthFrame) {
   EXPECT_GE(st.frames_in, 27u);
   EXPECT_LE(st.frames_published, (st.frames_in + 2) / 3);
   EXPECT_GE(st.frames_published + st.frames_unmatched, st.frames_in / 3);
+  // The recording looks up every frame's poses once; live frames only those they copy.
+  const ml2rec_stream_stats cv = cvStats();
+  EXPECT_LE(static_cast<uint64_t>(fake_video::poseLookups()), cv.frames_in + (st.frames_in + 2) / 3 + 2);
 }
 
 TEST_F(LiveFrames, LeaveTheRecordingAloneWhenTheReaderDoesNotOpen) {
