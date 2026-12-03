@@ -4,7 +4,7 @@ Prints, for every eye-gaze field: how often it is valid or non-zero, its range, 
 constant, and the unique sample rate. Then the pose-timing check: whether the gaze in the world is
 placed with the head pose at the tracker's sample time or at the poll time.
 
-usage: python tools/device/field_table.py RUN_DIR/device/recording.vrs
+usage: python tools/device/eye_fields.py RUN_DIR/device/recording.vrs
 """
 
 import sys

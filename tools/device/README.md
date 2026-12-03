@@ -35,11 +35,11 @@ prints at the end.
 | 1 | Smoke (30 s, desk) | `tools/device/run.sh smoke mode record rgb none duration 30` | `log.txt` shows `start: Ok`; gaze and head counts are above zero; `ml2rec check <run>/device/recording.vrs` opens the file |
 | 2 | Managed allocation (1 min, desk) | `tools/device/run.sh heap mode heap` | `log.txt`: `WriteFrame` and `GetStats` allocate 0 B per call, and the control shows more than 100 B |
 | 3 | Video (2 min, desk) | `tools/device/run.sh video mode record streams cv,mr duration 120` | `ml2rec check --every-frame` finds no gap and no frame that does not decode; intrinsics and frame poses filled |
-| 4 | Eye data (45 s, on head) | `tools/device/run.sh eye mode record rgb none duration 45 cues 1` | follow the instructions on screen, eyes on the white dot; `python tools/device/field_table.py <run>/device/recording.vrs` shows the filled fields, the unique samples per second, and the gaze-to-dot angle for each part |
+| 4 | Eye data (45 s, on head) | `tools/device/run.sh eye mode record rgb none duration 45 cues 1` | follow the instructions on screen, eyes on the white dot; `python tools/device/eye_fields.py <run>/device/recording.vrs` shows the filled fields, the unique samples per second, and the gaze-to-dot angle for each part |
 | 5 | Full recording (3 min, on head) | `tools/device/run.sh full mode record streams cv,mr duration 180` | `ml2rec check` gives PASS or WARN; temperatures in `metrics.csv` stay stable |
 | 6 | Kill during video (1 min, on head) | `tools/device/run.sh fullkill mode record streams cv,mr duration 600 --kill-after 45` | the file opens; video decodes to within 3 s of the kill (about 35 s of data) |
 | 7 | Live frames beside CV (2 min, desk) | `tools/device/run.sh live mode record streams cv live 1 duration 120` | `log.txt`: `live frames` published close to in, none skipped; `rgb_cv` drops as in test 3; `ml2rec check --every-frame` passes |
-| 8 | Frame accuracy (30 s, desk) | open the page of `python tools/device/timecode_page.py artifacts/timecode.html` full screen on a 60 Hz display, point the camera at it, then `tools/device/run.sh accuracy mode record streams cv live 1 raw 10 duration 30` | `python tools/device/frame_accuracy.py <run>` prints PASS |
+| 8 | Frame accuracy (30 s, desk) | open the page of `python tools/device/timecode_page.py artifacts/timecode.html` full screen on a 60 Hz display, point the camera at it, then `tools/device/run.sh accuracy mode record streams cv live 1 raw 10 duration 30` | `python tools/device/frame_accuracy_check.py <run>` prints PASS |
 | 9 | Live frames, long (10 min, desk) | `tools/device/run.sh live10 mode record streams cv live 1 duration 600` | `rgb_cv` has no drops beyond those of a run without `live`; temperatures and CPU in `metrics.csv` against that run |
 | 10 | Permission prompt (1 min) | `adb shell pm revoke io.github.frostyalien.ml2rec.sample <permission>` for each permission in Setup, then test 1 again | the prompt appears; denying it ends the run cleanly instead of hanging |
 
@@ -98,7 +98,7 @@ with:
 
 - **Managed allocation:** what the recorder's own calls allocate.
 - **Frame accuracy:** that each encoded frame is the one captured, at its recorded time, by four checks
-  (`tools/device/frame_accuracy.py`). The raw copies come from the live frames, which a reader on the main
+  (`tools/device/frame_accuracy_check.py`). The raw copies come from the live frames, which a reader on the main
   camera gives beside CV.
 - **Video:** CPU, drops, capture-to-metadata delay, intrinsics and frame pose filled or not, and the
   offset between the raw and converted capture times (`python tools/device/report.py <run>`).

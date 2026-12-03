@@ -71,7 +71,7 @@ for s in rec.iter_all(streams=["rgb_cv", "eye_gaze"], skip_begin_s=5):
 | `ml2rec.export` | `export_tables(rec, out_dir, fmt="csv", streams=None)`: one CSV, npz or Parquet file per stream. CSV and Parquet have one column per number (`gaze_direction_in_head` becomes `gaze_direction_in_head_0` to `_2`); npz, like `table`, keeps a vector as one (N, 3) column. |
 | `ml2rec.mp4` | `export_mp4(rec, out_dir, streams=None, gaze=False)`: MP4 files and their frame-time tables, named as `ml2rec export-mp4` names them. |
 | `ml2rec.view` | `view(rec, streams=None, subsample=1, skip_begin_s=0, skip_end_s=0, save=None)`: the Rerun view, on one timeline, `t_ns`. Needs `rerun-sdk`. |
-| `ml2rec.frame_accuracy` | The checks of the frame-accuracy test: `presentation_time_mismatches`, `counts_balance`, `raw_copies`, `match_raw_copies`. `tools/device/frame_accuracy.py` runs them, with the timecode check. |
+| `ml2rec.frame_accuracy` | The checks of the frame-accuracy test: `presentation_time_mismatches`, `counts_balance`, `raw_copies`, `match_raw_copies`. `tools/device/frame_accuracy_check.py` runs them, with the timecode check. |
 
 ## Not verified
 

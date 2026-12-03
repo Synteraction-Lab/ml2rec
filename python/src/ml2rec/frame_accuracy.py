@@ -5,7 +5,7 @@ next to the recording. A copy is a file `<raw_capture_time_ns>_<width>x<height>.
 frame's sensor timestamp, as the recorded frame's `raw_capture_timestamp_ns`, and its NV12 pixels,
 full range. A copy must match the decoded frame of the same timestamp, and clearly better than the
 frames next to it, so a shift of one frame shows. The timecode check, which needs OpenCV, is in
-`tools/device/frame_accuracy.py`.
+`tools/device/frame_accuracy_check.py`.
 """
 
 from __future__ import annotations

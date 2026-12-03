@@ -8,7 +8,7 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")  # the device tools need OpenCV; the package does not
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/device"))
-from frame_accuracy import (  # noqa: E402
+from frame_accuracy_check import (  # noqa: E402
     counts,
     find_recording,
     fit_timecode,

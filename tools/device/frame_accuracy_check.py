@@ -12,7 +12,7 @@ timecode_page.py writes. Pass if all hold:
     misread markers: they are counted, and more than MISREAD_LIMIT of the readable ones fail. With
     fewer than READ_LIMIT of the frames readable the test says nothing (exit 2).
 
-usage: python tools/device/frame_accuracy.py artifacts/device/<run> [--label rgb_cv]
+usage: python tools/device/frame_accuracy_check.py artifacts/device/<run> [--label rgb_cv]
 """
 
 from __future__ import annotations

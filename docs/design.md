@@ -386,7 +386,7 @@ Open: whether a Unity frame's recorded display time is one frame early; whether 
 - every raw copy matches its own decoded frame by image similarity, and not a neighbour;
 - the decoded timecode agrees with the capture `t_ns` within one display frame.
 
-It passed for CV on the headset on 2026-11-29 and again on 2026-12-03 (`tools/device/frame_accuracy.py`; `docs/measurements/`). MR frames have no raw copy to compare with.
+It passed for CV on the headset on 2026-11-29 and again on 2026-12-03 (`tools/device/frame_accuracy_check.py`; `docs/measurements/`). MR frames have no raw copy to compare with.
 
 **The session budget.** Sessions, not pixels, are the scarce resource, and ML2's own MR capture or Device Stream may take one. The resolved configuration counts its sessions (`ResolvedConfig.EncoderSessions`); nothing refuses a start over the budget yet. Only sessions 1 and 4 below are built. A 30 fps layout that fits 4 × 1080p + 1 × 4K:
 

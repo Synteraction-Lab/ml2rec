@@ -17,7 +17,7 @@
 //     discard=1                  discard the recording at its end
 //     cues=1                     eye test: hold still, turn, nod, a third of the duration each
 //     live=N                     live frames: every Nth CV frame, taken and returned on every Unity frame
-//     raw=N                      with live: every Nth live frame also saved raw, for frame_accuracy.py
+//     raw=N                      with live: every Nth live frame also saved raw, for frame_accuracy_check.py
 using System;
 using System.Collections;
 using System.Collections.Generic;
