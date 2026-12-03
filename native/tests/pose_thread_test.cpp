@@ -255,6 +255,9 @@ TEST(PoseThreadStream, CountsTheFramesWrittenWithoutPoses) {
   EXPECT_GE(c.framesWritten, 20u);
   EXPECT_EQ(c.framesDropped, 0u);
   EXPECT_EQ(stream.framesWithoutPoses(), c.framesWritten.load());
+  ml2rec_stream_stats st{};
+  c.fill(&st);
+  EXPECT_EQ(st.frames_without_poses, c.framesWritten.load());
 }
 
 // A frame exposed before a change of `world` and looked up after it gets no pose in `world`: the

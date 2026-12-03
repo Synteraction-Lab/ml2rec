@@ -92,7 +92,7 @@ All are plain structs that mirror the C ABI's, read with no allocation.
 | Type | Fields |
 |---|---|
 | `StreamState` | `Idle` (not started, or stopped cleanly), `Waiting` (started, no sample yet), `Running`, `Lost` (no sample for about 2 s; may come back), `Failed` (stays so, but for a camera lost during a pause, which the resume reopens). |
-| `StreamStats` | `FramesIn`, `FramesWritten`, `FramesDropped` (samples, not records), `BytesWritten`, `LastTNs`, `Gaps` (samples much later than the rate says), `RateHz` (over the last second), `State`. |
+| `StreamStats` | `FramesIn`, `FramesWritten`, `FramesDropped` (samples, not records), `BytesWritten`, `LastTNs`, `Gaps` (samples much later than the rate says), `RateHz` (over the last second), `State`, `FramesWithoutPoses` (a video's frames written before their poses were looked up). |
 | `Health` | `WriterBacklogBytes`, `WriterLimitBytes` (video is dropped from there on), and the bools `FileFailed` and `SyncFailed` (a power cut may lose data). |
 | `LiveFrameStats` | `FramesIn`, `FramesPublished`, `FramesSkipped` (the app held every other slot), `FramesUnmatched` (no capture result came). |
 

@@ -72,7 +72,7 @@ class VideoStream : public StreamBase {
 
   const VideoConfig& config() const { return cfg_; }
   // Frames written whose pose lookup was late or found no room. Any thread.
-  uint64_t framesWithoutPoses() const { return framesWithoutPoses_.load(); }
+  uint64_t framesWithoutPoses() const { return counters_.framesWithoutPoses.load(); }
   // The app's live frames, from the start until the stream is freed; null without them.
   LiveFrames* live() { return live_.get(); }
 
@@ -95,7 +95,6 @@ class VideoStream : public StreamBase {
   int64_t lastPtsUs_ = -1;
   int64_t lastCaptureTNs_ = 0;
   bool syncRequested_ = false;
-  std::atomic<uint64_t> framesWithoutPoses_{0};
   std::unique_ptr<LiveFrames> live_;  // outlives the pipeline: the app may still hold frames
   std::unique_ptr<VideoPipeline> pipeline_;
 };

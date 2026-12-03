@@ -10,7 +10,7 @@ TEST(Abi, StructSizesAreStable) {
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_IMAGE_FRAME), 152u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_ENCODED_FRAME), 40u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_FRAME_INPUT), 48u);
-  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_STREAM_STATS), 56u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_STREAM_STATS), 64u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_HEALTH), 24u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_GAZE_SAMPLE), 80u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_XR_HANDLES), 32u);
@@ -35,4 +35,4 @@ TEST(Abi, LiveFrameOffsets) {
   EXPECT_EQ(offsetof(ml2rec_live_frame, t_world_camera_qxyzw), 240u);
 }
 
-TEST(Abi, VersionIsSix) { EXPECT_EQ(ml2rec_abi_version(), 6u); }
+TEST(Abi, VersionIsSeven) { EXPECT_EQ(ml2rec_abi_version(), 7u); }

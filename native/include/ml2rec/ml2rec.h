@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 6
+#define ML2REC_ABI_VERSION 7
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -261,6 +261,8 @@ typedef struct ml2rec_stream_stats {
   uint64_t gaps;              /* times that a sample came much later than the stream's rate says */
   float rate_hz;              /* samples written per second, over the last second */
   uint32_t state;             /* ml2rec_stream_state */
+  uint64_t frames_without_poses; /* video frames written before their poses were looked up; 0 for
+                                  * other streams */
 } ml2rec_stream_stats;
 
 typedef struct ml2rec_health {

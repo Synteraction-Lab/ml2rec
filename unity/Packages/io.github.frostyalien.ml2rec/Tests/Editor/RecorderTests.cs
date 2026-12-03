@@ -435,6 +435,14 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public unsafe void StreamStatsMatchTheCore()
+        {
+            // The size the core's abi_test pins on x86-64, with frames_without_poses last.
+            Assert.AreEqual(64, sizeof(StreamStats));
+            Assert.AreEqual(56, (int)Marshal.OffsetOf<StreamStats>(nameof(StreamStats.FramesWithoutPoses)));
+        }
+
+        [Test]
         public unsafe void HealthReadsTheCoresFlagsAsBools()
         {
             // ml2rec_health: two uint64_t, then file_failed and sync_failed as uint32_t.

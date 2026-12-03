@@ -701,13 +701,14 @@ void StatsStream::tick(When when) {
     return;
   }
   const int64_t tNs = monotonicNs();
-  std::vector<uint64_t> in, written, dropped, bytes;
+  std::vector<uint64_t> in, written, dropped, bytes, withoutPoses;
   for (const auto& s : *streams_) {
     const StreamCounters& c = s->counters();
     in.push_back(c.framesIn.load());
     written.push_back(c.framesWritten.load());
     dropped.push_back(c.framesDropped.load());
     bytes.push_back(c.bytesWritten.load());
+    withoutPoses.push_back(c.framesWithoutPoses.load());
   }
   rusage usage{};
   getrusage(RUSAGE_SELF, &usage);
@@ -716,6 +717,7 @@ void StatsStream::tick(When when) {
   data_.framesWritten.stage(written);
   data_.framesDropped.stage(dropped);
   data_.bytesWritten.stage(bytes);
+  data_.framesWithoutPoses.stage(withoutPoses);
   data_.writerQueueBytes.set(writerQueueBytes_());
   data_.processUserCpuS.set(usage.ru_utime.tv_sec + usage.ru_utime.tv_usec * 1e-6);
   data_.processSystemCpuS.set(usage.ru_stime.tv_sec + usage.ru_stime.tv_usec * 1e-6);

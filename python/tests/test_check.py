@@ -574,6 +574,20 @@ def test_a_video_may_lose_one_frame_at_an_end(synthetic, monkeypatch, label, dro
     assert any("core dropped" in m for m in r.messages) == warns
 
 
+def test_the_frames_written_before_their_poses_are_counted(synthetic):
+    counts = Recording(synthetic).final_counts()
+    assert counts["rgb_cv"]["frames_without_poses"] == 0
+    assert counts[GYROSCOPE]["frames_without_poses"] == 0
+
+
+def test_check_says_how_many_frames_were_written_before_their_poses(synthetic, monkeypatch):
+    counts = Recording(synthetic).final_counts()
+    counts["rgb_cv"]["frames_without_poses"] = 7
+    monkeypatch.setattr(Recording, "final_counts", lambda self: counts)
+    r = result(synthetic, "rgb_cv")
+    assert "PASS: 7 frames were written before their poses were looked up" in r.messages
+
+
 def test_thresholds_are_version_2(synthetic):
     assert check(synthetic).thresholds_version == 2
 

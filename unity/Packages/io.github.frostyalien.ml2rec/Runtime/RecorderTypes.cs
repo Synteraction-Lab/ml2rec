@@ -63,6 +63,8 @@ namespace Ml2Rec
         /// <summary>Samples written per second, over the last second.</summary>
         public float RateHz;
         public StreamState State;
+        /// <summary>Video frames written before their poses were looked up; 0 for other streams.</summary>
+        public ulong FramesWithoutPoses;
     }
 
     /// <summary>The file's writer, from Recorder.TryGetHealth, about once a second.</summary>

@@ -30,6 +30,7 @@ struct StreamCounters {
   std::atomic<uint64_t> gaps{0};
   std::atomic<float> rateHz{0};
   std::atomic<uint32_t> state{0};
+  std::atomic<uint64_t> framesWithoutPoses{0};  // video only
 
   void fill(ml2rec_stream_stats* out) const {
     out->frames_in = framesIn.load();
@@ -40,6 +41,7 @@ struct StreamCounters {
     out->gaps = gaps.load();
     out->rate_hz = rateHz.load();
     out->state = state.load();
+    out->frames_without_poses = framesWithoutPoses.load();
   }
 };
 

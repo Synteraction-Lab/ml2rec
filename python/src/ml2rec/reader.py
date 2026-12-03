@@ -334,7 +334,13 @@ class Recording:
         if not self.has("stats") or self.count("stats") == 0:
             return {}
         t = self.table("stats")
-        keys = ("frames_in", "frames_written", "frames_dropped", "bytes_written")
+        keys = (
+            "frames_in",
+            "frames_written",
+            "frames_dropped",
+            "bytes_written",
+            "frames_without_poses",
+        )
         labels = self.configuration("stats")["stream_labels"]
         return {label: {k: int(t[k][-1][i]) for k in keys} for i, label in enumerate(labels)}
 

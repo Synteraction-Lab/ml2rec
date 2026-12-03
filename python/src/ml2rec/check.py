@@ -566,6 +566,10 @@ def check_stream(
         at_an_end = s.is_video and rate and r.gap_drops == 0
         if dropped > (thresholds["video_edge_drops"] if at_an_end else 0):
             r.flag("WARN", f"core dropped {dropped} of {offered} offered samples")
+        late = counts[label]["frames_without_poses"]
+        if late:
+            # The camera_pose and world_link fractions judge them; this says why they lack poses.
+            r.flag("PASS", f"{late} frames were written before their poses were looked up")
     if not s.is_imu:
         _check_validity(rec, label, r, thresholds)
     if label == "eye_gaze":
