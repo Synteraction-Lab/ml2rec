@@ -1,6 +1,7 @@
 #include "session.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -25,6 +26,14 @@ constexpr int64_t kWriteDelayNs = 2000000000LL;
 
 // How often the housekeeping thread works.
 constexpr int64_t kTickNs = 1000000000LL;
+// Real-time watchdog threshold for waking VRS's EventChannel after backward CLOCK_REALTIME jumps.
+constexpr int64_t kWriterKickDelayNs = 1500000000LL;
+
+int64_t steadyNowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 
 // Recordings share the eye tracker and the hooks of OpenXR, and one's stop would disturb another.
 std::atomic<bool> gRecording{false};
@@ -35,9 +44,10 @@ std::string gPath;
 }  // namespace
 
 Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file,
-                 size_t maxPartMb, int64_t syncIntervalNs)
+                 size_t maxPartMb, int64_t syncIntervalNs, double autoWriteDelayS)
     : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }),
-      syncIntervalNs_(syncIntervalNs) {
+      syncIntervalNs_(syncIntervalNs),
+      autoWriteDelayS_(autoWriteDelayS) {
   if (file != nullptr) {
     diskFile_ = dynamic_cast<CheckedDiskFile*>(file.get());
     writer_.setWriteFileHandler(std::move(file));
@@ -198,7 +208,14 @@ int Session::startStreams(const std::string& path) {
     return ML2REC_ERR_IO;
   }
   diskSync_.start(path, syncIntervalNs_);
-  writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
+  lastAutoCollectSteadyNs_.store(steadyNowNs(), std::memory_order_relaxed);
+  lastWriterKickSteadyNs_ = 0;
+  writer_.autoWriteRecordsAsync(
+      [this] {
+        lastAutoCollectSteadyNs_.store(steadyNowNs(), std::memory_order_relaxed);
+        return nsToSeconds(backlog_.collect());
+      },
+      autoWriteDelayS_);
   state_ = State::kRunning;
   housekeeping_ = std::thread([this] {
     guardThread("housekeeping", [this] { housekeeping(); },
@@ -335,6 +352,21 @@ void Session::checkFile() {
   }
 }
 
+// On Android API 29, VRS's EventChannel waits on CLOCK_REALTIME (pthread_cond_clockwait is API 30+).
+// If wall time jumps backward while the writer thread is idle, kick it from this CLOCK_MONOTONIC
+// thread without collecting during an active disk stall.
+void Session::kickStalledWriter() {
+  if (state_ != State::kRunning || fileFailed_) return;
+  const int64_t now = steadyNowNs();
+  const int64_t lastProgress =
+      std::max(lastAutoCollectSteadyNs_.load(std::memory_order_relaxed), lastWriterKickSteadyNs_);
+  if (now - lastProgress < kWriterKickDelayNs) return;
+  if (writer_.getBackgroundThreadQueueByteSize() > 0) return;
+  if (diskFile_ != nullptr && diskFile_->isBusy()) return;
+  lastWriterKickSteadyNs_ = now;
+  writer_.writeRecordsAsync(nsToSeconds(backlog_.collect()));
+}
+
 void Session::housekeeping() {
   nameThread("ml2rec-maint");
   tick(Ticked::When::kStart);
@@ -354,6 +386,7 @@ void Session::housekeeping() {
     }
     backlog_.update();
     checkFile();
+    kickStalledWriter();
     tick(Ticked::When::kRegular);
     dueNs = monotonicNs() + kTickNs;
   }

@@ -114,5 +114,29 @@ TEST(CheckedDiskFile, PropagatesRolloverFailureThroughSession) {
   for (const char* part : {"", "_1", "_2"}) std::remove((path + part).c_str());
 }
 
+// Simulates VRS's EventChannel stuck in a long CLOCK_REALTIME wait after a backward NTP jump.
+TEST(CheckedDiskFile, MaintenanceThreadWakesWriterWhenAutoCollectStalls) {
+  const std::string path =
+      ::testing::TempDir() + "ml2rec_cdf_kick" + std::to_string(getpid()) + ".vrs";
+  Session session({}, nullptr, Session::kMaxPartMb, DiskSyncThread::kDefaultIntervalNs, 3600.0);
+  ASSERT_EQ(session.configure(test_config::Config().stream("events").json().c_str()), ML2REC_OK);
+  ASSERT_EQ(session.start(path), ML2REC_OK);
+  ASSERT_EQ(session.mark("ntp_survive", nullptr, 0), ML2REC_OK);
+  size_t marks = 0;
+  for (int i = 0; i < 65 && marks == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    vrs::RecordFileReader reader;
+    if (reader.openFile(path) != 0) continue;
+    for (auto id : reader.getStreams()) {
+      if (reader.getTag(id, "label") == "events") {
+        marks = reader.getRecordCount(id, vrs::Record::Type::DATA);
+      }
+    }
+  }
+  EXPECT_EQ(marks, 1u);
+  EXPECT_EQ(session.stop(), ML2REC_OK);
+  std::remove(path.c_str());
+}
+
 }  // namespace
 }  // namespace ml2rec

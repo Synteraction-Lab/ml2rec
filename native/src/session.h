@@ -40,7 +40,8 @@ class Session {
   // `maxPartMb`: a larger recording is split into files of about this size.
   explicit Session(BacklogLimits limits = {}, std::unique_ptr<vrs::WriteFileHandler> file = nullptr,
                    size_t maxPartMb = kMaxPartMb,
-                   int64_t syncIntervalNs = DiskSyncThread::kDefaultIntervalNs);
+                   int64_t syncIntervalNs = DiskSyncThread::kDefaultIntervalNs,
+                   double autoWriteDelayS = 0.5);
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
@@ -98,6 +99,7 @@ class Session {
   void noteNotDrained(const StreamBase& stream);
   void finishStreams();
   void checkFile();
+  void kickStalledWriter();
   void housekeeping();
   void tick(Ticked::When when);
   // A pair of each clock, now.
@@ -120,6 +122,9 @@ class Session {
   float lastWriteFrameMs_ = layout::kNaNf;
   int64_t closeBoundNs_ = kCameraCloseBoundNs;
   int64_t syncIntervalNs_ = DiskSyncThread::kDefaultIntervalNs;
+  double autoWriteDelayS_ = 0.5;
+  std::atomic<int64_t> lastAutoCollectSteadyNs_{0};
+  int64_t lastWriterKickSteadyNs_ = 0;
 
   vrs::RecordFileWriter writer_;
   CheckedDiskFile* diskFile_ = nullptr;  // owned by writer_ when using default or CheckedDiskFile
