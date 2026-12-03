@@ -85,13 +85,19 @@ def _columns(times: list[float], rows: list[dict]) -> dict:
     return table
 
 
+def _rows(table: dict) -> int:
+    return len(next(iter(table.values()))) if table else 0
+
+
 def _joined(chunks: list[dict]) -> dict:
-    """Tables one after the other, as one."""
-    if not chunks:
-        return {"record_timestamp_s": np.zeros(0)}
+    """Tables one after the other, as one. An empty one, which has no columns but the record times,
+    adds nothing."""
+    filled = [chunk for chunk in chunks if _rows(chunk)]
+    if not filled:
+        return chunks[0] if chunks and chunks[0] else {"record_timestamp_s": np.zeros(0)}
     out = {}
-    for key in chunks[0]:
-        parts = [chunk[key] for chunk in chunks]
+    for key in filled[0]:
+        parts = [chunk[key] for chunk in filled]
         if all(isinstance(p, np.ndarray) for p in parts) and len({p.shape[1:] for p in parts}) == 1:
             out[key] = np.concatenate(parts)
         else:

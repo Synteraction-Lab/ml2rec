@@ -122,3 +122,13 @@ def test_check_fails_a_file_listed_but_missing_and_checks_the_rest(one_missing, 
     out = capsys.readouterr().out
     assert "listed in session.json but missing" in out
     assert (one_missing / "derived" / "check" / "recording" / "summary.json").exists()
+
+
+@pytest.mark.parametrize("empty", [0, 1])
+def test_a_stream_empty_in_one_file_is_the_other_files(slept, empty):
+    session = Session(slept)
+    full = session.recordings[1 - empty].table("events")
+    session.recordings[empty]._tables["events"] = {"record_timestamp_s": np.zeros(0)}
+    joined = session.table("events")
+    assert set(joined) == set(full)
+    assert list(joined["name"]) == list(full["name"])

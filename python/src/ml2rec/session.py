@@ -150,7 +150,7 @@ class Session:
 
     def video(self, label: str) -> SessionVideo:
         """The stream's video over every file."""
-        return SessionVideo([rec.video(label) for rec in self._with(label)])
+        return SessionVideo([rec.video(label) for rec in self._with(label) if rec.count(label)])
 
 
 class SessionVideo:
