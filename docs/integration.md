@@ -227,8 +227,10 @@ driver.GazeArrived += gaze => {
 ```
 
 Samples have the recording's numbers: OpenXR's axes, and the world ray in `world`. To draw at one,
-`WorldSpace.TryToUnity` puts it in Unity's world through your XR Origin (pass null without one). Do not
-open the eye tracker yourself.
+`WorldSpace.TryToUnity` puts it in Unity's world through your XR Origin (pass null without one). With an
+origin it reads its Transform, so call it on the main thread; from another thread pass
+`WorldSpace.TrackingSpaceToUnity(origin)`, taken on the main thread, in its place. Do not open the eye
+tracker yourself.
 
 `TryGetLatestGaze` gives the newest sample from any thread. A sample reaches the library about 20 ms
 after its time (measured on the headset), so the newest is that old. `TryGetGazeAt(tNs, ...)` gives the
