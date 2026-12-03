@@ -19,6 +19,7 @@ namespace {
 using namespace ml2rec;
 
 constexpr uint32_t kFrameBytes = 100000;
+constexpr int64_t kFastSyncNs = 1000000000LL;  // 1 s override so tests finish quickly
 
 class DiskSyncThreadTest : public ::testing::Test {
  protected:
@@ -51,8 +52,19 @@ class DiskSyncThreadTest : public ::testing::Test {
   const std::string path_ = folder_ + "ml2rec_sync" + std::to_string(getpid()) + ".vrs";
 };
 
-TEST_F(DiskSyncThreadTest, SyncsTheFolderThenTheFileOnceASecondAndAtTheEnd) {
+TEST_F(DiskSyncThreadTest, DefaultIntervalIsTenSeconds) {
+  EXPECT_EQ(DiskSyncThread::kDefaultIntervalNs, 10000000000LL);
   Session session;
+  start(session);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  const std::vector<std::string> synced = fake_file::takeSynced();
+  EXPECT_EQ(synced, std::vector<std::string>{folder_});  // folder only; no 1 Hz file fsync
+  EXPECT_EQ(session.stop(), ML2REC_OK);
+  EXPECT_EQ(fake_file::takeSynced(), std::vector<std::string>{path_});
+}
+
+TEST_F(DiskSyncThreadTest, SyncsTheFolderThenTheFileAtEachIntervalAndAtTheEnd) {
+  Session session({}, nullptr, Session::kMaxPartMb, kFastSyncNs);
   start(session);
   std::this_thread::sleep_for(std::chrono::milliseconds(2500));
   std::vector<std::string> synced = fake_file::takeSynced();
@@ -64,7 +76,7 @@ TEST_F(DiskSyncThreadTest, SyncsTheFolderThenTheFileOnceASecondAndAtTheEnd) {
 }
 
 TEST_F(DiskSyncThreadTest, ReportsASyncThatFailed) {
-  Session session;
+  Session session({}, nullptr, Session::kMaxPartMb, kFastSyncNs);
   start(session);
   ml2rec_health health{};
   ASSERT_EQ(session.health(&health), ML2REC_OK);
@@ -80,7 +92,7 @@ TEST_F(DiskSyncThreadTest, ReportsASyncThatFailed) {
 
 // The thread syncs nothing more: the recording is not safe from a power cut.
 TEST_F(DiskSyncThreadTest, ASyncThreadThatThrowsFailsTheSync) {
-  Session session;
+  Session session({}, nullptr, Session::kMaxPartMb, kFastSyncNs);
   start(session);
   fake_file::throwOnNextSync();
   std::this_thread::sleep_for(std::chrono::milliseconds(1500));
@@ -91,7 +103,7 @@ TEST_F(DiskSyncThreadTest, ASyncThreadThatThrowsFailsTheSync) {
 }
 
 TEST_F(DiskSyncThreadTest, AFailedLastSyncFailsTheStop) {
-  Session session;
+  Session session({}, nullptr, Session::kMaxPartMb, kFastSyncNs);
   start(session);
   std::this_thread::sleep_for(std::chrono::milliseconds(1500));
   ml2rec_health health{};
@@ -102,7 +114,7 @@ TEST_F(DiskSyncThreadTest, AFailedLastSyncFailsTheStop) {
 }
 
 TEST_F(DiskSyncThreadTest, SplitsALargeRecordingAndSyncsEveryPart) {
-  Session session({}, nullptr, 2);
+  Session session({}, nullptr, 2, kFastSyncNs);
   start(session);
   // 5 MB, which are written 2 s later.
   write(session, 50);

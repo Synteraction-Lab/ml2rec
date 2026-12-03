@@ -34,8 +34,10 @@ std::string gPath;
 
 }  // namespace
 
-Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file, size_t maxPartMb)
-    : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }) {
+Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file,
+                 size_t maxPartMb, int64_t syncIntervalNs)
+    : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }),
+      syncIntervalNs_(syncIntervalNs) {
   if (file != nullptr) {
     diskFile_ = dynamic_cast<CheckedDiskFile*>(file.get());
     writer_.setWriteFileHandler(std::move(file));
@@ -195,7 +197,7 @@ int Session::startStreams(const std::string& path) {
     finishStreams();
     return ML2REC_ERR_IO;
   }
-  diskSync_.start(path);
+  diskSync_.start(path, syncIntervalNs_);
   writer_.autoWriteRecordsAsync([this] { return nsToSeconds(backlog_.collect()); }, 0.5);
   state_ = State::kRunning;
   housekeeping_ = std::thread([this] {

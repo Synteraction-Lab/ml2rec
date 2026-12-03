@@ -36,10 +36,11 @@ class Session {
   // How long a stop waits for the cameras to close. After a sleep ML2's mixed reality camera
   // took 7.9 s.
   static constexpr int64_t kCameraCloseBoundNs = 2000000000LL;
-  // `file`: what the recording is written through; null for VRS's own.
+  // `file`: what the recording is written through; null for CheckedDiskFile.
   // `maxPartMb`: a larger recording is split into files of about this size.
   explicit Session(BacklogLimits limits = {}, std::unique_ptr<vrs::WriteFileHandler> file = nullptr,
-                   size_t maxPartMb = kMaxPartMb);
+                   size_t maxPartMb = kMaxPartMb,
+                   int64_t syncIntervalNs = DiskSyncThread::kDefaultIntervalNs);
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
@@ -118,6 +119,7 @@ class Session {
   VideoStream* liveVideo_ = nullptr;  // the stream with live frames
   float lastWriteFrameMs_ = layout::kNaNf;
   int64_t closeBoundNs_ = kCameraCloseBoundNs;
+  int64_t syncIntervalNs_ = DiskSyncThread::kDefaultIntervalNs;
 
   vrs::RecordFileWriter writer_;
   CheckedDiskFile* diskFile_ = nullptr;  // owned by writer_ when using default or CheckedDiskFile

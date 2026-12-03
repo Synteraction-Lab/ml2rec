@@ -9,14 +9,13 @@
 namespace ml2rec {
 namespace {
 
-constexpr int64_t kIntervalNs = 1000000000LL;
-
 bool exists(const std::string& path) { return access(path.c_str(), F_OK) == 0; }
 
 }  // namespace
 
-void DiskSyncThread::start(const std::string& path) {
+void DiskSyncThread::start(const std::string& path, int64_t intervalNs) {
   path_ = path;
+  intervalNs_ = intervalNs > 0 ? intervalNs : kDefaultIntervalNs;
   const size_t slash = path.rfind('/');
   folder_ = slash == std::string::npos ? "." : path.substr(0, slash + 1);
   part_ = 0;
@@ -59,7 +58,7 @@ void DiskSyncThread::run() {
   // Once, so that a new file is not lost whole.
   sync(folder_);
   std::unique_lock<std::mutex> lock(mutex_);
-  while (!changed_.waitForNs(lock, kIntervalNs, [this] { return stopping_; })) {
+  while (!changed_.waitForNs(lock, intervalNs_, [this] { return stopping_; })) {
     lock.unlock();
     // A part is complete once the next one exists, and the folder lists a new file.
     while (exists(partPath(path_, part_ + 1))) {

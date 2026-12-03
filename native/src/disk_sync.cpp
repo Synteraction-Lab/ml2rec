@@ -11,6 +11,13 @@ bool syncToDisk(const std::string& path) {
     return false;
   }
   const bool ok = fsync(fd) == 0;
+#if defined(__linux__)
+  // Drop clean pages of the append-only recording so long sessions do not pressure page cache.
+  // Directory descriptors return EINVAL here, which is harmless.
+  if (ok) {
+    (void)posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+  }
+#endif
   close(fd);
   return ok;
 }
