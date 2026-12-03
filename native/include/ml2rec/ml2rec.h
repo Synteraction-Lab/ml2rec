@@ -364,8 +364,9 @@ typedef struct ml2rec_live_frame_stats {
 /* Any thread. Leases the newest frame: its pixels stay put until it is released, which any thread may
  * do, also after the stop, until ml2rec_session_destroy, which must come after every release. Each lease
  * keeps its frame's slot: with three older frames held, or all four, newer frames are skipped and
- * counted. ERR_UNSUPPORTED without live frames, ERR_STATE when not recording, before the first frame
- * and while the reader is broken (reader_failed). */
+ * counted. Each call gives a lease of its own. ERR_UNSUPPORTED without live frames, ERR_STATE when not
+ * recording, before the first frame, while the reader is broken (reader_failed) and while the newest
+ * frame is held 16 times. */
 ML2REC_API int32_t ml2rec_session_acquire_live_frame(ml2rec_session* s, ml2rec_live_frame* out);
 /* ERR_INVALID_ARG for a lease that is not held, ERR_UNSUPPORTED without live frames. */
 ML2REC_API int32_t ml2rec_session_release_live_frame(ml2rec_session* s, uint64_t lease);

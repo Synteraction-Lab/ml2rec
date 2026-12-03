@@ -4,6 +4,7 @@
 // a thread of their own, the poses. A frame is published once it has both.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +26,8 @@ namespace ml2rec {
 class LiveFrameRing {
  public:
   static constexpr size_t kSlots = 4;
+  // Leases one app may hold of one frame.
+  static constexpr size_t kLeasesPerSlot = 16;
 
   // Every `intervalFrames`-th image is copied.
   LiveFrameRing(uint32_t width, uint32_t height, uint32_t intervalFrames);
@@ -35,7 +38,8 @@ class LiveFrameRing {
   // The result thread, in capture order: what is known of the frame with this raw_capture_time_ns.
   void addResult(const ml2rec_live_frame& meta);
 
-  // Any thread. Leases the newest published frame. ML2REC_ERR_STATE if there is none yet.
+  // Any thread. Leases the newest published frame, with a lease of its own. ML2REC_ERR_STATE if there
+  // is none yet, or the newest is held kLeasesPerSlot times.
   int acquire(ml2rec_live_frame* out);
   // ML2REC_ERR_INVALID_ARG for a lease that is not held.
   int release(uint64_t lease);
@@ -46,7 +50,8 @@ class LiveFrameRing {
   struct Slot {
     std::vector<uint8_t> pixels;
     State state = State::kFree;
-    uint32_t holds = 0;
+    uint32_t holds = 0;  // leases held, the first of `leases`
+    std::array<uint64_t, kLeasesPerSlot> leases{};
     uint64_t sequence = 0;  // of its last publication
     ml2rec_live_frame frame{};
   };
@@ -64,6 +69,7 @@ class LiveFrameRing {
   int latest_ = -1;
   int64_t latestRawNs_ = INT64_MIN;
   uint64_t sequence_ = 0;
+  uint64_t nextLease_ = 1;
   ml2rec_live_frame_stats stats_{};
 };
 

@@ -1,5 +1,7 @@
 #include "live_frames.h"
 
+#include <algorithm>
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -171,8 +173,14 @@ int LiveFrameRing::acquire(ml2rec_live_frame* out) {
     return ML2REC_ERR_STATE;
   }
   Slot& s = slots_[latest_];
-  ++s.holds;
+  if (s.holds == kLeasesPerSlot) {
+    return ML2REC_ERR_STATE;
+  }
+  // Each its own, so that releasing one twice cannot release another holder's.
+  const uint64_t lease = nextLease_++ * kSlots + static_cast<uint64_t>(latest_);
+  s.leases[s.holds++] = lease;
   *out = s.frame;
+  out->lease = lease;
   return ML2REC_OK;
 }
 
@@ -180,9 +188,12 @@ int LiveFrameRing::release(uint64_t lease) {
   std::lock_guard<std::mutex> lock(mutex_);
   const uint64_t slot = lease % kSlots;
   Slot& s = slots_[slot];
-  if (s.holds == 0 || s.state != State::kReady || s.frame.lease != lease) {
+  const auto end = s.leases.begin() + s.holds;
+  const auto held = std::find(s.leases.begin(), end, lease);
+  if (held == end || s.state != State::kReady) {
     return ML2REC_ERR_INVALID_ARG;
   }
+  *held = *(end - 1);
   --s.holds;
   return ML2REC_OK;
 }

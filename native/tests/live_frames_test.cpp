@@ -196,6 +196,30 @@ TEST(LiveFrameRing, RefusesALeaseThatIsNotHeld) {
   EXPECT_EQ(ring.release(f.lease), ML2REC_ERR_INVALID_ARG);
 }
 
+// A copy of a lease released twice must not release another holder's lease of the same frame.
+TEST(LiveFrameRing, GivesEachLeaseItsOwnId) {
+  LiveFrameRing ring(kW, kH, 1);
+  offer(ring, 100, 1);
+  ml2rec_live_frame a{}, b{};
+  ASSERT_EQ(ring.acquire(&a), ML2REC_OK);
+  ASSERT_EQ(ring.acquire(&b), ML2REC_OK);
+  EXPECT_EQ(a.raw_capture_time_ns, b.raw_capture_time_ns);
+  EXPECT_NE(a.lease, b.lease);
+  EXPECT_EQ(ring.release(a.lease), ML2REC_OK);
+  EXPECT_EQ(ring.release(a.lease), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ring.release(b.lease), ML2REC_OK);
+}
+
+TEST(LiveFrameRing, RefusesMoreLeasesOfAFrameThanItKeeps) {
+  LiveFrameRing ring(kW, kH, 1);
+  offer(ring, 100, 1);
+  ml2rec_live_frame f{};
+  for (size_t i = 0; i < LiveFrameRing::kLeasesPerSlot; ++i) ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+  EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);
+  EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+  EXPECT_EQ(ring.acquire(&f), ML2REC_OK);
+}
+
 TEST(LiveFrameMeta, PutsTheCameraInTheAppSpace) {
   ml2rec::FrameMeta m;
   m.poseValid = true;
