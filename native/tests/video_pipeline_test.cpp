@@ -559,7 +559,7 @@ TEST_F(VideoPipeline, ACameraThatDoesNotOpenFails) {
 }
 
 TEST_F(VideoPipeline, ASoftwareEncoderFailsTheVideo) {
-  for (const char* name : {"c2.android.hevc.encoder", "OMX.google.hevc.encoder"}) {
+  for (const char* name : {"c2.android.hevc.encoder", "OMX.google.hevc.encoder", ""}) {
     fake_video::Options options;
     options.encoderName = name;
     fake_video::Install fakes(options);

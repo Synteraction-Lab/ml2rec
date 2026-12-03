@@ -18,11 +18,6 @@ namespace {
 
 // A Camera2 capture result can arrive after its encoded frame; wait this long for it.
 constexpr std::chrono::milliseconds kCaptureResultWait{200};
-// Android's own software codecs. ML2 has none for H.265, but a system update could add one, which
-// would take the CPU the recording needs.
-bool isSoftwareCodec(const std::string& name) {
-  return name.rfind("OMX.google.", 0) == 0 || name.rfind("c2.android.", 0) == 0;
-}
 
 // AMediaCodec_dequeueOutputBuffer returns as soon as there is output.
 constexpr int64_t kOutputWaitUs = 100000;
@@ -66,15 +61,14 @@ int VideoPipeline::start() {
   if (!encoder_->name().empty()) {
     stream_.setEncoderName(encoder_->name());
     LOGI("%s encoder: %s", stream_.label().c_str(), encoder_->name().c_str());
-  } else {
-    LOGW("%s: the encoder has no name; it may not be the hardware one", stream_.label().c_str());
-  }
-  if (isSoftwareCodec(encoder_->name())) {
-    LOGW("%s: %s is a software encoder", stream_.label().c_str(), encoder_->name().c_str());
-    return ML2REC_ERR_UNSUPPORTED;
   }
   if (status != ML2REC_OK) {
     return status;
+  }
+  if (!isHardwareCodecName(encoder_->name())) {
+    LOGW("%s: refusing encoder %s", stream_.label().c_str(),
+         encoder_->name().empty() ? "(unnamed)" : encoder_->name().c_str());
+    return ML2REC_ERR_UNSUPPORTED;
   }
   state_ = State::kRunning;
   poses_.start();

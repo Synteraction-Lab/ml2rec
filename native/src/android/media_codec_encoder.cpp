@@ -32,6 +32,7 @@ class MediaCodecEncoder : public Encoder {
   std::string name_;
   AMediaCodec* codec_ = nullptr;
   ANativeWindow* inputSurface_ = nullptr;
+  bool started_ = false;
   int32_t inputStride_ = 0;
   int32_t inputSliceHeight_ = 0;
 };
@@ -50,7 +51,9 @@ std::unique_ptr<Encoder> createEncoder() { return std::make_unique<MediaCodecEnc
 
 MediaCodecEncoder::~MediaCodecEncoder() {
   if (codec_ != nullptr) {
-    AMediaCodec_stop(codec_);
+    if (started_) {
+      AMediaCodec_stop(codec_);
+    }
     AMediaCodec_delete(codec_);
   }
   if (inputSurface_ != nullptr) {
@@ -69,6 +72,12 @@ int MediaCodecEncoder::start(const VideoConfig& config, bool surfaceInput) {
   if (AMediaCodec_getName(codec_, &name) == AMEDIA_OK && name != nullptr) {
     name_ = name;
     AMediaCodec_releaseName(codec_, name);
+  }
+  // Confirm hardware codec before configuring or starting (native/AGENTS.md).
+  if (!isHardwareCodecName(name_)) {
+    LOGW("refusing unconfirmed or software encoder: %s",
+         name_.empty() ? "(unnamed)" : name_.c_str());
+    return ML2REC_ERR_UNSUPPORTED;
   }
   AMediaFormat* format = AMediaFormat_new();
   AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
@@ -102,6 +111,7 @@ int MediaCodecEncoder::start(const VideoConfig& config, bool surfaceInput) {
     LOGW("encoder start failed");
     return ML2REC_ERR_DEVICE;
   }
+  started_ = true;
   if (!surfaceInput) {
     AMediaFormat* in = AMediaCodec_getInputFormat(codec_);
     if (in != nullptr) {

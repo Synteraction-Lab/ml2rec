@@ -28,6 +28,12 @@ struct EncoderOutput {
   ptrdiff_t buffer = -1;  // to release
 };
 
+// Hardware encoders on Android identify themselves by vendor name; empty names and Android's own
+// software codecs (OMX.google.*, c2.android.*) are rejected before starting.
+inline bool isHardwareCodecName(const std::string& name) {
+  return !name.empty() && name.rfind("OMX.google.", 0) != 0 && name.rfind("c2.android.", 0) != 0;
+}
+
 // A hardware encoder. start() is called once, then requestSync(), the input and the output calls by
 // one thread each; the destructor frees it, after the output thread has ended.
 class Encoder {
