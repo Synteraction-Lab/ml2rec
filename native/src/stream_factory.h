@@ -1,4 +1,4 @@
-// Every stream there is, by name.
+// Every stream there is, by name, with what makes it.
 #pragma once
 
 #include <memory>
@@ -9,13 +9,13 @@
 
 namespace ml2rec {
 
-struct StreamClass {
+struct StreamFactory {
   const char* name;
   // Throws std::invalid_argument.
   std::unique_ptr<StreamBase> (*make)(ConfigPart& part);
 };
 
 // In the order their streams have in a file.
-const std::vector<StreamClass>& streamClasses();
+const std::vector<StreamFactory>& streamFactories();
 
 }  // namespace ml2rec

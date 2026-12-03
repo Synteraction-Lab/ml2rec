@@ -11,7 +11,7 @@
 #include "clock.h"
 #include "config.h"
 #include "live_frames.h"
-#include "stream_classes.h"
+#include "stream_factory.h"
 #include "thread_guard.h"
 #include "thread_name.h"
 
@@ -72,11 +72,11 @@ int Session::configure(const char* json) {
     return ML2REC_ERR_STATE;
   }
   const ConfigDocument config(json);
-  const auto& classes = streamClasses();
+  const auto& classes = streamFactories();
   std::vector<std::unique_ptr<StreamBase>> streams(classes.size());
   config.forEachStream([&](const std::string& name, ConfigPart& part) {
     const auto c = std::find_if(classes.begin(), classes.end(),
-                                [&](const StreamClass& other) { return name == other.name; });
+                                [&](const StreamFactory& other) { return name == other.name; });
     if (c == classes.end()) {
       throw std::invalid_argument("streams." + name + ": no such stream");
     }

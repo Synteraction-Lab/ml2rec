@@ -11,7 +11,7 @@
 #include <stdexcept>
 
 #include "ml2rec/ml2rec.h"
-#include "stream_classes.h"
+#include "stream_factory.h"
 
 namespace {
 
@@ -45,9 +45,9 @@ class Registry : public ::testing::Test {
         part.AddMember(Value(o.name, document_.GetAllocator()), v, document_.GetAllocator());
       }
     }
-    const auto& classes = streamClasses();
+    const auto& classes = streamFactories();
     const auto c = std::find_if(classes.begin(), classes.end(),
-                                [&](const StreamClass& other) { return name == other.name; });
+                                [&](const StreamFactory& other) { return name == other.name; });
     if (c == classes.end()) return nullptr;
     ConfigPart config(part, name);
     auto stream = c->make(config);
@@ -60,8 +60,8 @@ class Registry : public ::testing::Test {
 
 TEST_F(Registry, HasEveryStream) {
   ASSERT_FALSE(document_.HasParseError());
-  EXPECT_EQ(streams().MemberCount(), streamClasses().size());
-  for (const StreamClass& c : streamClasses()) {
+  EXPECT_EQ(streams().MemberCount(), streamFactories().size());
+  for (const StreamFactory& c : streamFactories()) {
     EXPECT_TRUE(streams().HasMember(c.name)) << c.name;
   }
 }

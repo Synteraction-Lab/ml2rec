@@ -1,4 +1,4 @@
-#include "stream_classes.h"
+#include "stream_factory.h"
 
 #include "clock.h"
 #include "imu.h"
@@ -34,8 +34,8 @@ std::unique_ptr<StreamBase> systemTime(const char* domain) {
 
 }  // namespace
 
-const std::vector<StreamClass>& streamClasses() {
-  static const std::vector<StreamClass> classes{
+const std::vector<StreamFactory>& streamFactories() {
+  static const std::vector<StreamFactory> classes{
       {"rgb_cv", video<VideoKind::kRgbCv>},
       {"rgb_mr", video<VideoKind::kRgbMr>},
       {"eye_gaze", plain<EyeGazeStream>},

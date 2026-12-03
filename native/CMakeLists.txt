@@ -46,7 +46,7 @@ set(ML2REC_SOURCES
   src/sampler.cpp
   src/camera_rig.cpp
   src/session.cpp
-  src/stream_classes.cpp
+  src/stream_factory.cpp
   src/streams.cpp
   src/disk_sync_thread.cpp
   src/recording_parts.cpp
