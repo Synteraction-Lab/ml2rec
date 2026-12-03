@@ -24,7 +24,7 @@ directions are in OpenXR's axes. Every function below has a docstring with the d
 | `ml2rec export PATH [OUT_DIR] [--format csv\|npz\|parquet] [--streams ...]` | One table per stream, a row per sample. By default into `derived/tables` of the session folder, or next to the recording. Pictures are left out. |
 | `ml2rec export-mp4 PATH OUT_DIR [--streams ...] [--gaze]` | Each video as `<label>.mp4`, copied without encoding again, with `<label>_frames.csv`, the time of each frame. `--gaze` draws the gaze point in and encodes again as H.264, into `<label>_gaze.mp4` and `<label>_gaze_frames.csv` (not yet verified on the headset). |
 | `ml2rec view PATH [--streams ...] [--subsample N] [--skip-begin S] [--skip-end S] [--save FILE.rrd]` | Opens the recording in Rerun, or writes an `.rrd` file. |
-| `ml2rec resolve CONFIG [--json]` | What a configuration file (or `-` for standard input) records: the streams, what was added and why, the outputs it supports. Exits 2 and lists every mistake if it cannot be recorded. |
+| `ml2rec resolve CONFIG [--json]` | What a configuration file (or `-` for standard input) records: the streams, what was added and why, the outputs it supports, the Android permissions it needs, and bytes per second and encoder sessions, estimated from the registry as C#'s `ResolvedConfig` does. Exits 2 and lists every mistake if it cannot be recorded. |
 
 ```bash
 ml2rec check <session>                  # each file of the folder
@@ -62,7 +62,7 @@ for s in rec.iter_all(streams=["rgb_cv", "eye_gaze"], skip_begin_s=5):
 | `ml2rec.geometry` | `Pose` (`T_a_b`, composed with `@`; `from_columns`, `inverse`, `points`, `directions`), quaternion helpers, and `CameraModel` with `project` and `unproject`. `project` gives NaN and a `ProjectionFlag` for a point it cannot place, never a clamped pixel. |
 | `ml2rec.gaze` | `gaze_in_world(rec)`: gaze rays in `world`, with the head pose interpolated to each gaze sample. `gaze_in_video(rec, label)`: the gaze point in each frame of `rgb_cv` or `rgb_mr`, at the eyes' vergence distance unless one is given; none in a frame whose gaze would be mixed from two `world`s. `camera_in_world`, `camera_model`, `without_mltime`. Raises `UnsupportedError`, naming what is missing, for a recording that cannot support the output. |
 | `ml2rec.check` | `check(path, thresholds=None, every_frame=False)`, the health check, as a `CheckResult` with one `StreamResult` per stream. It writes nothing; `CheckResult.write(dir)` writes `summary.json` and `drops.csv`; `load_thresholds`, `format_result`. Thresholds are versioned JSON files (`ml2rec/data/check_thresholds_v2.json`). |
-| `ml2rec.resolver` | `resolve(config)`, the same resolver the Unity package runs, and `parse(text)`, which refuses a key given twice. Raises `ConfigError` with every mistake. `load_registry`, `load_presets`. |
+| `ml2rec.resolver` | `resolve(config)`, the same resolver the Unity package runs, and `parse(text)`, which refuses a key given twice. Raises `ConfigError` with every mistake. `estimates(resolved)`: its permissions, bytes per second and encoder sessions. `load_registry`, `load_presets`. |
 
 ## Writing out
 

@@ -102,6 +102,21 @@ def test_resolve_prints_the_whole_configuration_as_json(tmp_path, capsys):
     assert main(["resolve", str(path), "--json"]) == 0
     printed = json.loads(capsys.readouterr().out)
     assert "eye_gaze" in printed["streams"] and "added" in printed
+    assert "com.magicleap.permission.EYE_TRACKING" in printed["permissions"]
+    assert printed["encoder_sessions"] == 0 and printed["bytes_per_second"] > 0
+
+
+def test_resolve_gives_what_csharp_estimates(tmp_path, capsys):
+    """cv_mr, as RecordingConfig's ResolvedConfig has it: two cameras and their encoders."""
+    path = tmp_path / "config.json"
+    path.write_text('{"version": 1, "preset": "cv_mr"}')
+    assert main(["resolve", str(path), "--json"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert "android.permission.CAMERA" in printed["permissions"]
+    assert printed["encoder_sessions"] == 2
+    assert main(["resolve", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "permissions: " in out and "2 encoder sessions" in out
 
 
 def test_resolve_lists_every_mistake_and_fails(tmp_path, capsys):

@@ -131,6 +131,33 @@ def resolve(config: dict, registry: dict | None = None, presets: dict | None = N
     return out
 
 
+def estimates(resolved: dict, registry: dict | None = None) -> dict:
+    """What a resolved configuration asks of the headset, as C#'s ResolvedConfig gives it: the
+    Android permissions its streams need, and bytes per second and encoder sessions, estimated from
+    the registry, not measured."""
+    registry = registry or load_registry()
+    permissions: list[str] = []
+    rate_bytes, sessions = 0.0, 0
+    for name, options in resolved["streams"].items():
+        entry = registry["streams"][name]
+        permissions += [p for p in entry.get("permissions", []) if p not in permissions]
+        sessions += entry.get("encoder_sessions", 0)
+        option = entry.get("rate_option")
+        rate = float(options[option]) if option else float(entry.get("rate_hz", 0))
+        if "default_bits_per_pixel" not in entry:
+            rate_bytes += rate * entry.get("bytes_per_sample", 0)
+            continue
+        bits = float(options["bitrate_bps"])
+        if bits == 0:
+            bits = options["width"] * options["height"] * rate * entry["default_bits_per_pixel"]
+        rate_bytes += bits / 8
+    return {
+        "permissions": permissions,
+        "bytes_per_second": rate_bytes,
+        "encoder_sessions": sessions,
+    }
+
+
 def _with_preset(config: dict, presets: dict, errors: list[str]) -> dict:
     """The preset's values, replaced by the configuration's own."""
     if "preset" not in config:

@@ -12,7 +12,7 @@ from .export import WRITERS, export_tables, output_dir
 from .gaze import UnsupportedError
 from .mp4 import export_mp4
 from .reader import Recording
-from .resolver import ConfigError, parse, resolve
+from .resolver import ConfigError, estimates, parse, resolve
 from .session import recording_files
 
 
@@ -104,8 +104,9 @@ def cmd_resolve(args) -> int:
         for line in e.errors:
             print(line, file=sys.stderr)
         return 2
+    cost = estimates(resolved)
     if args.json:
-        print(json.dumps(resolved, indent=2))
+        print(json.dumps(resolved | cost, indent=2))
         return 0
 
     def show(value) -> str:
@@ -125,6 +126,11 @@ def cmd_resolve(args) -> int:
     print("outputs supported: " + (", ".join(outputs["supported"]) or "none"))
     for output, missing in outputs["unsupported"].items():
         print(f"outputs unsupported: {output} needs {', '.join(missing)}")
+    print("permissions: " + (", ".join(cost["permissions"]) or "none"))
+    print(
+        f"about {cost['bytes_per_second'] / 1e6:.2f} MB/s and {cost['encoder_sessions']} encoder "
+        "sessions (estimated from the registry)"
+    )
     for warning in resolved["warnings"]:
         print(f"WARN: {warning}")
     return 0
