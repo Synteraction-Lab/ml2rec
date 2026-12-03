@@ -22,7 +22,7 @@
 #include "fake_video.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
-#include "pose_worker.h"
+#include "pose_thread.h"
 #include "test_config.h"
 #include "video_platform.h"
 #include "video_stream.h"
@@ -73,7 +73,7 @@ void expectEqual(const vrs::Point4Df& recorded, const ml2rec::Quatf& q, const ch
   EXPECT_EQ(recorded.w(), q.w) << what << " " << i;
 }
 
-class PoseThread : public ::testing::Test {
+class VideoPoses : public ::testing::Test {
  protected:
   void create(const std::string& source = "camera2", uint32_t xrStreams = 0) {
     fake_xr::install();
@@ -159,7 +159,7 @@ class PoseThread : public ::testing::Test {
 
 // With lookups that work, a frame records what the calls give at its exposure time, as when they
 // were made on the camera's thread.
-TEST_F(PoseThread, RecordsThePosesAtTheExposureTime) {
+TEST_F(VideoPoses, RecordsThePosesAtTheExposureTime) {
   fake_video::Options options;
   options.encoderLatencyNs = 20000000;
   fake_video::Install fakes(options);
@@ -172,7 +172,7 @@ TEST_F(PoseThread, RecordsThePosesAtTheExposureTime) {
   expectAsLookedUpNow(read());
 }
 
-TEST_F(PoseThread, TheCameraCallbackMakesNoRuntimeCall) {
+TEST_F(VideoPoses, TheCameraCallbackMakesNoRuntimeCall) {
   fake_video::Options options;
   options.cameraForbidsRuntimeCalls = true;
   fake_video::Install fakes(options);
@@ -186,7 +186,7 @@ TEST_F(PoseThread, TheCameraCallbackMakesNoRuntimeCall) {
 }
 
 // The caller's own frames, stamped in MLTime, on a thread that makes no runtime call either.
-TEST_F(PoseThread, TheCallersFramesGetTheirPosesElsewhere) {
+TEST_F(VideoPoses, TheCallersFramesGetTheirPosesElsewhere) {
   fake_video::Options options;
   options.encoderLatencyNs = 20000000;
   fake_video::Install fakes(options);
@@ -212,7 +212,7 @@ TEST_F(PoseThread, TheCallersFramesGetTheirPosesElsewhere) {
 
 // In real time. A lookup that stalled the camera's thread delayed its capture results past the
 // drain's wait, and the frames were lost.
-TEST_F(PoseThread, AStalledLookupLeavesTheFramesWithoutPoses) {
+TEST_F(VideoPoses, AStalledLookupLeavesTheFramesWithoutPoses) {
   fake_video::Options options;
   options.poseLookupNs = 400000000;
   fake_video::Install fakes(options);
@@ -262,27 +262,27 @@ TEST(PoseThreadStream, CountsTheFramesWrittenWithoutPoses) {
 
 // A frame exposed before a change of `world` and looked up after it gets no pose in `world`: the
 // pose would be in the new one, while the frame's time belongs to the old.
-TEST(PoseWorker, GivesNoWorldPoseOnceWorldHasChanged) {
+TEST(PoseThread, GivesNoWorldPoseOnceWorldHasChanged) {
   fake_video::Options options;
   options.poseLookupNs = 200000000;  // after the lookup in `world`
   fake_video::Install fakes(options);
   fake_xr::install();
   ml2rec::XrReader& xr = ml2rec::XrReader::get();
-  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
-  worker.start();
+  ml2rec::PoseThread poses([] { ADD_FAILURE() << "the pose thread failed"; });
+  poses.start();
   const int64_t t = ml2rec::monotonicNs();
   const uint64_t epoch = xr.spaceEpoch();
-  ASSERT_TRUE(worker.request(1, t, t + fake_video::kMlTimeOffsetNs, epoch));
-  ASSERT_TRUE(worker.request(2, t + 1000, t + 1000 + fake_video::kMlTimeOffsetNs, epoch));
+  ASSERT_TRUE(poses.request(1, t, t + fake_video::kMlTimeOffsetNs, epoch));
+  ASSERT_TRUE(poses.request(2, t + 1000, t + 1000 + fake_video::kMlTimeOffsetNs, epoch));
   std::this_thread::sleep_for(50ms);  // the first is in its Magic Leap lookup
   const ml2rec::Pose recentre{{0.5f, 0, 0}, {0, 0, 0, 1}};
   fake_xr::changeSpace(static_cast<XrReferenceSpaceType>(fake_xr::gWorldType.load()), recentre);
   EXPECT_NE(xr.spaceEpoch(), epoch);
   std::this_thread::sleep_for(600ms);  // both are looked up; a take is final, so it is made once
   ml2rec::FramePoses first, second;
-  EXPECT_TRUE(worker.take(1, &first));
-  EXPECT_TRUE(worker.take(2, &second));
-  worker.stop();
+  EXPECT_TRUE(poses.take(1, &first));
+  EXPECT_TRUE(poses.take(2, &second));
+  poses.stop();
   fake_xr::setAppInWorld({});
   EXPECT_FALSE(first.spaceChanged);
   EXPECT_FALSE(std::isnan(first.headInWorld.position.x));
@@ -290,13 +290,13 @@ TEST(PoseWorker, GivesNoWorldPoseOnceWorldHasChanged) {
   EXPECT_TRUE(std::isnan(second.headInWorld.position.x));
   EXPECT_TRUE(std::isnan(second.headInWorld.orientation.w));
   EXPECT_FALSE(std::isnan(second.headInMlworld.position.x)) << "Magic Leap's world did not change";
-  const ml2rec::PoseCounts c = worker.counts();
+  const ml2rec::PoseCounts c = poses.counts();
   EXPECT_EQ(c.spaceChanged, 1u);
   EXPECT_EQ(c.worldUnknown, 0u);
 }
 
 // The app's space is not `world`: replacing it, or a change of its own, moves no pose.
-TEST(PoseWorker, KeepsTheWorldPoseWhenTheAppSpaceChanges) {
+TEST(PoseThread, KeepsTheWorldPoseWhenTheAppSpaceChanges) {
   fake_video::Options options;
   options.poseLookupNs = 200000000;
   fake_video::Install fakes(options);
@@ -305,12 +305,12 @@ TEST(PoseWorker, KeepsTheWorldPoseWhenTheAppSpaceChanges) {
   fake_xr::setHandles(0x2b, 0x3);  // a session whose `world` is UNBOUNDED, and the app's LOCAL
   ASSERT_EQ(fake_xr::gWorldType, XR_REFERENCE_SPACE_TYPE_UNBOUNDED_MSFT);
   ml2rec::XrReader& xr = ml2rec::XrReader::get();
-  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
-  worker.start();
+  ml2rec::PoseThread poses([] { ADD_FAILURE() << "the pose thread failed"; });
+  poses.start();
   const int64_t t = ml2rec::monotonicNs();
   const uint64_t epoch = xr.spaceEpoch();
   for (int i = 0; i < 3; ++i) {
-    ASSERT_TRUE(worker.request(i, t + i * 1000, t + i * 1000 + fake_video::kMlTimeOffsetNs, epoch));
+    ASSERT_TRUE(poses.request(i, t + i * 1000, t + i * 1000 + fake_video::kMlTimeOffsetNs, epoch));
   }
   std::this_thread::sleep_for(50ms);
   fake_xr::setHandles(0x2b, 0x4);  // another app space
@@ -319,86 +319,86 @@ TEST(PoseWorker, KeepsTheWorldPoseWhenTheAppSpaceChanges) {
   std::this_thread::sleep_for(800ms);
   for (int i = 0; i < 3; ++i) {
     ml2rec::FramePoses p;
-    EXPECT_TRUE(worker.take(i, &p)) << i;
+    EXPECT_TRUE(poses.take(i, &p)) << i;
     EXPECT_FALSE(p.spaceChanged) << i;
     EXPECT_FALSE(std::isnan(p.headInWorld.position.x)) << i;
   }
-  worker.stop();
+  poses.stop();
   fake_xr::setAppInWorld({});
   fake_xr::setHandles(fake_xr::kSession);
-  EXPECT_EQ(worker.counts().spaceChanged, 0u);
+  EXPECT_EQ(poses.counts().spaceChanged, 0u);
 }
 
 // A result that comes after its frame was written is not taken by a later frame.
-TEST(PoseWorker, TakesOnlyTheFramesOwnResult) {
+TEST(PoseThread, TakesOnlyTheFramesOwnResult) {
   fake_video::Options options;
   options.poseLookupNs = 50000000;
   fake_video::Install fakes(options);
   fake_xr::install();
-  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
-  worker.start();
+  ml2rec::PoseThread poses([] { ADD_FAILURE() << "the pose thread failed"; });
+  poses.start();
   const int64_t t = ml2rec::monotonicNs();
   const uint64_t epoch = ml2rec::XrReader::get().spaceEpoch();
-  ASSERT_TRUE(worker.request(1, t, t + fake_video::kMlTimeOffsetNs, epoch));
-  ASSERT_TRUE(worker.request(2, t + 1000, t + 1000 + fake_video::kMlTimeOffsetNs, epoch));
+  ASSERT_TRUE(poses.request(1, t, t + fake_video::kMlTimeOffsetNs, epoch));
+  ASSERT_TRUE(poses.request(2, t + 1000, t + 1000 + fake_video::kMlTimeOffsetNs, epoch));
   ml2rec::FramePoses p;
-  EXPECT_FALSE(worker.take(1, &p));  // not looked up yet: written without
+  EXPECT_FALSE(poses.take(1, &p));  // not looked up yet: written without
   std::this_thread::sleep_for(300ms);  // both are looked up now, the first too late
-  EXPECT_FALSE(worker.take(1, &p));
-  EXPECT_TRUE(worker.take(2, &p));
-  worker.stop();
-  EXPECT_EQ(worker.counts().notReady, 2u);
+  EXPECT_FALSE(poses.take(1, &p));
+  EXPECT_TRUE(poses.take(2, &p));
+  poses.stop();
+  EXPECT_EQ(poses.counts().notReady, 2u);
   EXPECT_EQ(p.headInMlworld.orientation.y,
             ml2rec::mlHeadPose(t + 1000 + fake_video::kMlTimeOffsetNs).orientation.y);
 }
 
 // In real time. A frame whose lookup is under way when it is written waits for it.
-TEST(PoseWorker, WaitsBrieflyForALookupUnderWay) {
+TEST(PoseThread, WaitsBrieflyForALookupUnderWay) {
   fake_video::Options options;
   options.poseLookupNs = 3000000;
   fake_video::Install fakes(options);
   fake_xr::install();
-  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
-  worker.start();
+  ml2rec::PoseThread poses([] { ADD_FAILURE() << "the pose thread failed"; });
+  poses.start();
   const uint64_t epoch = ml2rec::XrReader::get().spaceEpoch();
   ml2rec::FramePoses p;
   for (int64_t pts = 1; pts <= 20; ++pts) {
     const int64_t t = ml2rec::monotonicNs();
-    ASSERT_TRUE(worker.request(pts, t, t + fake_video::kMlTimeOffsetNs, epoch));
-    EXPECT_TRUE(worker.take(pts, &p)) << pts;
+    ASSERT_TRUE(poses.request(pts, t, t + fake_video::kMlTimeOffsetNs, epoch));
+    EXPECT_TRUE(poses.take(pts, &p)) << pts;
   }
-  worker.stop();
-  EXPECT_EQ(worker.counts().notReady, 0u);
+  poses.stop();
+  EXPECT_EQ(poses.counts().notReady, 0u);
 }
 
 // In real time. Once a wait was in vain, the frames after it do not wait, until a result comes.
-TEST(PoseWorker, AStalledLookupMakesOneFrameWait) {
+TEST(PoseThread, AStalledLookupMakesOneFrameWait) {
   fake_video::Options options;
   options.poseLookupNs = 300000000;
   fake_video::Install fakes(options);
   fake_xr::install();
-  ml2rec::PoseWorker worker([] { ADD_FAILURE() << "the pose thread failed"; });
-  worker.start();
+  ml2rec::PoseThread poses([] { ADD_FAILURE() << "the pose thread failed"; });
+  poses.start();
   const int64_t t = ml2rec::monotonicNs();
   const uint64_t epoch = ml2rec::XrReader::get().spaceEpoch();
   for (int64_t pts = 1; pts <= 3; ++pts) {
-    ASSERT_TRUE(worker.request(pts, t + pts, t + pts + fake_video::kMlTimeOffsetNs, epoch));
+    ASSERT_TRUE(poses.request(pts, t + pts, t + pts + fake_video::kMlTimeOffsetNs, epoch));
   }
   ml2rec::FramePoses p;
   const auto took = [&](int64_t pts) {
     const auto start = std::chrono::steady_clock::now();
-    EXPECT_FALSE(worker.take(pts, &p));
+    EXPECT_FALSE(poses.take(pts, &p));
     return std::chrono::steady_clock::now() - start;
   };
   EXPECT_GE(took(1), 9ms);
   EXPECT_LT(took(2), 2ms);
   EXPECT_LT(took(3), 2ms);
-  worker.stop();
-  EXPECT_EQ(worker.counts().notReady, 3u);
+  poses.stop();
+  EXPECT_EQ(poses.counts().notReady, 3u);
 }
 
 // The pose thread fails its stream only.
-TEST_F(PoseThread, AFailingLookupFailsTheVideoOnly) {
+TEST_F(VideoPoses, AFailingLookupFailsTheVideoOnly) {
   fake_video::Options options;
   options.poseLookupThrows = true;
   fake_video::Install fakes(options);
@@ -416,7 +416,7 @@ TEST_F(PoseThread, AFailingLookupFailsTheVideoOnly) {
 }
 
 // Many short recordings, with the pose thread busy while the stream starts and stops.
-TEST_F(PoseThread, StartsAndStopsWhileItLooksUp) {
+TEST_F(VideoPoses, StartsAndStopsWhileItLooksUp) {
   fake_video::Options options;
   options.poseLookupNs = 5000000;
   fake_video::Install fakes(options);

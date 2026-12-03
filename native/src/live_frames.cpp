@@ -9,7 +9,7 @@
 #include "clock.h"
 #include "logging.h"
 #include "nv12.h"
-#include "pose_worker.h"
+#include "pose_thread.h"
 #include "thread_guard.h"
 #include "thread_name.h"
 

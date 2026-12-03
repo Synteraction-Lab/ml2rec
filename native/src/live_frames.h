@@ -100,12 +100,12 @@ class LiveFrames : private FrameReaderListener {
   explicit LiveFrames(const VideoConfig& config);
   ~LiveFrames() override;
 
-  // Starts the pose thread. Then the CV camera's rig opens a reader that tells imageListener().
+  // Starts its lookup thread. Then the CV camera's rig opens a reader that tells imageListener().
   void start();
   FrameReaderListener& imageListener() { return *this; }
   // The reader broke or did not open, and has given no image since. Any thread.
   bool readerFailed() const { return readerFailed_; }
-  // Ends the pose thread, once the CV camera is closed and no image comes.
+  // Ends its lookup thread, once the CV camera is closed and no image comes.
   void stop();
 
   // The CV camera's capture result, on its callback thread: never waits.

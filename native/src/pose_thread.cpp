@@ -1,4 +1,4 @@
-#include "pose_worker.h"
+#include "pose_thread.h"
 
 #include <cmath>
 
@@ -9,7 +9,7 @@
 namespace ml2rec {
 namespace {
 
-// The idle worker looks for requests this often, besides being woken.
+// The idle thread looks for requests this often, besides being woken.
 constexpr int64_t kIdleWaitNs = 20000000;
 // How long the drain waits for a lookup under way: lookups took at most 5.1 ms on the desk.
 constexpr int64_t kTakeWaitNs = 10000000;
@@ -25,14 +25,14 @@ FramePoses lookUpPoses(int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch
   return p;
 }
 
-void PoseWorker::start() {
+void PoseThread::start() {
   closed_ = false;
   stopping_ = false;
   thread_ = std::thread(
       [this] { guardThread("pose thread", [this] { run(); }, [this] { failed_(); }); });
 }
 
-void PoseWorker::stop() {
+void PoseThread::stop() {
   closed_ = true;
   {
     std::lock_guard<std::mutex> lock(wakeMutex_);
@@ -50,13 +50,13 @@ void PoseWorker::stop() {
   results_.clear();
 }
 
-bool PoseWorker::request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch) {
+bool PoseThread::request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch) {
   if (closed_ || !requests_.push({ptsUs, captureTNs, mlTimeNs, spaceEpoch})) {
     queueFull_.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
   {
-    // Not contended: the worker holds it only between finding no request and waiting. Without
+    // Not contended: the thread holds it only between finding no request and waiting. Without
     // it, the signal could come in between and be lost.
     std::lock_guard<std::mutex> lock(wakeMutex_);
   }
@@ -64,7 +64,7 @@ bool PoseWorker::request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, ui
   return true;
 }
 
-bool PoseWorker::take(int64_t ptsUs, FramePoses* out) {
+bool PoseThread::take(int64_t ptsUs, FramePoses* out) {
   std::unique_lock<std::mutex> lock(mutex_);
   const auto arrived = [&] {
     // Requests are looked up in order: what is older belongs to frames that were not written.
@@ -88,7 +88,7 @@ bool PoseWorker::take(int64_t ptsUs, FramePoses* out) {
   return true;
 }
 
-PoseCounts PoseWorker::counts() const {
+PoseCounts PoseThread::counts() const {
   PoseCounts c;
   c.queueFull = queueFull_.load();
   c.notReady = notReady_.load();
@@ -98,7 +98,7 @@ PoseCounts PoseWorker::counts() const {
   return c;
 }
 
-void PoseWorker::count(const FramePoses& p) {
+void PoseThread::count(const FramePoses& p) {
   if (p.spaceChanged) {
     ++spaceChanged_;
   } else if (std::isnan(p.headInWorld.position.x)) {
@@ -109,7 +109,7 @@ void PoseWorker::count(const FramePoses& p) {
   }
 }
 
-void PoseWorker::run() {
+void PoseThread::run() {
   nameThread("ml2rec-pose");
   prepareMlPerception();
   Request r;

@@ -51,7 +51,7 @@ set(ML2REC_SOURCES
   src/disk_sync_thread.cpp
   src/recording_parts.cpp
   src/frame_matcher.cpp
-  src/pose_worker.cpp
+  src/pose_thread.cpp
   src/gaze_ring.cpp
   src/hevc_sps.cpp
   src/nv12.cpp

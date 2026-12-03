@@ -39,11 +39,11 @@ struct PoseCounts {
   uint64_t spaceChanged = 0;
 };
 
-class PoseWorker {
+class PoseThread {
  public:
-  // `failed` runs on the worker's thread if a lookup throws; it must not throw.
-  explicit PoseWorker(std::function<void()> failed) : failed_(std::move(failed)) {}
-  ~PoseWorker() { stop(); }
+  // `failed` runs on its thread if a lookup throws; it must not throw.
+  explicit PoseThread(std::function<void()> failed) : failed_(std::move(failed)) {}
+  ~PoseThread() { stop(); }
 
   void start();
   // Refuses requests from then on, ends the thread after the lookup under way and frees the
@@ -80,7 +80,7 @@ class PoseWorker {
   std::mutex wakeMutex_;
   MonotonicCondition requested_;  // with wakeMutex_
   std::mutex mutex_;
-  MonotonicCondition looked_;  // with mutex_: a result came, or the worker stops
+  MonotonicCondition looked_;  // with mutex_: a result came, or the thread stops
   FixedQueue<Result, 32> results_;  // guarded by mutex_
   int64_t lastTakenPtsUs_ = INT64_MIN;  // guarded by mutex_
   bool stalled_ = false;  // guarded by mutex_: the last wait for a result was in vain

@@ -11,7 +11,7 @@
 #include "frame_matcher.h"
 #include "live_frames.h"
 #include "ml2rec/ml2rec.h"
-#include "pose_worker.h"
+#include "pose_thread.h"
 #include "video_platform.h"
 #include "video_stream.h"
 
@@ -60,7 +60,7 @@ class VideoPipeline : private CameraListener {
   std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 
   FrameMatcher matcher_;
-  PoseWorker poses_;
+  PoseThread poses_;
   LiveFrames* const live_;  // null without live frames
 
   enum class State {
