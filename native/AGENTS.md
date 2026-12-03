@@ -10,14 +10,18 @@ This directory builds `libml2rec.so` for Android x86-64 (API 29). It contains:
 ## Rules
 - C++17, which is what VRS requires. Use `<cstdint>` types only.
 - The C ABI is small and stable. C++ exceptions never cross it: every exported function catches everything and returns a status code.
-- Sensor callback threads never allocate, lock a contended mutex, or block. They copy at most once into a preallocated slot and hand off.
-- Each stream owns a bounded queue. When it is full, drop the frame and increment that stream's drop counter.
+- Platform sensor callback threads (Camera2, `AImageReader`, AAudio) never allocate, lock a contended mutex, or block; they copy at most once into a preallocated slot. Elsewhere in capture and writing, keep allocation bounded and recycled.
+- Each stream owns a bounded queue. When it is full, drop the frame and increment that stream's drop counter; track upstream gaps, timeouts and fallbacks separately rather than hiding them.
 - `AMediaCodec`:
   - Match outputs to capture metadata by presentation time, never by order. It is the capture `t_ns`/1000 for frames the core queues; for a surface the camera sets it, to the sensor timestamp.
   - Set `max-bframes` = 0.
   - Request a sync frame at start, after resume, and after any reconfiguration.
-  - Confirm with `AMediaCodec_getName` that the codec is hardware, and log the name.
-  - Count sessions against the budget in `docs/design.md`.
+  - Confirm with `AMediaCodec_getName` that the codec is hardware before starting, and log the name.
+  - Count encoder sessions against the registry's budget in the resolver, not hardcoded in native code; native enforces hardware codec limits and refuses what the hardware refuses.
+- Platform batching requires verifiable draining at stop (Android API 29 NDK has no `ASensorEventQueue_flush`, so IMU HAL batching stays off unless drained via Java). Avoid fixed idle poll loops (required polls such as the 2 ms eye tracker are not idle loops), and share runtime pose lookups only on identical raw timestamps without altering OpenXR query times.
+- Name every thread the core creates (including VRS's writer via `setInitCreatedThreadCallback`), and verify priority changes with scheduler traces before lowering writers or housekeeping. From core threads using JNI, attach once, cache global references, detach on exit, and never hold global locks across IPC.
+- Keep VRS writes buffered (propagating rollover and flush errors) and synced coarsely; disable VRS compression on already-compressed streams; use `CLOCK_MONOTONIC` for all waits and timeouts on Android API 29 (including ensuring VRS collection cannot stall on backward wall-clock steps).
+- Stop capture promptly on permanent writer failure from a thread that does not join itself; a bounded Stop never abandons in-flight kernel I/O (destroy waits for the thread to finish), and backlogs are budgeted by held buffer bytes rather than payload alone.
 - VRS records are stamped with capture time. The background writer's flush cutoff trails by about 2 s, so late frames stay in order.
 - Tiling several cameras into one encoded image is allowed only when their capture times agree within the configured tolerance.
 

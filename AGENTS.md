@@ -14,12 +14,17 @@ Performance, timing and data integrity come before features. A change that break
 ### Performance
 ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perception stack. The recorder must not drop app frames, starve perception, or overheat the device.
 - Pixels and audio samples never enter managed (C#) memory. They go from the SDK's native buffer to the native core with at most one copy.
-- No managed allocation per sample or per frame in steady state. That means no LINQ, boxing, string formatting, or lambdas created per sample in the capture path.
+- No managed allocation per sample or per frame in steady state (no LINQ, boxing, string formatting or lambdas in C#). On native platform callback threads, never allocate per sample; elsewhere in the capture and writer path, keep allocation bounded and recycled, never proportional to run time.
 - Low-rate streams cross into native code as packed blittable structs, in one P/Invoke per Unity frame, never one per field or per sample.
-- The Unity main thread spends at most 0.5 ms per frame on recording.
-- Sensor callbacks never block. Every stream has a bounded queue; when it is full, drop the frame and count it.
-- Video goes to the AMD hardware encoder (H.265 via NDK `AMediaCodec`) within the session budget. Never software-encode video on the device.
-- A performance claim needs a device measurement: CPU per core, main-thread ms, app fps, temperature over the run, write MB/s, drops. Put the numbers in the commit or PR.
+- The Unity main thread spends at most 0.5 ms per frame on recording, with no contended locks and no synchronous heavy start or stop work (except at app quit, which must finish closing).
+- Sensor callbacks never block (including real-time audio). Every stream has a bounded queue; when it is full, drop the frame and count it. Never silently drop samples or silently degrade streams: surface upstream gaps, fallbacks, thermal or storage faults through counters, events and health alerts.
+- Video goes to the AMD hardware encoder (H.265 via NDK `AMediaCodec`) within the registry's session budget. Never software-encode video on the device. Where hardware surfaces cannot be used, keep CPU pixel work to a single pass.
+- Minimize wakeups and runtime IPC without dropping below what a source requires (the eye tracker is polled at 2 ms; `docs/design.md`, section 4.5). Deduplicate before extra work, and share a lookup only when two streams carry the identical raw timestamp.
+- Keep disk I/O buffered and synced coarsely rather than per record, propagating flush and rollover errors and documenting the crash and power-loss windows. Never re-compress already-compressed streams; measure before changing telemetry compression.
+- Budget the recorder's held bytes (real buffer and record overhead, not payload bytes alone), and alert on platform low-memory signals. Stop producers promptly on unrecoverable write or emergency faults; a bounded Stop never abandons a thread in kernel I/O and never reports an incomplete close as clean.
+- Respect ML2's shared hardware and power lifecycle: keep only the screen-on hold while recording (`docs/design.md`, decision 16), close shared cameras and encoders cleanly on eviction, sleep and stop (a pause is a gap in the same file, not a close), and treat suspend/resume as a clean recording boundary.
+- Name every thread the core creates, and verify scheduling changes with traces before lowering priority on threads that drain bounded queues or emit clock anchors.
+- A performance claim needs a device measurement: CPU per core, main-thread ms, app fps, temperature over the run, write MB/s, drops. The default preset gets a sustained run to thermal steady state with file rollover before a release (`docs/design.md`, decision 19); other presets ship on shorter runs that state their length and conditions. Put the numbers in the commit or PR.
 
 ### Timing
 - Every sample carries `t_ns` (CLOCK_MONOTONIC), derived from the source's own timestamp, plus the raw source time and the name of its clock. Never stamp a sample with "now" when the source provides a time.
