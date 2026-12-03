@@ -341,6 +341,31 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void TheDriverComparesANewRecordersStreamsWithNothing()
+        {
+            var go = new UnityEngine.GameObject("driver");
+            Recorder first = Started(new FakeSession { State = StreamState.Running }, root);
+            Recorder second = Started(new FakeSession { State = StreamState.Running }, root);
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                var changes = new List<string>();
+                driver.StreamChanged += (label, before, now) => changes.Add($"{label} {before} {now}");
+                driver.Recorder = first;
+                Call(driver, "Update");
+                driver.Recorder = second;
+                Call(driver, "Update");
+                CollectionAssert.AreEqual(new[] { "imu Idle Running", "imu Idle Running" }, changes);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                first.Dispose();
+                second.Dispose();
+            }
+        }
+
+        [Test]
         public void ASpanBegunBeforeASleepCannotEndOneOfTheNextFile()
         {
             var first = new FakeSession { AsleepNs = 1_000_000_000 };
@@ -726,9 +751,12 @@ namespace Ml2Rec.Tests
             return 0;
         }
 
+        public StreamState State;
+
         public int GetStats(int stream, out StreamStats stats)
         {
             stats = default;
+            stats.State = State;
             return 0;
         }
 

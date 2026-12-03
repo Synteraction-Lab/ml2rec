@@ -752,6 +752,7 @@ namespace Ml2Rec
         long lastGazeNs;
         double nextCheck;
         StreamState[] states = Array.Empty<StreamState>();
+        Recorder statesOf;  // the recorder that states and lastGazeNs are of
         bool keepingAwake;
         int sleepTimeoutBefore;
 
@@ -759,6 +760,14 @@ namespace Ml2Rec
         {
             KeepAwake(Recorder != null && Recorder.IsRunning);
             if (Recorder == null) return;
+            if (!ReferenceEquals(Recorder, statesOf))
+            {
+                // The next recording's: nothing it says is compared with the last one's.
+                statesOf = Recorder;
+                states = Array.Empty<StreamState>();
+                lastGazeNs = 0;
+                nextCheck = 0;
+            }
             if (Recorder.TakeSleepEnd(out SleepEnd end)) EndedBySleep?.Invoke(end);
             Recorder.WriteFrame();
             if (GazeArrived != null && Recorder.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
