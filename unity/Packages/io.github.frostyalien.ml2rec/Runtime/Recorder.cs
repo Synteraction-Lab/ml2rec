@@ -156,6 +156,7 @@ namespace Ml2Rec
         /// <summary>
         /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A
         /// camera opens in the background: check its stream's state for StreamState.Failed.
+        /// Throws InvalidOperationException without SetConsent.
         /// One recording at a time: throws until another recorder's Stop, or the task of its StopAsync,
         /// has completed.
         /// </summary>
@@ -476,6 +477,7 @@ namespace Ml2Rec
         /// allocates nothing and copies no pixels. Dispose the frame soon: each lease keeps a slot of a ring of
         /// four, and with three older frames held newer ones are skipped and counted, never recorded ones. A
         /// lease may outlive Stop; Dispose of the recorder frees the session after the last one is returned.
+        /// Until a newer frame arrives, the same frame is leased again; each lease is disposed on its own.
         /// False when not recording, before the first frame, and without live frames.
         /// </summary>
         public bool TryAcquireLatestFrame(out LiveFrame frame)
@@ -667,12 +669,16 @@ namespace Ml2Rec
 
     /// <summary>
     /// Calls Recorder.WriteFrame once per frame, records the app's pauses and focus, keeps the headset awake while it
-    /// records, and stops the recording when the app quits.
+    /// records, and stops the recording when the app quits (Stop in OnApplicationQuit, without Dispose). Its events
+    /// come on the main thread, from its Update. Destroying it does not stop the recording.
     /// </summary>
     [DefaultExecutionOrder(-1000)]
     public sealed class RecorderDriver : MonoBehaviour
     {
-        /// <summary>The recorder it drives; null for none.</summary>
+        /// <summary>
+        /// The recorder it drives; null for none. Set it to the next recording's recorder at any time; a stopped or
+        /// disposed one left here is safe, and nothing is done with it.
+        /// </summary>
         public Recorder Recorder;
 
         /// <summary>A new gaze sample, at most once per frame: the newest.</summary>
@@ -683,7 +689,8 @@ namespace Ml2Rec
 
         /// <summary>
         /// A sleep of the headset ended the recording: its file is closed, and says so. On the main thread, after the
-        /// resume. A pause without a sleep is a gap in the same file instead.
+        /// resume. A pause without a sleep is a gap in the same file instead. Without SleepEnd.Resumed the recorder has
+        /// stopped; with it, span ids start again in the next file, so spans begun before cannot be ended there.
         /// </summary>
         public event Action<SleepEnd> EndedBySleep;
 

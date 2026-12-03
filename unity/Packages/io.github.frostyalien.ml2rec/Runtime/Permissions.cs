@@ -15,8 +15,9 @@ namespace Ml2Rec
         public const string PupilSize = "com.magicleap.permission.PUPIL_SIZE";
 
         /// <summary>
-        /// Asks for every missing permission, then calls done with the ones granted. wanted: for example
-        /// ResolvedConfig.Permissions.
+        /// Asks for every missing permission, then calls done once with the ones granted. wanted: for example
+        /// ResolvedConfig.Permissions. After a prompt, done runs on Android's thread, not Unity's main thread;
+        /// with nothing missing, it runs at once on the caller's.
         /// </summary>
         public static void Request(string[] wanted, Action<HashSet<string>> done)
         {

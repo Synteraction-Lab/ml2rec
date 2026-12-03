@@ -8,7 +8,7 @@ namespace Ml2Rec
         /// <summary>Now. It reads the native library, which only a Magic Leap 2 player has.</summary>
         public static long NowNs => NativeMethods.ml2rec_clock_monotonic_ns();
 
-        /// <summary>When the frame being made will be shown, or 0 if not known.</summary>
+        /// <summary>When the frame being made will be shown, or 0 if not known, which Recorder.Mark reads as now.</summary>
         public static long PredictedDisplayTimeNs
         {
             get
