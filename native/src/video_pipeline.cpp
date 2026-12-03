@@ -82,7 +82,7 @@ int VideoPipeline::start() {
     live_->start();
   }
   drainThread_ = std::thread([this] {
-    guardThread("encoder thread", [this] { drainLoop(); },
+    guardThread("drain thread", [this] { drainLoop(); },
                 [this] {
                   encoderFailed_ = true;
                   stream_.fail();
@@ -278,7 +278,7 @@ const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size
 }
 
 void VideoPipeline::drainLoop() {
-  nameThread("ml2rec-encode");
+  nameThread("ml2rec-drain");
   const auto metaWait = stream_.source() == VideoSource::kCamera2 ? kCaptureResultWait
                                                                 : std::chrono::milliseconds(0);
   while (true) {

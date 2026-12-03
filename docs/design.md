@@ -315,7 +315,7 @@ Tested on the headset (throwaway prototype and sensor tests, one headset, runs o
 |---|---|
 | Sampler against 2 ms polling, gaze and head | eye thread 3.66 to 2.08 % of a core, 466 to 173 wakeups/s; native `write_frame` p99 0.032 to 0.009 ms; no gaze or behaviour sample missing in either |
 | Gaze behaviour read only when new gaze arrives | loses about 8 % of its samples; reading it on every poll loses none |
-| Encoder wait of 100 ms instead of 10 ms, CV and MR | encoder threads 366 to 187 wakeups/s, no drops; the frame-accuracy test was not rerun |
+| Encoder wait of 100 ms instead of 10 ms, CV and MR | drain threads 366 to 187 wakeups/s, no drops; the frame-accuracy test was not rerun |
 | IMU records: per batch against per sample | 0.36 against 0.53 % of a core |
 | Whole-headset CPU | no measurable change |
 | Headset IMUs, pressure and light together, 3 min | IMUs 1024 Hz with none missing; pressure 3.6 Hz; light 4 Hz |
@@ -346,7 +346,7 @@ Open: whether a Unity frame's recorded display time is one frame early; whether 
 3. **Feed it, one of two ways:**
    - **Buffer input:** copy each native camera frame into `AMediaCodec_getInputBuffer`. That is the one allowed copy. Grey world and eye frames become the Y plane, with the UV plane filled with 128 once.
    - **Surface input:** `AMediaCodec_createInputSurface` gives an `ANativeWindow` that a Camera2 NDK capture session can render into directly, with zero CPU copies. This works only for the RGB camera and only on the Camera2 path. Magic Leap's Camera2 vendor tags (`ml_camera_vendor_tags.h`) list per-frame intrinsics and the CentreOfExposure time in each capture result; both arrive on the headset with every frame. RGB uses this path (decision 5).
-4. **Drain** on an encoder thread with `AMediaCodec_dequeueOutputBuffer`. Each output is Annex-B NAL units, a presentation time, and flags (key frame or codec config). Write each one as a VRS `data_layout + image/video` record:
+4. **Drain** on a drain thread with `AMediaCodec_dequeueOutputBuffer`. Each output is Annex-B NAL units, a presentation time, and flags (key frame or codec config). Write each one as a VRS `data_layout + image/video` record:
    - the codec goes in the content block (`image/video/codec=H.265`);
    - the frame's own `t_ns`, keyframe timestamp and keyframe index go in the data layout, following VRS's conventions;
    - frames are matched back to their capture metadata through the presentation time, which we set to the capture `t_ns`/1000.
