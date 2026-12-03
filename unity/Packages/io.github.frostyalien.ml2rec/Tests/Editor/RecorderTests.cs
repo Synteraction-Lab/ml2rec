@@ -324,6 +324,24 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public unsafe void HealthReadsTheCoresFlagsAsBools()
+        {
+            // ml2rec_health: two uint64_t, then file_failed and sync_failed as uint32_t.
+            Assert.AreEqual(24, sizeof(Health));
+            Health health = default;
+            uint* flags = (uint*)((byte*)&health + 16);
+            flags[0] = 1;
+            Assert.IsTrue(health.FileFailed);
+            Assert.IsFalse(health.SyncFailed);
+            flags[0] = 0;
+            flags[1] = 1;
+            Assert.IsFalse(health.FileFailed);
+            Assert.IsTrue(health.SyncFailed);
+            health.FileFailed = true;
+            Assert.AreEqual(1u, flags[0]);
+        }
+
+        [Test]
         public void AfterDisposeTheAnyThreadCallsSayNo()
         {
             var fake = new FakeSession();

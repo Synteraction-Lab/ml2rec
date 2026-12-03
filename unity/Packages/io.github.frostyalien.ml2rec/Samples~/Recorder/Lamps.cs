@@ -59,20 +59,20 @@ namespace Ml2Rec.Samples
             if (fileFailed) return Lamp.Red;
             if (health == null) return Lamp.Off;
             Health h = health.Value;
-            if (h.FileFailed != 0) return Lamp.Red;
+            if (h.FileFailed) return Lamp.Red;
             if (h.WriterLimitBytes > 0 && h.WriterBacklogBytes >= h.WriterLimitBytes) return Lamp.Red;
-            if (h.SyncFailed != 0) return Lamp.Orange;
+            if (h.SyncFailed) return Lamp.Orange;
             if (h.WriterLimitBytes > 0 && h.WriterBacklogBytes * 2 >= h.WriterLimitBytes) return Lamp.Orange;
             return Lamp.Green;
         }
 
         public static string WriterText(Health? health, bool fileFailed)
         {
-            if (fileFailed || health?.FileFailed > 0) return "the file cannot be written: nothing more is recorded";
+            if (fileFailed || health?.FileFailed == true) return "the file cannot be written: nothing more is recorded";
             if (health == null) return "not writing";
             Health h = health.Value;
             string text = FormattableString.Invariant($"{h.WriterBacklogBytes / Megabyte:F1} MB to write; video is dropped from {h.WriterLimitBytes / Megabyte:F0} MB");
-            return h.SyncFailed != 0 ? text + "; a sync failed, a power cut may lose data" : text;
+            return h.SyncFailed ? text + "; a sync failed, a power cut may lose data" : text;
         }
     }
 }

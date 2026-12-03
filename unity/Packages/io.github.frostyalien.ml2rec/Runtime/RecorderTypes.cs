@@ -73,10 +73,23 @@ namespace Ml2Rec
         public ulong WriterBacklogBytes;
         /// <summary>From here on video is dropped.</summary>
         public ulong WriterLimitBytes;
-        /// <summary>1 once a write has failed: see Recorder.FileFailed.</summary>
-        public uint FileFailed;
-        /// <summary>1 once a sync to the disk has failed: a power cut may lose data.</summary>
-        public uint SyncFailed;
+        // uint32_t in ml2rec_health: a bool field would not be blittable.
+        uint fileFailed;
+        uint syncFailed;
+
+        /// <summary>True once a write has failed: see Recorder.FileFailed.</summary>
+        public bool FileFailed
+        {
+            get => fileFailed != 0;
+            set => fileFailed = value ? 1u : 0u;
+        }
+
+        /// <summary>True once a sync to the disk has failed: a power cut may lose data.</summary>
+        public bool SyncFailed
+        {
+            get => syncFailed != 0;
+            set => syncFailed = value ? 1u : 0u;
+        }
     }
 
     /// <summary>What became of the live frames since the start, from Recorder.TryGetLiveFrameStats.</summary>

@@ -34,7 +34,7 @@ namespace Ml2Rec.Samples.Tests
 
         const ulong Megabyte = 1024 * 1024;
 
-        static Health Writer(ulong backlogMb, ulong limitMb = 256, uint fileFailed = 0, uint syncFailed = 0) => new Health
+        static Health Writer(ulong backlogMb, ulong limitMb = 256, bool fileFailed = false, bool syncFailed = false) => new Health
         {
             WriterBacklogBytes = backlogMb * Megabyte,
             WriterLimitBytes = limitMb * Megabyte,
@@ -50,8 +50,8 @@ namespace Ml2Rec.Samples.Tests
             Assert.AreEqual(Lamp.Green, Lamps.ForWriter(Writer(10), false));
             Assert.AreEqual(Lamp.Orange, Lamps.ForWriter(Writer(128), false));
             Assert.AreEqual(Lamp.Red, Lamps.ForWriter(Writer(256), false));
-            Assert.AreEqual(Lamp.Orange, Lamps.ForWriter(Writer(0, syncFailed: 1), false));
-            Assert.AreEqual(Lamp.Red, Lamps.ForWriter(Writer(0, fileFailed: 1), false));
+            Assert.AreEqual(Lamp.Orange, Lamps.ForWriter(Writer(0, syncFailed: true), false));
+            Assert.AreEqual(Lamp.Red, Lamps.ForWriter(Writer(0, fileFailed: true), false));
             Assert.AreEqual(Lamp.Green, Lamps.ForWriter(Writer(10, limitMb: 0), false), "no limit known");
         }
 
@@ -60,9 +60,9 @@ namespace Ml2Rec.Samples.Tests
         {
             Assert.AreEqual("not writing", Lamps.WriterText(null, false));
             Assert.AreEqual("12.0 MB to write; video is dropped from 256 MB", Lamps.WriterText(Writer(12), false));
-            StringAssert.EndsWith("a power cut may lose data", Lamps.WriterText(Writer(12, syncFailed: 1), false));
+            StringAssert.EndsWith("a power cut may lose data", Lamps.WriterText(Writer(12, syncFailed: true), false));
             StringAssert.StartsWith("the file cannot be written", Lamps.WriterText(null, true));
-            StringAssert.StartsWith("the file cannot be written", Lamps.WriterText(Writer(0, fileFailed: 1), false));
+            StringAssert.StartsWith("the file cannot be written", Lamps.WriterText(Writer(0, fileFailed: true), false));
         }
     }
 }
