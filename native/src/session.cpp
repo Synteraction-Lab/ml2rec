@@ -524,7 +524,12 @@ int Session::acquireLiveFrame(ml2rec_live_frame* out) {
   if (liveVideo_ == nullptr) {
     return ML2REC_ERR_UNSUPPORTED;
   }
-  return liveVideo_->live()->ring().acquire(out);
+  LiveFrames* live = liveVideo_->live();
+  // Its last frame is not the newest any more.
+  if (live->readerFailed()) {
+    return ML2REC_ERR_STATE;
+  }
+  return live->ring().acquire(out);
 }
 
 // Not behind the gate: a lease may be returned after the stop. The ring lives until the session is freed.
@@ -542,6 +547,7 @@ int Session::liveFrameStats(ml2rec_live_frame_stats* out) {
   }
   LiveFrames* live = liveVideo_->live();
   *out = live != nullptr ? live->ring().stats() : ml2rec_live_frame_stats{};
+  out->reader_failed = live != nullptr && live->readerFailed() ? 1 : 0;
   return ML2REC_OK;
 }
 

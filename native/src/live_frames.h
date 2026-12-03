@@ -77,6 +77,8 @@ class LiveFrames : private FrameReaderListener {
   // Starts the pose thread. Then the CV camera's rig opens a reader that tells imageListener().
   void start();
   FrameReaderListener& imageListener() { return *this; }
+  // The reader broke or did not open, and has given no image since. Any thread.
+  bool readerFailed() const { return readerFailed_; }
   // Ends the pose thread, once the CV camera is closed and no image comes.
   void stop();
 
@@ -100,6 +102,7 @@ class LiveFrames : private FrameReaderListener {
   std::mutex mutex_;
   MonotonicCondition requested_;
   std::atomic<bool> stopping_{false};
+  std::atomic<bool> readerFailed_{false};
   std::atomic<uint64_t> requestsLost_{0};
   std::thread thread_;
 };

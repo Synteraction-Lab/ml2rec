@@ -34,6 +34,7 @@ struct Options {
   bool readerOpenFails = false;  // the main camera's frame reader
   bool readerImagesFirst = false;  // the reader gets a frame before the CV camera's result of it
   int64_t readerCloseNs = 0;       // how long the frame reader takes to close
+  int readerFailsAfter = 0;        // the frame reader breaks after this many images; 0: never
   // A frame into an encoder whose input has ended is dropped, as Android's surface input drops it,
   // instead of counted as a violation: for a stop that gives up waiting while the camera streams.
   bool framesAfterEndDropped = false;

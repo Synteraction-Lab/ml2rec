@@ -278,7 +278,8 @@ measured. When it is, ask again on the next Unity frame: the time stays usable f
 timestamp, the intrinsics and the poses. The camera's pose is in `world` with OpenXR's axes, like the
 live gaze, so the two go together; `WorldSpace.TryToUnity` puts either in Unity's world. Dispose each frame soon. The frames sit
 in a ring of four: while your app holds three older ones, newer frames are skipped for it, and
-`TryGetLiveFrameStats` counts them.
+`TryGetLiveFrameStats` counts them. If the reader breaks, or does not open, `TryAcquireLatestFrame`
+returns false and the stats say `ReaderFailed`; the recording goes on.
 The recording never loses a frame to the ring. A frame may be held past `Stop`; the recorder's `Dispose`
 frees the session once the last frame is back. Copying the pixels into a managed array is up to you
 (`frame.Y.CopyTo(array)`), and costs a copy per frame. Without the option no reader is opened and nothing is

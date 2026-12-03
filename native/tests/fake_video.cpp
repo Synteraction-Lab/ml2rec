@@ -274,7 +274,10 @@ class FakeReader : public ml2rec::Camera {
       f.pixel_format = ML2REC_PIXEL_YUV_420_888;
       f.time_source = ML2REC_TIME_BOOTTIME;
       listener_.onImage(f);
-      ++gReaderImages;
+      if (++gReaderImages == options_.readerFailsAfter) {
+        listener_.onReaderFailed();
+        return;
+      }
     }
   }
 

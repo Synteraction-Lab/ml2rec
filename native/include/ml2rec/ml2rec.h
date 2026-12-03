@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 7
+#define ML2REC_ABI_VERSION 8
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -357,12 +357,15 @@ typedef struct ml2rec_live_frame_stats {
   uint64_t frames_published;  /* copied, with their capture time, for the app */
   uint64_t frames_skipped;    /* not copied: the app held every other slot */
   uint64_t frames_unmatched;  /* copied, but no capture result came for them */
+  uint32_t reader_failed;     /* 1 while the reader is broken or did not open: no new frame comes */
+  uint32_t reserved;
 } ml2rec_live_frame_stats;
 
 /* Any thread. Leases the newest frame: its pixels stay put until it is released, which any thread may
  * do, also after the stop, until ml2rec_session_destroy, which must come after every release. Each lease
  * keeps its frame's slot: with three older frames held, or all four, newer frames are skipped and
- * counted. ERR_UNSUPPORTED without live frames, ERR_STATE when not recording or before the first frame. */
+ * counted. ERR_UNSUPPORTED without live frames, ERR_STATE when not recording, before the first frame
+ * and while the reader is broken (reader_failed). */
 ML2REC_API int32_t ml2rec_session_acquire_live_frame(ml2rec_session* s, ml2rec_live_frame* out);
 /* ERR_INVALID_ARG for a lease that is not held, ERR_UNSUPPORTED without live frames. */
 ML2REC_API int32_t ml2rec_session_release_live_frame(ml2rec_session* s, uint64_t lease);

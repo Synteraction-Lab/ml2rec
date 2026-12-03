@@ -463,9 +463,29 @@ TEST_F(LiveFrames, LeaveTheRecordingAloneWhenTheReaderDoesNotOpen) {
   clock_.advanceMs(1000);
   ml2rec_live_frame f{};
   EXPECT_EQ(ml2rec_session_acquire_live_frame(s_, &f), ML2REC_ERR_STATE);
+  EXPECT_EQ(liveStats().reader_failed, 1u);
   stop();
   EXPECT_GE(cvStats().frames_written, 28u);
   EXPECT_EQ(cvStats().state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+}
+
+// The last frame of a reader that broke is not handed out as the newest.
+TEST_F(LiveFrames, SayWhenTheReaderBreaks) {
+  fake_video::Options options;
+  options.readerFailsAfter = 10;
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  ml2rec_live_frame f{};
+  for (int i = 0; i < 200 && fake_video::readerImages() < 10; ++i) {
+    clock_.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+  }
+  ASSERT_EQ(fake_video::readerImages(), 10);
+  clock_.advanceMs(200);
+  EXPECT_EQ(liveStats().reader_failed, 1u);
+  EXPECT_EQ(ml2rec_session_acquire_live_frame(s_, &f), ML2REC_ERR_STATE);
+  stop();
 }
 
 TEST_F(LiveFrames, AreRefusedBesideMixedReality) {

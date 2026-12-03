@@ -87,6 +87,7 @@ void CameraRig::openCamera(const std::function<void()>& failed) {
     LOGW("live frames: the main camera's reader did not start");
     if (reader_ != nullptr) reader_->stop();
     reader_.reset();
+    readerListener_->onReaderFailed();
   }
 }
 

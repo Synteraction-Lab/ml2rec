@@ -588,7 +588,7 @@ namespace Ml2Rec.Tests
         {
             // The sizes the core's abi_test pins on x86-64.
             Assert.AreEqual(256, sizeof(NativeLiveFrame));
-            Assert.AreEqual(32, sizeof(LiveFrameStats));
+            Assert.AreEqual(40, sizeof(LiveFrameStats));
             Assert.AreEqual(48, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.Data)));
             Assert.AreEqual(144, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TMlworldCameraTxyzM)));
             Assert.AreEqual(240, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TWorldCameraQxyzw)));

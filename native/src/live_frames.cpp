@@ -232,10 +232,13 @@ void LiveFrames::captured(const FrameMeta& meta, uint64_t spaceEpoch) {
 }
 
 void LiveFrames::onImage(const ml2rec_image_frame& image) {
+  readerFailed_ = false;  // a reader reopened after a pause
   guardThread("live image", [&] { ring_.offerImage(image, monotonicNs()); }, [] {});
 }
 
-void LiveFrames::onReaderFailed() { LOGW("live frames: the main camera's reader failed"); }
+void LiveFrames::onReaderFailed() {
+  if (!readerFailed_.exchange(true)) LOGW("live frames: the main camera's reader failed");
+}
 
 void LiveFrames::run() {
   nameThread("ml2rec-live");
