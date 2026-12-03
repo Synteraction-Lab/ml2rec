@@ -124,6 +124,34 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void OpenXrSessionStateTransitionsAreIdempotentWithAppPause()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                // Focused while not paused does not emit a spurious resume.
+                XrSessionEvents.Raise(4, 5);
+                // Stopping pauses; a subsequent OnApplicationPause(true) is a no-op.
+                XrSessionEvents.Raise(5, 6);
+                Call(driver, "OnApplicationPause", true);
+                // Focused resumes once; a subsequent OnApplicationPause(false) is a no-op.
+                XrSessionEvents.Raise(4, 5);
+                Call(driver, "OnApplicationPause", false);
+                Assert.IsTrue(recorder.IsRunning);
+                CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake.Lifecycle);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
         public void ASleepEndsTheRecordingAndSaysSo()
         {
             var fake = new FakeSession { AsleepNs = 61_250_000_000 };

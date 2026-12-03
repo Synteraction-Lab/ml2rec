@@ -54,6 +54,11 @@ namespace Ml2Rec
             Push();
         }
 
+        protected override void OnSessionStateChange(int oldState, int newState)
+        {
+            XrSessionEvents.Raise(oldState, newState);
+        }
+
         protected override void OnSessionDestroy(ulong xrSession)
         {
             handles.Session = 0;
@@ -72,5 +77,12 @@ namespace Ml2Rec
         {
             if (NativeMethods.Available) NativeMethods.ml2rec_xr_set_handles(ref handles);
         }
+    }
+
+    // Decoupled from OpenXRFeature so callers and EditMode tests can observe state transitions without referencing Unity.XR.OpenXR.
+    internal static class XrSessionEvents
+    {
+        internal static event Action<int, int> Changed;
+        internal static void Raise(int oldState, int newState) => Changed?.Invoke(oldState, newState);
     }
 }

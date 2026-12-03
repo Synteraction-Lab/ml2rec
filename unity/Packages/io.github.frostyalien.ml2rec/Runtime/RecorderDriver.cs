@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.XR.OpenXR.NativeTypes;
 
 namespace Ml2Rec
 {
@@ -92,7 +93,32 @@ namespace Ml2Rec
             }
         }
 
-        void OnDisable() => KeepAwake(false);
+        void OnEnable()
+        {
+            XrSessionEvents.Changed += OnXrSessionStateChanged;
+        }
+
+        void OnDisable()
+        {
+            XrSessionEvents.Changed -= OnXrSessionStateChanged;
+            KeepAwake(false);
+        }
+
+        // OpenXR session state changes can precede or occur without OnApplicationPause on ML2
+        // (for example, system menus or runtime focus transitions). Pause/Resume are idempotent.
+        void OnXrSessionStateChanged(int oldState, int newState)
+        {
+            var state = (XrSessionState)newState;
+            if (state == XrSessionState.Stopping || state == XrSessionState.LossPending ||
+                state == XrSessionState.Exiting)
+            {
+                Recorder?.Pause();
+            }
+            else if (state == XrSessionState.Focused)
+            {
+                Recorder?.Resume();
+            }
+        }
 
         void OnApplicationPause(bool paused)
         {

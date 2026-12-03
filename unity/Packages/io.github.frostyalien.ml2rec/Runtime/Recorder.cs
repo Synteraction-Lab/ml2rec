@@ -33,6 +33,7 @@ namespace Ml2Rec
         // once stopWanted, the next file does not go on.
         readonly object lifecycle = new object();
         volatile bool running;
+        bool paused;
         bool stopWanted;
         Task stopping;
         bool discarded;
@@ -175,6 +176,7 @@ namespace Ml2Rec
             lock (lifecycle)
             {
                 stopWanted = false;
+                paused = false;
                 running = true;
             }
             return status;
@@ -269,6 +271,11 @@ namespace Ml2Rec
         /// </summary>
         internal void Pause()
         {
+            lock (lifecycle)
+            {
+                if (!running || paused) return;
+                paused = true;
+            }
             if (!Enter()) return;
             try
             {
@@ -287,6 +294,11 @@ namespace Ml2Rec
         /// </summary>
         internal void Resume()
         {
+            lock (lifecycle)
+            {
+                if (!running || !paused) return;
+                paused = false;
+            }
             if (!Enter()) return;
             long asleepNs;
             try
@@ -306,6 +318,7 @@ namespace Ml2Rec
             {
                 if (!running) return;
                 running = false;
+                paused = false;
                 stopping = Task.Run(() => HandOver(asleepS));
             }
         }
@@ -367,6 +380,7 @@ namespace Ml2Rec
                 ++files;
                 FileFailed = false;
                 goOn = !stopWanted;
+                paused = false;
                 running = goOn;
             }
             if (goOn) return true;
