@@ -7,7 +7,7 @@ namespace Ml2Rec.Samples
     /// broadcast reaches the running app without pausing it; a second <c>am start</c> would pause it, and a pause is a gap
     /// in the recording.
     /// </summary>
-    public static class AdbCommands
+    public static class AdbCommandReceiver
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
         static AndroidJavaClass receiver;

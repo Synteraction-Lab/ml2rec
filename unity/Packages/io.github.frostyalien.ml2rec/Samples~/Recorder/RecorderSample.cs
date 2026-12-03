@@ -50,7 +50,7 @@ namespace Ml2Rec.Samples
             driver = gameObject.AddComponent<RecorderDriver>();
             driver.StreamChanged += OnStreamChanged;
             driver.EndedBySleep += OnEndedBySleep;
-            AdbCommands.Listen();
+            AdbCommandReceiver.Listen();
             choices = new ConfigChoices(RecordingConfig.Presets, configs);
             panel.Previous.onClick.AddListener(() => Choose(choice - 1));
             panel.Next.onClick.AddListener(() => Choose(choice + 1));
@@ -82,7 +82,7 @@ namespace Ml2Rec.Samples
         // (tools/device/sample.sh). It reaches the running app without pausing it.
         void TakeAdbCommand()
         {
-            if (!AdbCommands.TryTake(out AdbCommand command, out string error))
+            if (!AdbCommandReceiver.TryTake(out AdbCommand command, out string error))
             {
                 if (error != null) Say(error);
                 return;
