@@ -40,7 +40,7 @@ set it ([C ABI](api/c.md)), as ml2rec's synthetic test recording does.
 | Option | Type | Default | Limits | What it does |
 |---|---|---|---|---|
 | `main_camera_owner` | choice | `library` | `library`, `app` | Who opens the main RGB camera. With `library` the recorder may record rgb_mr and hand out live frames; with `app` the app opens the camera itself, and both are refused. |
-| `resume_after_sleep` | boolean | `false` | true or false | Whether a recording that a sleep of the headset ended goes on, once the headset wakes, in the next file of its folder: recording_2.vrs, then recording_3.vrs and so on. Off: the recording ends with the sleep. |
+| `resume_after_sleep` | boolean | `false` | true or false | Whether a recording that a sleep of the headset ended goes on, once the headset wakes, in the next file of its folder: recording_2.vrs, then recording_3.vrs and so on. Off: the recording ends with the sleep. Not tested on the headset yet: no real suspend has been recorded with it. |
 
 ## Streams
 

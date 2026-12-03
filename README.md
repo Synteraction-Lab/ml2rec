@@ -85,6 +85,7 @@ image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
 **v0.1**
 - [ ] Gaze projected onto video (built; not yet verified on the headset)
 - [ ] Presets measured on the headset, the default one for 30 minutes
+- [ ] Going on in the next file after a sleep (`resume_after_sleep`; built, off by default, not yet verified on the headset)
 - [x] Stream resampling and sync in Python
 - [x] Presets
 - [x] Inspector configuration

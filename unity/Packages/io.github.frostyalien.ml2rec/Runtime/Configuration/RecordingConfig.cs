@@ -113,7 +113,8 @@ namespace Ml2Rec
 
         /// <summary>
         /// Whether a recording that a sleep of the headset ended goes on, once the headset wakes, in the next file of its
-        /// folder: recording_2.vrs, then recording_3.vrs and so on. Off by default: the recording ends.
+        /// folder: recording_2.vrs, then recording_3.vrs and so on. Off by default: the recording ends. Not tested on the
+        /// headset yet: no real suspend has been recorded with it.
         /// </summary>
         public RecordingConfig ResumeAfterSleep(bool on = true)
         {

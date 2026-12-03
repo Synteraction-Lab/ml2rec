@@ -4,7 +4,9 @@ A sleep of the headset ends a recording's file. With `resume_after_sleep` the re
 the next file of its folder: `recording.vrs`, then `recording_2.vrs` and so on, each tagged with the
 file it continues. Here they are one recording, with each sleep a gap. CLOCK_MONOTONIC does not
 count the time asleep, so on it the gap is short: it lasts from the pause that the sleep began with
-to the first sample of the next file.
+to the first sample of the next file. Nothing links one file's `world` to the next's: if the runtime
+placed its spaces anew after the sleep, poses in `world` jump at the join. Not tested on the headset
+yet.
 
     session = Session("20260102T030405Z_app_p01")
     gaze = session.table("eye_gaze")

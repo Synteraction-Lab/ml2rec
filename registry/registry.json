@@ -7,7 +7,7 @@
     },
     "resume_after_sleep": {
       "type": "boolean", "default": false,
-      "description": "Whether a recording that a sleep of the headset ended goes on, once the headset wakes, in the next file of its folder: recording_2.vrs, then recording_3.vrs and so on. Off: the recording ends with the sleep."
+      "description": "Whether a recording that a sleep of the headset ended goes on, once the headset wakes, in the next file of its folder: recording_2.vrs, then recording_3.vrs and so on. Off: the recording ends with the sleep. Not tested on the headset yet: no real suspend has been recorded with it."
     }
   },
   "streams": {

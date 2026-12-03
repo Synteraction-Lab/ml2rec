@@ -178,13 +178,16 @@ driver.EndedBySleep += end => Debug.Log($"a sleep of {end.AsleepS:F0} s ended th
 Without `Resumed` the recorder has stopped: dispose it. Spans open at the sleep stay open in its file.
 
 With `RecordingConfig.ResumeAfterSleep()` (`"resume_after_sleep": true` in JSON, a checkbox in the
-Inspector) the recording goes on instead, in `recording_2.vrs` of the same folder, then `recording_3.vrs`
+Inspector; not tested on the headset yet, as no real suspend has been recorded with it) the recording goes
+on instead, in `recording_2.vrs` of the same folder, then `recording_3.vrs`
 and so on: the same configuration and tags, and the tag `continues_file` naming the file before.
 `end.Resumed` says whether it did. Its counters start again from zero, and so do the file's span ids. A
 span begun before the sleep stays open in the file before: `EndSpan` throws `ArgumentException` for it,
 and no span of the next file is ended by mistake. Begin such spans again after the resume.
 A stop, discard, quit or `Dispose` while the sleep's file is still closing ends the recording there: the
-next file does not go on, or, if it had just started, is stopped at once.
+next file does not go on, or, if it had just started, is stopped at once. In Python, `Session` reads the
+folder as one recording; `ml2rec export`, `export-mp4` and `view`, and `gaze_in_world` and
+`gaze_in_video`, read one file at a time.
 
 One recording at a time. The driver keeps the headset awake while it records (`Screen.sleepTimeout`); a
 sleep forced with the power button still comes.
