@@ -139,5 +139,49 @@ namespace Ml2Rec.Samples.Tests
             Find(Running(), device: Device(freeBytes: -1), bytesPerSecond: 2 * Megabyte);
             Assert.IsEmpty(found, "free storage unknown");
         }
+
+        static StreamStats Ended(ulong written, ulong dropped = 0, StreamState state = StreamState.Idle) =>
+            new StreamStats { State = state, FramesWritten = written, FramesDropped = dropped };
+
+        [Test]
+        public void ARecordingWithoutDropsWentWell()
+        {
+            Problem verdict = Problems.Verdict(Labels, new[] { Ended(1800), Ended(1800), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Green, verdict.Lamp);
+            Assert.AreEqual("3 streams OK, none dropped", verdict.Text);
+        }
+
+        [Test]
+        public void SamplesDroppedNowAndThenAreCountedButAreNotAProblem()
+        {
+            Problem verdict = Problems.Verdict(Labels, new[] { Ended(18000, 12), Ended(1800), Ended(1800, 1) }, false);
+            Assert.AreEqual(Lamp.Green, verdict.Lamp);
+            Assert.AreEqual("3 streams OK, 13 samples dropped in all", verdict.Text);
+        }
+
+        [Test]
+        public void TheStreamThatDroppedTheMostIsNamed()
+        {
+            Problem verdict = Problems.Verdict(Labels, new[] { Ended(1746, 54), Ended(1764, 36), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Orange, verdict.Lamp);
+            Assert.AreEqual("rgb_mr dropped 3% of its samples, and 1 more stream had problems", verdict.Text);
+        }
+
+        [Test]
+        public void AFailedStreamIsWorseThanDrops()
+        {
+            Problem verdict = Problems.Verdict(Labels, new[] { Ended(1746, 54), Ended(0, 0, StreamState.Failed), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Red, verdict.Lamp);
+            Assert.AreEqual("eye_gaze failed, and 1 more stream had problems", verdict.Text);
+        }
+
+        [Test]
+        public void AFileNotWrittenToItsEndIsOneProblem()
+        {
+            StreamStats failed = Ended(10, 0, StreamState.Failed);
+            Problem verdict = Problems.Verdict(Labels, new[] { failed, failed, failed }, true);
+            Assert.AreEqual(Lamp.Red, verdict.Lamp);
+            Assert.AreEqual("The file could not be written to its end", verdict.Text);
+        }
     }
 }

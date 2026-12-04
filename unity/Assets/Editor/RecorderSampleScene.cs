@@ -91,12 +91,15 @@ namespace Ml2Rec
             Caps(recordRow, "Text", 22, Palette.Full, "RECORD", 0.12f);
             // Under Record, so that a message, such as the one Record brings, does not move it.
             Text readyMessage = Label(ready, "Message", body, BodySize, Palette.Half, "");
-            RectTransform readyFoot = Row(ready, "Foot", 6);
-            RectTransform last = Row(readyFoot, "Last", 6);
+            // The last recording: what was saved, the folder it is in, whose long name Condensed keeps on one line, and how
+            // it went. Discard is under it, at the foot.
+            RectTransform last = Column(ready, "Last", Pad(0, 0), 4);
             Text lastRecording = Label(last, "Text", body, BodySize, Palette.Half, "");
-            Label(last, "Dot", body, BodySize, Palette.Half, "·");
-            Button readyDiscard = Link(last, "Discard");
-            // As far from the dot as the text before it.
+            Text lastFolder = Label(last, "Folder", figures, BodySize, Palette.Full, "");
+            Text verdict = Line(last, "Verdict", BodySize);
+            RectTransform readyFoot = Row(ready, "Foot", 6);
+            Button readyDiscard = Link(readyFoot, "Discard");
+            // Level with the text above it.
             readyDiscard.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(0, 6, 3, 3);
             Spacer(readyFoot);
             Button readyDetails = Link(readyFoot, "Details");
@@ -266,6 +269,9 @@ namespace Ml2Rec
             Set(view, "record", record);
             Set(view, "last", last.gameObject);
             Set(view, "lastRecording", lastRecording);
+            Set(view, "lastFolder", lastFolder);
+            Set(view, "verdictLamp", verdict.transform.parent.Find("Lamp").GetComponent<Image>());
+            Set(view, "verdictText", verdict);
             Set(view, "readyDiscard", readyDiscard);
             Set(view, "readyDetails", readyDetails);
             Set(view, "clocks", chipClock, recordingClock);

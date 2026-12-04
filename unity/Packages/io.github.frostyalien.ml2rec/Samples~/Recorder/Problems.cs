@@ -117,5 +117,49 @@ namespace Ml2Rec.Samples
             string line = problems ? $"{ok} other {streams} OK" : $"{ok} {streams} OK";
             return starting > 0 ? $"{line}, {starting} starting" : line;
         }
+
+        /// <summary>
+        /// How a finished recording went, from its streams' counters at its end: red when the file could not be written to
+        /// its end or a stream failed; orange when a stream dropped more than now and then over the whole recording
+        /// (Dropping); else green, with how many samples were dropped in all. Names the worst, and how many more had
+        /// problems.
+        /// </summary>
+        public static Problem Verdict(IReadOnlyList<string> labels, IReadOnlyList<StreamStats> stats, bool fileFailed)
+        {
+            // Once a write fails, every stream fails with it (Recorder.FileFailed): that is one problem.
+            if (fileFailed) return new Problem(Lamp.Red, "The file could not be written to its end");
+            int failed = 0, dropping = 0, worstFailed = 0, worstDropping = 0;
+            double worstShare = 0;
+            ulong dropped = 0;
+            for (int i = 0; i < stats.Count; ++i)
+            {
+                StreamStats s = stats[i];
+                dropped += s.FramesDropped;
+                if (s.State == StreamState.Failed)
+                {
+                    if (failed++ == 0) worstFailed = i;
+                }
+                else if (Dropping(s.FramesDropped, s.FramesWritten))
+                {
+                    double share = (double)s.FramesDropped / (s.FramesDropped + s.FramesWritten);
+                    if (dropping++ == 0 || share > worstShare)
+                    {
+                        worstShare = share;
+                        worstDropping = i;
+                    }
+                }
+            }
+            int more = failed + dropping - 1;
+            string others = more <= 0 ? "" : more == 1 ? ", and 1 more stream had problems" : $", and {more} more streams had problems";
+            if (failed > 0) return new Problem(Lamp.Red, labels[worstFailed] + " failed" + others);
+            if (dropping > 0)
+            {
+                string share = FormattableString.Invariant($"{worstShare * 100:F0}%");
+                return new Problem(Lamp.Orange, $"{labels[worstDropping]} dropped {share} of its samples{others}");
+            }
+            string ok = stats.Count == 1 ? "1 stream OK" : $"{stats.Count} streams OK";
+            if (dropped == 0) return new Problem(Lamp.Green, ok + ", none dropped");
+            return new Problem(Lamp.Green, FormattableString.Invariant($"{ok}, {dropped} {(dropped == 1 ? "sample" : "samples")} dropped in all"));
+        }
     }
 }

@@ -231,7 +231,7 @@ namespace Ml2Rec.Samples
             writeFrameMs.Clear();
             dataRates.Clear();
             panel.ShowStreams(labels);
-            panel.ShowLastRecording(null);
+            panel.ShowLastRecording(null, null, default);
             panel.ShowSession(SessionText());
         }
 
@@ -270,7 +270,7 @@ namespace Ml2Rec.Samples
             if (!discarded)
             {
                 Debug.Log("[ml2rec sample] Saved in " + recorder.FolderPath);
-                panel.ShowLastRecording(Saved());
+                ShowSaved();
                 yield break;
             }
             recorder.Dispose();
@@ -281,7 +281,7 @@ namespace Ml2Rec.Samples
             panel.ShowWriter(Lamp.Off, "not writing");
             panel.Card.Clear();
             cardWasShown = false;
-            panel.ShowLastRecording(null);
+            panel.ShowLastRecording(null, null, default);
             panel.ShowSession(SessionText());
         }
 
@@ -390,8 +390,13 @@ namespace Ml2Rec.Samples
             card.ShowBattery(device);
         }
 
-        // BytesWritten counts the records before compression: about the size of the file.
-        string Saved() => $"Saved {Readout.Clock(lastRecordedAt - startedAt)}, about {Readout.Size(bytesWritten)}";
+        // What was saved, the folder it is in, and how it went, from the streams' counters at the end. BytesWritten counts
+        // the records before compression: about the size of the file.
+        void ShowSaved()
+        {
+            string saved = $"Saved {Readout.Duration(lastRecordedAt - startedAt)}, about {Readout.Size(bytesWritten)}";
+            panel.ShowLastRecording(saved, Path.GetFileName(recorder.FolderPath), Problems.Verdict(labels, stats, recorder.FileFailed));
+        }
 
         string SessionText()
         {
@@ -415,7 +420,7 @@ namespace Ml2Rec.Samples
             string how = end.Resumed ? "it goes on in the next file" : "it is saved";
             Say($"A sleep of {end.AsleepS:F0} s ended the recording; {how}.", false);
             Look();
-            if (!end.Resumed) panel.ShowLastRecording(Saved());
+            if (!end.Resumed) ShowSaved();
         }
 
         // Stops a recording that still runs, and frees the session. Unity does not call it when Android kills the app.

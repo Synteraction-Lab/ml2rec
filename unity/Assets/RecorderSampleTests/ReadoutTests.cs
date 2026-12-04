@@ -6,14 +6,12 @@ namespace Ml2Rec.Samples.Tests
     {
         const double Megabyte = 1024 * 1024;
 
-        [TestCase(0, "0:00")]
-        [TestCase(161.9, "2:41")]
-        [TestCase(3599, "59:59")]
-        [TestCase(3852, "1:04:12")]
-        [TestCase(-3, "0:00")]
-        public void AClockShowsMinutesAndSecondsThenHours(double seconds, string expected)
+        [TestCase(45.6, "45 s")]
+        [TestCase(724, "12 min 4 s")]
+        [TestCase(3852, "1 h 4 min")]
+        public void ADurationIsInWords(double seconds, string expected)
         {
-            Assert.AreEqual(expected, Readout.Clock(seconds));
+            Assert.AreEqual(expected, Readout.Duration(seconds));
         }
 
         [Test]

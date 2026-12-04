@@ -7,13 +7,14 @@ namespace Ml2Rec.Samples
     {
         const double Megabyte = 1024 * 1024;
 
-        /// <summary>A duration as m:ss, or h:mm:ss from an hour.</summary>
-        public static string Clock(double seconds)
+        /// <summary>How long a recording ran, in words: "45 s", "12 min 4 s", or "1 h 4 min" from an hour.</summary>
+        public static string Duration(double seconds)
         {
             int s = Math.Max(0, (int)seconds);
-            return s >= 3600
-                ? FormattableString.Invariant($"{s / 3600}:{s / 60 % 60:00}:{s % 60:00}")
-                : FormattableString.Invariant($"{s / 60}:{s % 60:00}");
+            if (s < 60) return FormattableString.Invariant($"{s} s");
+            return s < 3600
+                ? FormattableString.Invariant($"{s / 60} min {s % 60} s")
+                : FormattableString.Invariant($"{s / 3600} h {s / 60 % 60} min");
         }
 
         /// <summary>A size in MB, or in GB with one decimal from 1000 MB.</summary>

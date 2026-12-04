@@ -171,8 +171,9 @@ Two levels of white and three lamp colours, on a background that does not exist.
 - **Record caps** (Condensed Bold, 22, tracked 0.12 em): RECORD.
 - **Button caps** (Condensed Bold, 19, tracked 0.12 em): STOP.
 - **Title** (Condensed SemiBold, 19): preset names, the chip's problem count.
+- **Folder** (Condensed SemiBold, 17): the saved recording's folder, whose long name Condensed keeps on one line.
 - **Problem** (Barlow Medium, 18): a problem line while recording, wrapping beside its lamp.
-- **Body** (Barlow Medium, 17): facts, warnings, messages, stream rows, the last recording.
+- **Body** (Barlow Medium, 17): facts, warnings, messages, stream rows, what was saved and how it went.
 - **Link** (Barlow SemiBold, 17): underlined words that act.
 - **Sign caps** (Condensed Bold, 16, tracked 0.14 em): READY, REC.
 - **Small** (Barlow Medium, 16): the session line in Details.
@@ -239,6 +240,9 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 
 ### Problem lines
 - **Style:** a 12-unit lamp, as tall as the first line and level with it, then wrapping text in the lamp's colour.
+
+### Last recording
+- **Style:** under RECORD once a recording is saved, 4 apart: "Saved 12 min 4 s, about 4.2 GB" in Half; the folder's name in Full; and how it went, a problem line with its lamp. All well, the lamp is green and the text Half: "19 streams OK, none dropped", or how many samples were dropped in all. Otherwise the worst problem in its lamp's colour, with how many more streams had problems: red for a file not written to its end or a failed stream, orange for a stream that dropped more than now and then over the whole recording (the Problems Only Rule's measure). Discard and Details sit at the foot below.
 
 ### Stream rows (Details)
 - **Style:** a 10-unit lamp, the stream name in Full (210 wide), its rate and drops in Half, in a row 21 high. The file writer gets the same row below the streams.

@@ -31,9 +31,13 @@ namespace Ml2Rec.Samples
         [SerializeField] Text warnings;
         [SerializeField] Text readyMessage;
         [SerializeField] Button record;
-        [Tooltip("The last recording's line and its Discard, which deletes it on a second press.")]
+        [Tooltip("The last recording: what was saved, its folder and how it went.")]
         [SerializeField] GameObject last;
         [SerializeField] Text lastRecording;
+        [SerializeField] Text lastFolder;
+        [SerializeField] Image verdictLamp;
+        [SerializeField] Text verdictText;
+        [Tooltip("Deletes the last recording, on a second press.")]
         [SerializeField] Button readyDiscard;
         [SerializeField] Button readyDetails;
 
@@ -129,7 +133,7 @@ namespace Ml2Rec.Samples
             ShowCard(false);
             card.Clear();
             Say("", false);
-            ShowLastRecording(null);
+            ShowLastRecording(null, null, default);
             ShowStreams(Array.Empty<string>());
         }
 
@@ -294,12 +298,21 @@ namespace Ml2Rec.Samples
             chipWord.text = found.Count == 1 ? "1 problem" : found.Count + " problems";
         }
 
-        /// <summary>The last recording, under the Record button, with Discard beside it. Null for none.</summary>
-        public void ShowLastRecording(string text)
+        /// <summary>
+        /// The last recording, under the Record button: what was saved, the folder it is in, and how it went, its text in
+        /// its lamp's colour unless all went well; with Discard under it. saved is null for none.
+        /// </summary>
+        public void ShowLastRecording(string saved, string folder, Problem verdict)
         {
             if (discardAsked) AskDiscard(false);
-            last.SetActive(text != null);
-            if (text != null) lastRecording.text = text;
+            last.SetActive(saved != null);
+            readyDiscard.gameObject.SetActive(saved != null);
+            if (saved == null) return;
+            lastRecording.text = saved;
+            lastFolder.text = folder;
+            verdictLamp.color = Palette.Of(verdict.Lamp);
+            verdictText.color = verdict.Lamp == Lamp.Green ? Palette.Half : Palette.Of(verdict.Lamp);
+            verdictText.text = verdict.Text;
         }
 
         /// <summary>A row in Details for each stream of the recording.</summary>
