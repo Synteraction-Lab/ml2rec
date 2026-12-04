@@ -6,14 +6,21 @@ using UnityEngine.InputSystem;
 namespace Ml2Rec.Samples
 {
     /// <summary>
-    /// Places the recorder's panel: in front of the wearer, its top edge a little above the eyes, at the start and with
-    /// the controller's menu button; or pinned to a place in the wearer's view, as the chip is while recording.
+    /// Places the recorder's panel: in front of the wearer, its top edge a little above the eyes, at the start, with the
+    /// controller's menu button, and, while no controller is tracked, when it has been out of view for a few seconds; or
+    /// pinned to a place in the wearer's view, as the chip is while recording.
     /// </summary>
     public sealed class PanelPlace : MonoBehaviour
     {
         [SerializeField] Transform head;
         [Tooltip("Brings the panel in front of the wearer.")]
         [SerializeField] InputActionProperty recenter = new InputActionProperty(new InputAction("Recenter", InputActionType.Button, "<MagicLeapController>/menu"));
+        [Tooltip("On while the controller is tracked. Without it there is no menu button, so a panel left out of view comes back.")]
+        [SerializeField] InputActionProperty controllerTracked = new InputActionProperty(new InputAction("Controller Tracked", InputActionType.Button, "<MagicLeapController>/isTracked"));
+        [Tooltip("While no controller is tracked, the panel comes back in front after this many seconds out of view.")]
+        [SerializeField] float returnAfterS = 3;
+        [Tooltip("How far the panel's middle may be from the middle of the view, in degrees, and still count as in view.")]
+        [SerializeField] float viewDegrees = 35;
         [SerializeField] float distance = 1.1f;
         [Tooltip("How far above the eyes the panel's top edge is, in metres. The panel's pivot is its top edge.")]
         [SerializeField] float topAboveEyes = 0.08f;
@@ -21,17 +28,30 @@ namespace Ml2Rec.Samples
         [SerializeField] Vector3 pinnedPlace = new Vector3(-0.17f, 0.32f, 1.1f);
 
         Transform room;
+        double seen;
 
         /// <summary>The panel was brought in front of the wearer: at the start, with the menu button, and by Recenter.</summary>
         public event Action Recentered;
 
         public bool Pinned => transform.parent == head;
 
-        void Awake() => room = transform.parent;
+        void Awake()
+        {
+            room = transform.parent;
+            seen = Time.realtimeSinceStartupAsDouble;
+        }
 
-        void OnEnable() => recenter.action.Enable();
+        void OnEnable()
+        {
+            recenter.action.Enable();
+            controllerTracked.action.Enable();
+        }
 
-        void OnDisable() => recenter.action.Disable();
+        void OnDisable()
+        {
+            recenter.action.Disable();
+            controllerTracked.action.Disable();
+        }
 
         IEnumerator Start()
         {
@@ -43,7 +63,17 @@ namespace Ml2Rec.Samples
         void Update()
         {
             if (recenter.action.WasPressedThisFrame()) Recenter();
+            double now = Time.realtimeSinceStartupAsDouble;
+            var rect = (RectTransform)transform;
+            if (Pinned || controllerTracked.action.IsPressed() || InView(head.position, head.forward, rect.TransformPoint(rect.rect.center), viewDegrees))
+                seen = now;
+            else if (now - seen > returnAfterS)
+                Recenter();
         }
+
+        /// <summary>Whether a point is within degrees of the middle of the view of a head at a position looking along forward.</summary>
+        public static bool InView(Vector3 headPosition, Vector3 headForward, Vector3 point, float degrees) =>
+            Vector3.Angle(headForward, point - headPosition) <= degrees;
 
         /// <summary>Where the panel goes in front of a head at a position looking along forward.</summary>
         public static Pose InFront(Vector3 headPosition, Vector3 headForward, float distance, float topAboveEyes)
@@ -60,6 +90,7 @@ namespace Ml2Rec.Samples
             Pin(false);
             Pose pose = InFront(head.position, head.forward, distance, topAboveEyes);
             transform.SetPositionAndRotation(pose.position, pose.rotation);
+            seen = Time.realtimeSinceStartupAsDouble;
             Recentered?.Invoke();
         }
 

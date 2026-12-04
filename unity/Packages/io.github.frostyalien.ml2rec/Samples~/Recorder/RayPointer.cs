@@ -6,28 +6,37 @@ using UnityEngine.UI;
 namespace Ml2Rec.Samples
 {
     /// <summary>
-    /// Points at a world-space panel with the controller's ray and presses its buttons with the trigger. A
-    /// TrackedPoseDriver on the same object moves it with the controller. The buttons get the pointer events a mouse
-    /// gives them, so the panel needs no EventSystem input module.
+    /// Points at a world-space panel with a ray, from the controller or from a hand, and presses its buttons with the
+    /// trigger or a pinch. A TrackedPoseDriver on the same object moves it with the controller's pointer pose or the
+    /// hand's aim pose. The buttons get the pointer events a mouse gives them, so the panel needs no EventSystem input
+    /// module.
     /// </summary>
-    public sealed class ControllerPointer : MonoBehaviour
+    public sealed class RayPointer : MonoBehaviour
     {
+        // A hand this close to the controller is taken to be holding it.
+        const float HoldingM = 0.2f;
+
         [SerializeField] RectTransform panel;
         [Tooltip("Shows where the ray meets the panel; a child of the panel.")]
         [SerializeField] RectTransform dot;
         [SerializeField] LineRenderer ray;
-        [Tooltip("Presses the button pointed at.")]
+        [Tooltip("Presses the button pointed at: the controller's trigger, or a hand's pinch.")]
         [SerializeField] InputActionProperty press = ButtonAction("Press", "<MagicLeapController>/trigger");
-        [Tooltip("On while the controller is tracked.")]
+        [Tooltip("On while the controller or the hand is tracked.")]
         [SerializeField] InputActionProperty tracked = ButtonAction("Tracked", "<MagicLeapController>/isTracked");
+        [Tooltip("For a hand: the controller's pointer. The hand has no ray while it holds the controller.")]
+        [SerializeField] RayPointer controller;
         [SerializeField] float rayLength = 2;
 
         Selectable[] buttons;
         Selectable hovered, pressed;
         PointerEventData pointer;
 
-        /// <summary>True while the tracked controller's ray is on the panel.</summary>
+        /// <summary>True while the ray is on the panel.</summary>
         public bool Pointing { get; private set; }
+
+        /// <summary>True while the ray is drawn: the controller or the hand is tracked, and a hand is not holding the controller.</summary>
+        public bool Shown { get; private set; }
 
         void OnEnable()
         {
@@ -50,11 +59,11 @@ namespace Ml2Rec.Samples
         void Update()
         {
             if (buttons == null) return;
-            bool shown = tracked.action.IsPressed();
+            Shown = tracked.action.IsPressed() && !Holding();
             var aim = new Ray(transform.position, transform.forward);
-            bool onPanel = PanelHit.TryHit(aim, panel.worldToLocalMatrix, panel.rect, out Vector2 local, out float distance) && shown;
+            bool onPanel = PanelHit.TryHit(aim, panel.worldToLocalMatrix, panel.rect, out Vector2 local, out float distance) && Shown;
             Pointing = onPanel;
-            ray.enabled = shown;
+            ray.enabled = Shown;
             ray.SetPosition(0, aim.origin);
             ray.SetPosition(1, aim.GetPoint(onPanel ? distance : rayLength));
             dot.gameObject.SetActive(onPanel);
@@ -74,6 +83,9 @@ namespace Ml2Rec.Samples
             }
         }
 
+        // The hand that holds the controller may be tracked too; its ray would be a second one from the same hand.
+        bool Holding() => controller != null && controller.Shown && Vector3.Distance(transform.position, controller.transform.position) < HoldingM;
+
         Selectable ButtonAt(Ray aim)
         {
             foreach (Selectable button in buttons)
@@ -92,6 +104,7 @@ namespace Ml2Rec.Samples
             if (hovered != null) ExecuteEvents.Execute(hovered.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
         }
 
-        static InputActionProperty ButtonAction(string name, string binding) => new InputActionProperty(new InputAction(name, InputActionType.Button, binding));
+        /// <summary>A button action on one binding, as the scene builder gives each pointer.</summary>
+        public static InputActionProperty ButtonAction(string name, string binding) => new InputActionProperty(new InputAction(name, InputActionType.Button, binding));
     }
 }

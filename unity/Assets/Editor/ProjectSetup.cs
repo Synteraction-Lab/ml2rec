@@ -5,7 +5,9 @@
 //   Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.ProjectSetup.BuildSampleApk
 using System;
 using System.IO;
+using System.Xml;
 using UnityEditor;
+using UnityEditor.Android;
 using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
@@ -25,6 +27,14 @@ namespace Ml2Rec
         const string ApkPath = "Builds/ml2rec-device-test.apk";
         const string SampleApkPath = "Builds/ml2rec-recorder-sample.apk";
         const string SampleAppId = "io.github.frostyalien.ml2rec.recorder";
+        // The recorder sample takes hands as well as the controller: OpenXR's Hand Interaction Profile
+        // (XR_EXT_hand_interaction), and Magic Leap's hand tracking permission, a normal one granted at install. The
+        // device test app does not track hands.
+        const string HandInteractionFeature = "com.unity.openxr.feature.input.handinteraction";
+        const string HandTrackingPermission = "com.magicleap.permission.HAND_TRACKING";
+
+        /// <summary>True while the recorder sample is being built.</summary>
+        internal static bool BuildingSample { get; private set; }
 
         static readonly string[] Features =
         {
@@ -119,13 +129,20 @@ namespace Ml2Rec
             string id = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android), name = PlayerSettings.productName;
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, SampleAppId);
             PlayerSettings.productName = "ml2rec recorder";
+            var hands = FeatureHelpers.GetFeatureWithIdForBuildTarget(BuildTargetGroup.Android, HandInteractionFeature);
+            if (hands == null) throw new BuildFailedException("OpenXR feature not found: " + HandInteractionFeature);
+            bool handsBefore = hands.enabled;
             bool built;
             try
             {
+                hands.enabled = true;
+                BuildingSample = true;
                 built = Build(RecorderSampleScene.ScenePath, SampleApkPath);
             }
             finally
             {
+                BuildingSample = false;
+                hands.enabled = handsBefore;
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, id);
                 PlayerSettings.productName = name;
             }
@@ -153,6 +170,27 @@ namespace Ml2Rec
         static void Exit(bool built)
         {
             if (Application.isBatchMode) EditorApplication.Exit(built ? 0 : 1);
+        }
+
+        /// <summary>Declares the hand tracking permission in the recorder sample's Gradle manifest.</summary>
+        sealed class SampleManifest : IPostGenerateGradleAndroidProject
+        {
+            public int callbackOrder => 101;
+
+            public void OnPostGenerateGradleAndroidProject(string path)
+            {
+                if (!BuildingSample) return;
+                string manifest = Path.Combine(path, "src", "main", "AndroidManifest.xml");
+                const string android = "http://schemas.android.com/apk/res/android";
+                var doc = new XmlDocument();
+                doc.Load(manifest);
+                foreach (XmlNode node in doc.DocumentElement.SelectNodes("uses-permission"))
+                    if (((XmlElement)node).GetAttribute("name", android) == HandTrackingPermission) return;
+                XmlElement permission = doc.CreateElement("uses-permission");
+                permission.SetAttribute("name", android, HandTrackingPermission);
+                doc.DocumentElement.AppendChild(permission);
+                doc.Save(manifest);
+            }
         }
     }
 }

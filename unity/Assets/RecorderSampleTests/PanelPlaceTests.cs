@@ -23,6 +23,18 @@ namespace Ml2Rec.Samples.Tests
             AssertNear(new Vector3(0, 0.08f, 1.1f), pose.position);
         }
 
+        [Test]
+        public void APanelCountsAsInViewNearTheMiddleOfTheView()
+        {
+            Vector3 head = new Vector3(0, 1.6f, 0);
+            Vector3 ahead = head + Quaternion.Euler(-20, 25, 0) * Vector3.forward;
+            Assert.IsTrue(PanelPlace.InView(head, Vector3.forward, ahead, 35));
+            Vector3 behind = head + Vector3.back;
+            Assert.IsFalse(PanelPlace.InView(head, Vector3.forward, behind, 35));
+            Vector3 aside = head + Quaternion.Euler(0, 40, 0) * Vector3.forward;
+            Assert.IsFalse(PanelPlace.InView(head, Vector3.forward, aside, 35));
+        }
+
         static void AssertNear(Vector3 expected, Vector3 actual) =>
             Assert.Less(Vector3.Distance(expected, actual), 1e-4f, $"{expected} != {actual}");
     }

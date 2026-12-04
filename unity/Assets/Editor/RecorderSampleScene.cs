@@ -171,11 +171,6 @@ namespace Ml2Rec
             Text chipWord = Label(chip, "Word", figures, 19, Palette.Full, "OK");
             Fixed(chipWord, 96);
 
-            Image dot = Picture(panel, "Pointer Dot", disc, Palette.Full, 10);
-            dot.GetComponent<LayoutElement>().ignoreLayout = true;
-            dot.rectTransform.sizeDelta = new Vector2(10, 10);
-            dot.gameObject.SetActive(false);
-
             // While recording, the chip is the recording's sign, pinned at the top left of the view: its top edge about
             // 16 degrees up and its middle about 9 degrees left.
             var place = panel.gameObject.AddComponent<PanelPlace>();
@@ -228,28 +223,16 @@ namespace Ml2Rec
             Set(performance, "battery", battery);
             card.gameObject.SetActive(false);
 
-            var controller = new GameObject("Controller");
-            controller.transform.SetParent(origin, false);
-            var controllerPose = controller.AddComponent<TrackedPoseDriver>();
-            controllerPose.positionInput = Action("Controller Position", "<MagicLeapController>/pointerPosition", "Vector3");
-            controllerPose.rotationInput = Action("Controller Rotation", "<MagicLeapController>/pointerRotation", "Quaternion");
-            controllerPose.trackingStateInput = Action("Controller Tracking State", "<MagicLeapController>/trackingState", "Integer");
-            var ray = controller.AddComponent<LineRenderer>();
-            ray.sharedMaterial = line;
-            ray.positionCount = 2;
-            ray.widthMultiplier = 0.002f;
-            ray.startColor = new Color(1, 1, 1, 0.8f);
-            ray.endColor = new Color(1, 1, 1, 0.1f);
-            ray.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            ray.receiveShadows = false;
-            ray.enabled = false;
-            var pointer = controller.AddComponent<ControllerPointer>();
-            Set(pointer, "panel", panel);
-            Set(pointer, "dot", dot.rectTransform);
-            Set(pointer, "ray", ray);
+            // The controller points with its pointer pose and presses with the trigger; each hand, through OpenXR's Hand
+            // Interaction Profile, points with its aim pose and presses with a pinch.
+            RayPointer controller = Pointer(origin, panel, line, "Controller", "<MagicLeapController>", "trigger");
+            RayPointer leftHand = Pointer(origin, panel, line, "Left Hand", "<HandInteraction>{LeftHand}", "pinchValue");
+            RayPointer rightHand = Pointer(origin, panel, line, "Right Hand", "<HandInteraction>{RightHand}", "pinchValue");
+            Set(leftHand, "controller", controller);
+            Set(rightHand, "controller", controller);
 
             var view = panel.gameObject.AddComponent<RecorderPanel>();
-            Set(view, "pointer", pointer);
+            Set(view, "pointers", controller, leftHand, rightHand);
             Set(view, "ready", ready.gameObject);
             Set(view, "recording", recording.gameObject);
             Set(view, "details", details.gameObject);
@@ -290,6 +273,37 @@ namespace Ml2Rec
 
             EditorSceneManager.SaveScene(SceneManager.GetActiveScene(), ScenePath);
             Debug.Log("[ml2rec] wrote " + ScenePath);
+        }
+
+        // A pointer at the panel with its ray and its dot, moved by a device's pointer pose: the controller's, or a hand's aim.
+        static RayPointer Pointer(Transform origin, RectTransform panel, Material line, string name, string device, string press)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(origin, false);
+            var pose = go.AddComponent<TrackedPoseDriver>();
+            pose.positionInput = Action(name + " Position", device + "/pointerPosition", "Vector3");
+            pose.rotationInput = Action(name + " Rotation", device + "/pointerRotation", "Quaternion");
+            pose.trackingStateInput = Action(name + " Tracking State", device + "/trackingState", "Integer");
+            var ray = go.AddComponent<LineRenderer>();
+            ray.sharedMaterial = line;
+            ray.positionCount = 2;
+            ray.widthMultiplier = 0.002f;
+            ray.startColor = new Color(1, 1, 1, 0.8f);
+            ray.endColor = new Color(1, 1, 1, 0.1f);
+            ray.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ray.receiveShadows = false;
+            ray.enabled = false;
+            Image dot = Picture(panel, name + " Dot", disc, Palette.Full, 10);
+            dot.GetComponent<LayoutElement>().ignoreLayout = true;
+            dot.rectTransform.sizeDelta = new Vector2(10, 10);
+            dot.gameObject.SetActive(false);
+            var pointer = go.AddComponent<RayPointer>();
+            Set(pointer, "panel", panel);
+            Set(pointer, "dot", dot.rectTransform);
+            Set(pointer, "ray", ray);
+            Set(pointer, "press", RayPointer.ButtonAction(name + " Press", device + "/" + press));
+            Set(pointer, "tracked", RayPointer.ButtonAction(name + " Tracked", device + "/isTracked"));
+            return pointer;
         }
 
         static InputActionProperty Action(string name, string binding, string controlType) =>
@@ -585,7 +599,7 @@ namespace Ml2Rec
             if (outline != null) Backdrop(rect, "Outline", outline, outlineColor);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = hover;
-            // ControllerPointer sends the pointer events; there is no EventSystem to navigate with.
+            // RayPointer sends the pointer events; there is no EventSystem to navigate with.
             button.navigation = new Navigation { mode = Navigation.Mode.None };
             button.colors = new ColorBlock
             {
@@ -661,6 +675,13 @@ namespace Ml2Rec
         {
             var serialized = new SerializedObject(target);
             serialized.FindProperty(field).floatValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void Set(Object target, string field, InputActionProperty value)
+        {
+            var serialized = new SerializedObject(target);
+            serialized.FindProperty(field).boxedValue = value;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 

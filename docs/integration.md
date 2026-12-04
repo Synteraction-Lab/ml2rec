@@ -373,30 +373,36 @@ UTC, the boot clock, OpenXR's and Unity's times.
 
 ## Try the recorder sample
 
-The package comes with a sample: a recorder app on a panel that you point at with the controller. Import it
-from *Package Manager > ml2rec > Samples > Recorder*, open `RecorderSample.unity` and build it for the headset.
-It also needs:
+The package comes with a sample: a recorder app on a panel that you point at with the controller or a hand.
+Import it from *Package Manager > ml2rec > Samples > Recorder*, open `RecorderSample.unity` and build it for the
+headset. It also needs:
 
 - the *Unity UI* and *Input System* packages, with *Project Settings > Player > Active Input Handling* set to
   *Input System Package* or *Both*;
-- the OpenXR feature *Magic Leap 2 Controller Interaction Profile*, next to those of step 1.
+- the OpenXR feature *Magic Leap 2 Controller Interaction Profile*, next to those of step 1;
+- for hands, the OpenXR feature *Hand Interaction Profile* and the permission
+  `com.magicleap.permission.HAND_TRACKING` in your Android manifest (*Project Settings > Magic Leap >
+  Permissions* adds it). Without them the sample takes the controller only.
 
 The sample reads the controller through the Input System with the bindings
-`<MagicLeapController>/trigger`, `/menu`, `/pointerPosition` and `/pointerRotation`; your own app can
-use the same.
+`<MagicLeapController>/trigger`, `/menu`, `/pointerPosition` and `/pointerRotation`, and each hand with
+`<HandInteraction>{LeftHand}` and `<HandInteraction>{RightHand}`: `/pointerPosition` and `/pointerRotation`
+(the aim pose), `/pinchValue` and `/isTracked`. Your own app can use the same.
 
-Point the controller at the panel and pull the trigger to press a button; the menu button brings the panel in front
-of you. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with it),
-and says what each records, what it costs and which permissions it asks for. While it records, the panel shrinks to
-a chip with the time and a light, which stays at the top left of your view as the recording's sign; point at it to
-open it there, or press the menu button to open it in front of you, with Stop, Discard and only what is wrong.
-*Details* shows a light per stream and one for the file's writer. *Show performance*, on the panel and in *Details*,
-turns on a card for developers, pinned at the top right of your view: the app's frame rate and main-thread time, the
-main thread's time in `WriteFrame`, the data rate, the writer's backlog, drops, the managed heap, storage and the
-battery. Unity's `FrameTiming` has no GPU time on ML2. While the card is hidden, the sample does no work for it. Set
-the consent and the protocol on `RecorderSample`, where your app would set them from its study protocol.
-`RecorderSample.cs` holds every call to ml2rec; `RecorderPanel`, `PanelPlace` and `ControllerPointer` only draw the
-panel, place it and point at it. The sample also starts and stops over adb, with broadcasts that a small receiver
+Point the controller or a hand at the panel, and pull the trigger or pinch to press a button. The menu button brings
+the panel in front of you; while no controller is tracked, the panel comes back in front when it has been out of
+view for 3 s. A hand next to the controller, as when it holds it, has no ray of its own. The panel offers the
+presets and the config assets listed on `RecorderSample` (an example comes with it), and says what each records,
+what it costs and which permissions it asks for. While it records, the panel shrinks to a chip with the time and a
+light, which stays at the top left of your view as the recording's sign; point at it to open it there, or press the
+menu button to open it in front of you, with Stop, Discard and only what is wrong. *Details* shows a light per
+stream and one for the file's writer. *Show performance*, on the panel and in *Details*, turns on a card for
+developers, pinned at the top right of your view: the app's frame rate and main-thread time, the main thread's time
+in `WriteFrame`, the data rate, the writer's backlog, drops, the managed heap, storage and the battery. Unity's
+`FrameTiming` has no GPU time on ML2. While the card is hidden, the sample does no work for it. Set the consent and
+the protocol on `RecorderSample`, where your app would set them from its study protocol. `RecorderSample.cs` holds
+every call to ml2rec; `RecorderPanel`, `PanelPlace` and `RayPointer` only draw the panel, place it and point at it.
+The sample also starts and stops over adb, with broadcasts that a small receiver
 (`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does not pause the app, as a second `am start`
 would (`tools/device/README.md`). The receiver hears only senders that hold the `DUMP` permission, as adb's shell
 does and other apps cannot; keep that if you copy it into your app, or leave the receiver out. A pause of the app,

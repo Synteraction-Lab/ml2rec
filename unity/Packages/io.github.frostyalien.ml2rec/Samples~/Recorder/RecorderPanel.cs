@@ -13,9 +13,10 @@ namespace Ml2Rec.Samples
     /// </summary>
     public sealed class RecorderPanel : MonoBehaviour
     {
-        [SerializeField] ControllerPointer pointer;
+        [Tooltip("The controller's and the hands'.")]
+        [SerializeField] RayPointer[] pointers;
         [SerializeField] PanelPlace place;
-        [Tooltip("While recording, the open panel shrinks to the chip after this many seconds without the ray on it.")]
+        [Tooltip("While recording, the open panel shrinks to the chip after this many seconds without a ray on it.")]
         [SerializeField] float shrinkAfterS = 3;
 
         [Header("Views")]
@@ -120,7 +121,7 @@ namespace Ml2Rec.Samples
         {
             if (!isRecording) return;
             double now = Time.realtimeSinceStartupAsDouble;
-            if (pointer.Pointing)
+            if (Pointing())
             {
                 pointedAt = now;
                 if (view == View.Chip) Show(View.Recording);
@@ -129,6 +130,13 @@ namespace Ml2Rec.Samples
             {
                 Show(View.Chip);
             }
+        }
+
+        bool Pointing()
+        {
+            foreach (RayPointer pointer in pointers)
+                if (pointer.Pointing) return true;
+            return false;
         }
 
         void Show(View next)

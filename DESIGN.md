@@ -209,7 +209,7 @@ The performance card is a child of the head too, at the top right: its centre 0.
 
 ## Elevation & Depth
 
-Flat. There are no shadows, glows, gradients or translucent plates; depth comes only from where things sit in the room (the panel ahead, the chip and the card pinned to the view). The ray fades from white at 80% to 10% along its length.
+Flat. There are no shadows, glows, gradients or translucent plates; depth comes only from where things sit in the room (the panel ahead, the chip and the card pinned to the view). Each ray, the controller's and each hand's, fades from white at 80% to 10% along its length.
 
 ### Named Rules
 **The No Haze Rule.** Nothing is drawn to darken or separate content, because the display cannot darken: a dark plate becomes grey fog over the room.
@@ -233,6 +233,9 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 ### Signs
 - **READY:** Half sign caps in a Half outline, padded 10 by 3, beside the brand.
 - **REC:** white sign caps on a lit Tally Red fill, beside the clock in the recording view.
+
+### Rays
+- **Style:** a 2 mm line from the controller's pointer pose or a hand's aim pose, white at 80% fading to 10%, ending at the panel with a 10-unit Full dot, or 2 m out. A hand within 0.2 m of the tracked controller, as when it holds it, has no ray. The trigger or a pinch presses what the ray is on.
 
 ### Preset rows
 - **Style:** the name in Condensed SemiBold 19, padded 14 by 9. Unchosen: Half name, no outline. Chosen: Full name, Full outline, and its one-line summary in Half below.

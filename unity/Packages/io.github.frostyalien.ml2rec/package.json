@@ -15,7 +15,7 @@
   "samples": [
     {
       "displayName": "Recorder",
-      "description": "A recorder app on a world-space panel: choose a preset, start, stop or discard, and watch every stream. Needs Unity UI, the Input System and the Magic Leap 2 Controller Interaction Profile.",
+      "description": "A recorder app on a world-space panel: choose a preset, start, stop or discard, and watch every stream. Needs Unity UI, the Input System and the Magic Leap 2 Controller Interaction Profile; for hands, the Hand Interaction Profile and the com.magicleap.permission.HAND_TRACKING permission.",
       "path": "Samples~/Recorder"
     }
   ]
