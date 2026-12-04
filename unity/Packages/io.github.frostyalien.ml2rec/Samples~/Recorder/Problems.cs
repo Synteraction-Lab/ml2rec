@@ -18,7 +18,9 @@ namespace Ml2Rec.Samples
 
     /// <summary>
     /// What is wrong with a recording, worst first: what needs the wearer's notice, not what is normal in a recording,
-    /// such as a sample dropped now and then. While recording, the chip and the panel show only this.
+    /// such as a sample dropped now and then. While recording, the chip and the panel show only this. Where it is known
+    /// what comes next, the text says so: a lost stream may come back, a failed one stays off, and the recorder stops
+    /// itself at thermal emergency and before the storage runs out (native Session::onDeviceStatus).
     /// </summary>
     public static class Problems
     {
@@ -75,10 +77,10 @@ namespace Ml2Rec.Samples
                 switch (stats[i].State)
                 {
                     case StreamState.Failed:
-                        Add(Lamp.Red, labels[i] + " failed");
+                        Add(Lamp.Red, labels[i] + " failed and stays off");
                         break;
                     case StreamState.Lost:
-                        Add(Lamp.Orange, labels[i] + " lost: no samples for 2 s or more");
+                        Add(Lamp.Orange, labels[i] + " lost: no samples for 2 s or more; it may come back");
                         break;
                     case StreamState.Waiting:
                         if (recordedSeconds >= StartSeconds) Add(Lamp.Orange, labels[i] + " has not started");
@@ -95,17 +97,21 @@ namespace Ml2Rec.Samples
             }
             // A writer that falls behind and catches up is normal; Details shows how far behind it is.
             if (health is Health h && h.WriterLimitBytes > 0 && h.WriterBacklogBytes >= h.WriterLimitBytes)
-                Add(Lamp.Red, "The writer is behind: video is dropped");
+                Add(Lamp.Red, "The writer is behind: video is dropped until it catches up");
             if (health?.SyncFailed == true) Add(Lamp.Orange, "A sync to the disk failed: a power cut may lose data");
             if (device is DeviceStatus d)
             {
                 if (d.ThermalStatus >= Hot)
-                    Add(d.ThermalStatus >= TooHot ? Lamp.Red : Lamp.Orange, "The headset is hot: thermal status " + Readout.Thermal(d.ThermalStatus));
+                {
+                    bool tooHot = d.ThermalStatus >= TooHot;
+                    string hot = (tooHot ? "The headset is too hot (" : "The headset is hot (") + Readout.Thermal(d.ThermalStatus) + ")";
+                    Add(tooHot ? Lamp.Red : Lamp.Orange, hot + "; the recording stops itself at emergency");
+                }
                 double left = Readout.SecondsLeft(d.FreeStorageBytes, bytesPerSecond);
                 if (d.FreeStorageBytes >= 0 && d.FreeStorageBytes < LowStorageBytes)
-                    Add(Lamp.Orange, Readout.Size(d.FreeStorageBytes) + " of storage left");
+                    Add(Lamp.Orange, Readout.Size(d.FreeStorageBytes) + " of storage left; the recording stops itself before it runs out");
                 else if (left < LowStorageSeconds)
-                    Add(Lamp.Orange, "The storage is full in " + Readout.Span(left));
+                    Add(Lamp.Orange, "The storage is full in " + Readout.Span(left) + "; the recording stops itself before then");
             }
             return ok;
         }
@@ -151,6 +157,8 @@ namespace Ml2Rec.Samples
             }
             int more = failed + dropping - 1;
             string others = more <= 0 ? "" : more == 1 ? ", and 1 more stream had problems" : $", and {more} more streams had problems";
+            // The recorder fails every stream when it stops itself, at thermal emergency or before the storage runs out.
+            if (failed > 1 && failed == stats.Count) return new Problem(Lamp.Red, $"All {failed} streams failed");
             if (failed > 0) return new Problem(Lamp.Red, labels[worstFailed] + " failed" + others);
             if (dropping > 0)
             {

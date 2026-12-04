@@ -72,8 +72,8 @@ namespace Ml2Rec.Samples.Tests
             Assert.AreEqual(1, Find(stats, fileFailed: true));
             CollectionAssert.AreEqual(new[] { Lamp.Red, Lamp.Red, Lamp.Orange }, new[] { found[0].Lamp, found[1].Lamp, found[2].Lamp });
             StringAssert.StartsWith("The file cannot be written", found[0].Text);
-            Assert.AreEqual("head_pose failed", found[1].Text);
-            StringAssert.StartsWith("rgb_mr lost", found[2].Text);
+            Assert.AreEqual("head_pose failed and stays off", found[1].Text);
+            Assert.AreEqual("rgb_mr lost: no samples for 2 s or more; it may come back", found[2].Text);
         }
 
         [Test]
@@ -105,7 +105,7 @@ namespace Ml2Rec.Samples.Tests
             Assert.IsEmpty(found);
             Find(Running(), health: new Health { WriterBacklogBytes = 256 * Megabyte, WriterLimitBytes = 256 * Megabyte });
             Assert.AreEqual(Lamp.Red, found[0].Lamp);
-            Assert.AreEqual("The writer is behind: video is dropped", found[0].Text);
+            Assert.AreEqual("The writer is behind: video is dropped until it catches up", found[0].Text);
             Find(Running(), health: new Health { WriterLimitBytes = 256 * Megabyte, SyncFailed = true });
             StringAssert.StartsWith("A sync to the disk failed", found[0].Text);
         }
@@ -123,17 +123,18 @@ namespace Ml2Rec.Samples.Tests
                 return;
             }
             Assert.AreEqual(expected, found[0].Lamp);
-            StringAssert.EndsWith(Readout.Thermal(thermal), found[0].Text);
+            StringAssert.Contains("(" + Readout.Thermal(thermal) + ")", found[0].Text);
+            StringAssert.EndsWith("the recording stops itself at emergency", found[0].Text);
         }
 
         [Test]
         public void StorageIsLowBelow512MegabytesOrAQuarterOfAnHour()
         {
             Find(Running(), device: Device(freeBytes: 400 * Megabyte));
-            Assert.AreEqual("400 MB of storage left", found[0].Text);
+            Assert.AreEqual("400 MB of storage left; the recording stops itself before it runs out", found[0].Text);
             // 10 GB at 20 MB/s lasts under 9 minutes.
             Find(Running(), device: Device(freeBytes: 10L << 30), bytesPerSecond: 20 * Megabyte);
-            Assert.AreEqual("The storage is full in 8 min", found[0].Text);
+            Assert.AreEqual("The storage is full in 8 min; the recording stops itself before then", found[0].Text);
             Find(Running(), device: Device(freeBytes: 10L << 30), bytesPerSecond: 2 * Megabyte);
             Assert.IsEmpty(found);
             Find(Running(), device: Device(freeBytes: -1), bytesPerSecond: 2 * Megabyte);
@@ -173,6 +174,15 @@ namespace Ml2Rec.Samples.Tests
             Problem verdict = Problems.Verdict(Labels, new[] { Ended(1746, 54), Ended(0, 0, StreamState.Failed), Ended(1800) }, false);
             Assert.AreEqual(Lamp.Red, verdict.Lamp);
             Assert.AreEqual("eye_gaze failed, and 1 more stream had problems", verdict.Text);
+        }
+
+        [Test]
+        public void EveryStreamFailedIsSaidOnce()
+        {
+            StreamStats failed = Ended(10, 0, StreamState.Failed);
+            Problem verdict = Problems.Verdict(Labels, new[] { failed, failed, failed }, false);
+            Assert.AreEqual(Lamp.Red, verdict.Lamp);
+            Assert.AreEqual("All 3 streams failed", verdict.Text);
         }
 
         [Test]
