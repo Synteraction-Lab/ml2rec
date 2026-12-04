@@ -25,6 +25,8 @@ namespace Ml2Rec.Samples
         [SerializeField] GameObject frame;
 
         [Header("Ready")]
+        [Tooltip("The sign beside the name: READY, or what the recorder is busy with.")]
+        [SerializeField] Text sign;
         [Tooltip("A preset's row, copied for each: a Button with children Name, Description (Text) and Outline.")]
         [SerializeField] RectTransform presetRow;
         [SerializeField] Text facts;
@@ -231,6 +233,9 @@ namespace Ml2Rec.Samples
             warnings.gameObject.SetActive(!string.IsNullOrEmpty(warning));
             warnings.text = warning;
         }
+
+        /// <summary>The sign beside the name: READY, or what the recorder is busy with (ASKING, STARTING, SAVING, DELETING).</summary>
+        public void ShowSign(string word) => sign.text = word;
 
         /// <summary>The consent and protocol a recording will carry, under the facts of the chosen configuration.</summary>
         public void ShowConsent(string text) => readyConsent.text = text;

@@ -393,10 +393,11 @@ Point the controller or a hand at the panel, and pull the trigger or pinch to pr
 the panel in front of you; while the sample is not recording and no controller is tracked, the panel comes back in
 front when it has been out of view for 3 s; with the controller tracked, a line in view says that the menu button
 brings it back, until you have used it once. A hand next to the controller, as when it holds it, has no ray of its
-own. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with it), and
-says what each records, what it costs, how long the free storage lasts at its rate and which permissions it asks
-for, with the consent and protocol the recording will carry. While it records, the panel shrinks to a chip with a
-stop button and the time, which stays at the top left of your view as the recording's sign; a count of problems
+own. The sign beside the name says READY, or what the sample is busy with: asking for permissions, starting, saving
+or deleting. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with
+it), and says what each records, what it costs, how long the free storage lasts at its rate and which permissions it
+asks for, with the consent and protocol the recording will carry. While it records, the panel shrinks to a chip with
+a stop button and the time, which stays at the top left of your view as the recording's sign; a count of problems
 joins it only when something needs your notice, such as a stream that keeps dropping samples, not one dropped now
 and then. Press the stop button, the red dot at its left end, to stop the recording. Press the rest of the chip, or
 the menu button, to open the panel in front of you, with Stop and only what is wrong; *Hide*, or looking away from

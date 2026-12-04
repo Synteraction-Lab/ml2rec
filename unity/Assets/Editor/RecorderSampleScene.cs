@@ -72,7 +72,7 @@ namespace Ml2Rec
             Label(header, "Brand", signs, 28, Palette.Full, "ml2rec");
             RectTransform sign = Row(header, "Sign", 0, TextAnchor.MiddleCenter, Pad(10, 3));
             Backdrop(sign, "Outline", frame, Palette.Half);
-            Caps(sign, "Text", SmallSize, Palette.Half, "READY", 0.14f);
+            Text readySign = Caps(sign, "Text", SmallSize, Palette.Half, "READY", 0.14f);
             Spacer(header);
             Button readyCardToggle = Link(header, "Show performance");
             RectTransform presets = Column(ready, "Presets", Pad(0, 0), 4);
@@ -275,6 +275,7 @@ namespace Ml2Rec
             Set(view, "chip", chip.gameObject);
             Set(view, "frame", outline);
             Set(view, "place", place);
+            Set(view, "sign", readySign);
             Set(view, "presetRow", preset);
             Set(view, "facts", facts);
             Set(view, "readyConsent", readyConsent);

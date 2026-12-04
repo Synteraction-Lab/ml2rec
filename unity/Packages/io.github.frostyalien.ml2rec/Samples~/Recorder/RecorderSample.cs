@@ -192,7 +192,8 @@ namespace Ml2Rec.Samples
             HashSet<string> granted = null;
             Permissions.Request(config.Permissions, g => granted = g);
             bool asked = granted == null;
-            if (asked) Say("Asking for the permissions...", false);
+            Say("", false);
+            if (asked) panel.ShowSign("ASKING");
             while (granted == null) yield return null;
             var denied = new List<string>();
             foreach (string permission in config.Permissions)
@@ -200,12 +201,18 @@ namespace Ml2Rec.Samples
             if (denied.Count > 0)
             {
                 busy = false;
+                panel.ShowSign("READY");
                 Say($"Not started: permission denied for {string.Join(", ", denied)}. Allow it in Settings > Apps, or with adb shell pm grant.", true);
                 yield break;
             }
             // The eye tracker starts a moment after its permission is granted.
-            if (asked) yield return new WaitForSeconds(1);
+            if (asked)
+            {
+                panel.ShowSign("STARTING");
+                yield return new WaitForSeconds(1);
+            }
             busy = false;
+            panel.ShowSign("READY");
             Begin(config, configName, sessionLabel, by);
         }
 
@@ -273,9 +280,11 @@ namespace Ml2Rec.Samples
         IEnumerator Finish(Task stopping, bool discarded)
         {
             busy = true;
-            Say(discarded ? "Discarding..." : "Saving...", false);
+            Say("", false);
+            panel.ShowSign(discarded ? "DELETING" : "SAVING");
             while (!stopping.IsCompleted) yield return null;
             busy = false;
+            panel.ShowSign("READY");
             Look();
             if (stopping.IsFaulted)
                 Say("The stop failed: " + stopping.Exception.GetBaseException().Message, true);
