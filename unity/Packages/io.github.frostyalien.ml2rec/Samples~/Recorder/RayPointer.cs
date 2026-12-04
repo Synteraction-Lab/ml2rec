@@ -34,6 +34,10 @@ namespace Ml2Rec.Samples
         [SerializeField] float steadyBeta = 3;
         [Tooltip("How far, in the panel's units, the ray may go off the control it is on and stay on it until it is on another; held, twice as far, and its release still presses it.")]
         [SerializeField] float margin;
+        [Tooltip("How far the press must go, 0 to 1, to press: the trigger's pull, or how closed the pinch is (SwingPress).")]
+        [SerializeField] float pressAt = 0.5f;
+        [Tooltip("How far the press must rise from its lowest to press, and fall from its highest to let go (SwingPress).")]
+        [SerializeField] float swing = 0.5f;
 
         Selectable[] buttons;
         Selectable hovered, pressed;
@@ -42,6 +46,7 @@ namespace Ml2Rec.Samples
         ScrollRect dragged;
         float dragFrom, positionFrom;
         OneEuro steadyOrigin, steadyDirection;
+        SwingPress presses;
 
         /// <summary>True while the ray is drawn: the controller or the hand is tracked, and a hand is not holding the controller.</summary>
         public bool Shown { get; private set; }
@@ -63,6 +68,7 @@ namespace Ml2Rec.Samples
             buttons = panel.GetComponentsInChildren<Selectable>(true);
             lists = panel.GetComponentsInChildren<ScrollRect>(true);
             pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+            presses = new SwingPress(pressAt, swing);
         }
 
         void Update()
@@ -80,22 +86,23 @@ namespace Ml2Rec.Samples
             // Held, the pressed control is the only one the ray can be on, so that its release presses it or nothing.
             if (pressed != null) Hover(Near(aim, pressed, 2 * margin) ? pressed : null);
             else Hover(Shown && dragged == null ? ButtonAt(aim) : null);
-            if (press.action.WasPressedThisFrame() && hovered != null)
+            presses.Next(press.action.ReadValue<float>(), out bool pressedNow, out bool releasedNow);
+            if (pressedNow && hovered != null)
             {
                 pressed = hovered;
                 ExecuteEvents.Execute(pressed.gameObject, pointer, ExecuteEvents.pointerDownHandler);
             }
-            else if (press.action.WasPressedThisFrame() && onPanel)
+            else if (pressedNow && onPanel)
             {
                 dragged = ListAt(aim, out dragFrom);
                 if (dragged != null) positionFrom = dragged.verticalNormalizedPosition;
             }
             if (dragged != null)
             {
-                if (press.action.IsPressed() && dragged.isActiveAndEnabled) Drag(aim);
+                if (presses.Down && dragged.isActiveAndEnabled) Drag(aim);
                 else dragged = null;
             }
-            if (press.action.WasReleasedThisFrame() && pressed != null)
+            if (releasedNow && pressed != null)
             {
                 ExecuteEvents.Execute(pressed.gameObject, pointer, ExecuteEvents.pointerUpHandler);
                 if (pressed == hovered) ExecuteEvents.Execute(pressed.gameObject, pointer, ExecuteEvents.pointerClickHandler);

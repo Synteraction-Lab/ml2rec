@@ -387,7 +387,9 @@ headset. It also needs:
 The sample reads the controller through the Input System with the bindings `<MagicLeapController>/trigger`,
 `/pointerPosition` and `/pointerRotation`, and each hand with `<HandInteraction>{LeftHand}` and
 `<HandInteraction>{RightHand}`: `/pointerPosition` and `/pointerRotation` (the aim pose), `/pinchValue` and
-`/isTracked`. It takes no controller button for anything else, leaving them to your app.
+`/isTracked`. It takes no controller button for anything else, leaving them to your app. On ML2 a hand's
+`pinchValue` rests anywhere from 0 to about 0.8 between pinches, so the sample takes a pinch as a rise of 0.2 to at
+least 0.8, not a crossing of a fixed point (`SwingPress`); your app may need the same.
 
 Point the controller or a hand at the panel, and pull the trigger or pinch to press a button. While the sample is
 not recording, the panel comes back in front of you when it has been out of view for 3 s. A hand next to the

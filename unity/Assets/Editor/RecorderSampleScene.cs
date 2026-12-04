@@ -261,6 +261,10 @@ namespace Ml2Rec
                 Set(hand, "controller", controller);
                 Set(hand, "steadyHz", 1.5f);
                 Set(hand, "margin", 25f);
+                // On the headset a hand's pinchValue rested anywhere from 0 to about 0.8 between pinches and reached 0.85
+                // to 1 in a pinch: a pinch is a rise of 0.2 to at least 0.8.
+                Set(hand, "pressAt", 0.8f);
+                Set(hand, "swing", 0.2f);
             }
 
             var view = panel.gameObject.AddComponent<RecorderPanel>();
