@@ -191,6 +191,7 @@ int Session::startStreams(const std::string& path) {
   events_ = host.events;
   stats_ = host.stats;
   gaze_ = host.gaze;
+  deviceStatus_ = host.deviceStatus;
   for (const auto& [key, value] : tags_) {
     writer_.setTag(key, value);
   }
@@ -666,6 +667,17 @@ int Session::health(ml2rec_health* out) {
   out->file_failed = fileFailed_ ? 1 : 0;
   out->sync_failed = diskSync_.failed() ? 1 : 0;
   return ML2REC_OK;
+}
+
+int Session::deviceStatus(ml2rec_device_status* out) {
+  const CallGate::Pass pass(gate_);
+  if (!pass) {
+    return ML2REC_ERR_STATE;
+  }
+  if (deviceStatus_ == nullptr) {
+    return ML2REC_ERR_UNSUPPORTED;
+  }
+  return deviceStatus_->latest(out) ? ML2REC_OK : ML2REC_ERR_STATE;
 }
 
 int Session::latestGaze(ml2rec_gaze_sample* out) {

@@ -13,6 +13,7 @@
 
 namespace ml2rec {
 
+class DeviceStatusStream;
 class EventStream;
 class GazeRing;
 class StatsStream;
@@ -61,6 +62,7 @@ struct StreamHost {
   std::function<void(int32_t thermalStatus, int64_t freeBytes)> onDeviceStatus;
   // The stream that has one sets it.
   EventStream* events = nullptr;
+  DeviceStatusStream* deviceStatus = nullptr;
   GazeRing* gaze = nullptr;
   StatsStream* stats = nullptr;
 };

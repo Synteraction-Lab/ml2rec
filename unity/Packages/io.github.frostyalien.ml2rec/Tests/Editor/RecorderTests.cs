@@ -565,6 +565,7 @@ namespace Ml2Rec.Tests
             Assert.IsFalse(recorder.TryGetLatestGaze(out _));
             Assert.IsFalse(recorder.TryGetGazeAt(1, out _));
             Assert.IsFalse(recorder.TryGetHealth(out _));
+            Assert.IsFalse(recorder.TryGetDeviceStatus(out _));
             Assert.IsFalse(recorder.TryAcquireLatestFrame(out _));
             Assert.IsFalse(recorder.TryGetLiveFrameStats(out _));
             recorder.NoteState("pause");
@@ -651,6 +652,29 @@ namespace Ml2Rec.Tests
             Assert.IsFalse(recorder.TryGetLiveFrameStats(out _));
             recorder.Dispose();
             Assert.IsTrue(fake.Destroyed);
+        }
+
+        [Test]
+        public void TheDeviceStatusIsTheCoresLastRead()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            Assert.IsFalse(recorder.TryGetDeviceStatus(out _));
+            fake.LastRead = new DeviceStatus { TNs = 5, FreeStorageBytes = 3L << 30, BatteryTemperatureDegC = 41, ThermalStatus = 1 };
+            Assert.IsTrue(recorder.TryGetDeviceStatus(out DeviceStatus status));
+            Assert.AreEqual(3L << 30, status.FreeStorageBytes);
+            Assert.AreEqual(41f, status.BatteryTemperatureDegC);
+            Assert.AreEqual(1, status.ThermalStatus);
+            recorder.Dispose();
+            Assert.IsFalse(recorder.TryGetDeviceStatus(out _));
+        }
+
+        [Test]
+        public unsafe void DeviceStatusMatchesTheCore()
+        {
+            // The size the core's abi_test pins.
+            Assert.AreEqual(32, sizeof(DeviceStatus));
+            Assert.AreEqual(24, (int)Marshal.OffsetOf<DeviceStatus>(nameof(DeviceStatus.Plugged)));
         }
 
         [Test]
@@ -818,6 +842,16 @@ namespace Ml2Rec.Tests
         {
             health = default;
             return Use();
+        }
+
+        // What GetDeviceStatus gives; none before the first read.
+        public DeviceStatus? LastRead;
+
+        public int GetDeviceStatus(out DeviceStatus status)
+        {
+            Use();
+            status = LastRead ?? default;
+            return LastRead.HasValue ? 0 : (int)Status.State;
         }
 
         public int LatestGaze(NativeGazeSample* sample) => Use();

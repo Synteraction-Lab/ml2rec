@@ -486,6 +486,25 @@ namespace Ml2Rec
             }
         }
 
+        /// <summary>
+        /// What the device said last: thermal status, battery and free storage, read every 5 s by the device_status
+        /// stream. Any thread; allocates nothing and calls no other process. False when not recording and before the
+        /// first read.
+        /// </summary>
+        public bool TryGetDeviceStatus(out DeviceStatus status)
+        {
+            status = default;
+            if (!Enter()) return false;
+            try
+            {
+                return native.GetDeviceStatus(out status) == (int)Status.Ok;
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
         /// <summary>The newest gaze sample, about 20 ms old. False if there is none. Any thread; allocates nothing.</summary>
         public bool TryGetLatestGaze(out GazeSample sample)
         {

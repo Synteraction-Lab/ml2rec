@@ -223,12 +223,17 @@ class DeviceStatusStream : public StreamBase, public Ticked {
   void updateHealth(int64_t) override {}  // slower than what it looks for
   void tick(When when) override;
   void tickFailed() override { fail(); }
+  // Any thread. False before the first read.
+  bool latest(ml2rec_device_status* out) const;
 
  private:
   std::string path_;
   std::function<void(int32_t, int64_t)> onStatus_;
   int ticks_ = 0;
   layout::DeviceStatus data_;
+  mutable std::mutex latestMutex_;
+  ml2rec_device_status latest_{};  // under latestMutex_
+  bool read_ = false;              // under latestMutex_
 };
 
 // What the app marks, and what happens to it.

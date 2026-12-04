@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 8
+#define ML2REC_ABI_VERSION 9
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -54,6 +54,7 @@ enum ml2rec_struct_id {
   ML2REC_STRUCT_GAZE_SAMPLE = 8,
   ML2REC_STRUCT_LIVE_FRAME = 9,
   ML2REC_STRUCT_LIVE_FRAME_STATS = 10,
+  ML2REC_STRUCT_DEVICE_STATUS = 11,
 };
 /* The size of a struct of this ABI, for a mirror of it to check its own; 0 for an unknown id. */
 ML2REC_API uint32_t ml2rec_struct_size(uint32_t struct_id);
@@ -286,6 +287,22 @@ ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
 
 /* ERR_STATE when not recording. */
 ML2REC_API int32_t ml2rec_session_get_health(ml2rec_session* s, ml2rec_health* out_health);
+
+/* What the device_status stream read last; it reads every 5 s. NaN or -1 where the device did not
+ * say. */
+typedef struct ml2rec_device_status {
+  int64_t t_ns;               /* when it was read */
+  int64_t free_storage_bytes; /* where the file is */
+  float battery_percent;
+  float battery_temperature_deg_c;
+  int32_t plugged;        /* Android's: 0 no, 1 charger, 2 USB */
+  int32_t thermal_status; /* Android's PowerManager: 0 none to 6 shutdown */
+} ml2rec_device_status;
+
+/* Any thread; copies and calls no other process. ERR_STATE when not recording and before the first
+ * read, ERR_UNSUPPORTED if the device status is not recorded. */
+ML2REC_API int32_t ml2rec_session_get_device_status(ml2rec_session* s,
+                                                    ml2rec_device_status* out_status);
 
 /* ---- Live samples --------------------------------------------------------------------------
  * Any thread; copies and never waits for a sensor. Positions and directions have OpenXR's axes and

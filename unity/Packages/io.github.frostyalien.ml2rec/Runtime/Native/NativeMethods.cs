@@ -46,6 +46,7 @@ namespace Ml2Rec.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_stream_label(IntPtr session, int stream, byte* label, uint capacity);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_get_stats(IntPtr session, int stream, out StreamStats stats);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_get_health(IntPtr session, out Health health);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_get_device_status(IntPtr session, out DeviceStatus status);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_latest_gaze(IntPtr session, NativeGazeSample* sample);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_gaze_at(IntPtr session, long tNs, NativeGazeSample* sample);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_acquire_live_frame(IntPtr session, NativeLiveFrame* frame);
@@ -57,7 +58,7 @@ namespace Ml2Rec.Native
         /// <summary>Compares every mirrored struct's size with the native library's. Returns the first mismatch, or null.</summary>
         public static string CheckAbi()
         {
-            if (ml2rec_abi_version() != 8) return $"ABI version {ml2rec_abi_version()}, expected 8";
+            if (ml2rec_abi_version() != 9) return $"ABI version {ml2rec_abi_version()}, expected 9";
             (uint id, int size, string name)[] checks =
             {
                 (4, sizeof(FrameInput), nameof(FrameInput)),
@@ -67,6 +68,7 @@ namespace Ml2Rec.Native
                 (8, sizeof(NativeGazeSample), nameof(NativeGazeSample)),
                 (9, sizeof(NativeLiveFrame), nameof(NativeLiveFrame)),
                 (10, sizeof(LiveFrameStats), nameof(LiveFrameStats)),
+                (11, sizeof(DeviceStatus), nameof(DeviceStatus)),
             };
             foreach (var (id, size, name) in checks)
             {

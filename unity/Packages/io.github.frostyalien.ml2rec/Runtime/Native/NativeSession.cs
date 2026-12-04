@@ -22,6 +22,7 @@ namespace Ml2Rec.Native
         int StreamLabel(int stream, byte* label, uint capacity);
         int GetStats(int stream, out StreamStats stats);
         int GetHealth(out Health health);
+        int GetDeviceStatus(out DeviceStatus status);
         int LatestGaze(NativeGazeSample* sample);
         int GazeAt(long tNs, NativeGazeSample* sample);
         int AcquireLiveFrame(NativeLiveFrame* frame);
@@ -61,6 +62,7 @@ namespace Ml2Rec.Native
         public int StreamLabel(int stream, byte* label, uint capacity) => NativeMethods.ml2rec_session_stream_label(s, stream, label, capacity);
         public int GetStats(int stream, out StreamStats stats) => NativeMethods.ml2rec_session_get_stats(s, stream, out stats);
         public int GetHealth(out Health health) => NativeMethods.ml2rec_session_get_health(s, out health);
+        public int GetDeviceStatus(out DeviceStatus status) => NativeMethods.ml2rec_session_get_device_status(s, out status);
         public int LatestGaze(NativeGazeSample* sample) => NativeMethods.ml2rec_session_latest_gaze(s, sample);
         public int GazeAt(long tNs, NativeGazeSample* sample) => NativeMethods.ml2rec_session_gaze_at(s, tNs, sample);
         public int AcquireLiveFrame(NativeLiveFrame* frame) => NativeMethods.ml2rec_session_acquire_live_frame(s, frame);

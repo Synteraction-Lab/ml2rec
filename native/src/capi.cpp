@@ -99,6 +99,8 @@ ML2REC_API uint32_t ml2rec_struct_size(uint32_t id) {
       return sizeof(ml2rec_live_frame);
     case ML2REC_STRUCT_LIVE_FRAME_STATS:
       return sizeof(ml2rec_live_frame_stats);
+    case ML2REC_STRUCT_DEVICE_STATUS:
+      return sizeof(ml2rec_device_status);
     default:
       return 0;
   }
@@ -278,6 +280,11 @@ ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
 ML2REC_API int32_t ml2rec_session_get_health(ml2rec_session* s, ml2rec_health* out) {
   if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_get_health", s, [&] { return s->impl.health(out); });
+}
+
+ML2REC_API int32_t ml2rec_session_get_device_status(ml2rec_session* s, ml2rec_device_status* out) {
+  if (s == nullptr || out == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_get_device_status", s, [&] { return s->impl.deviceStatus(out); });
 }
 
 ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sample* out) {

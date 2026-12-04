@@ -31,6 +31,7 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `bool EndSpan(long span, string payloadJson = null, long tNs = 0)` | Ends a span. False as `Mark`, and for span 0; a dropped end leaves the span open. Throws `ArgumentException` if the span is not open, as one begun in the file before a sleep is not. |
 | `int StreamCount`, `string GetLabel(int stream)`, `StreamStats GetStats(int stream)` | Every stream of the session, once configured, with its counters and state. Usable after the stop, until `Dispose`. |
 | `bool TryGetHealth(out Health health)` | How far the file's writer is behind. Any thread. False when not recording. |
+| `bool TryGetDeviceStatus(out DeviceStatus status)` | What the device said last: thermal status, battery and free storage, which the `device_status` stream reads every 5 s. Any thread, no allocation, no call to another process. False when not recording and before the first read. |
 | `bool TryGetLatestGaze(out GazeSample sample)` | The newest gaze sample, about 20 ms old. Any thread, no allocation. |
 | `bool TryGetGazeAt(long tNs, out GazeSample sample)` | The gaze at a time in the last two seconds, between the samples around it. False if one is missing, not valid or too far: nothing is guessed. So it is false for a time newer than the newest sample, such as `Clock.NowNs`. Any thread. |
 | `bool TryAcquireLatestFrame(out LiveFrame frame)` | Leases the newest live frame of the RGB camera (`rgb_cv` option `live_frame_interval_frames`). Until a newer frame arrives, it leases the same frame again; dispose each lease. Any thread; copies no pixels. False when not recording, before the first frame and without live frames. |
@@ -95,6 +96,7 @@ All are plain structs that mirror the C ABI's, read with no allocation.
 | `StreamState` | `Idle` (not started, or stopped cleanly), `Waiting` (started, no sample yet), `Running`, `Lost` (no sample for about 2 s; may come back), `Failed` (stays so, but for a camera lost during a pause, which the resume reopens). |
 | `StreamStats` | `FramesIn`, `FramesWritten`, `FramesDropped` (samples, not records), `BytesWritten`, `LastTNs`, `Gaps` (samples much later than the rate says), `RateHz` (over the last second), `State`, `FramesWithoutPoses` (a video's frames written before their poses were looked up). |
 | `Health` | `WriterBacklogBytes`, `WriterLimitBytes` (video is dropped from there on), and the bools `FileFailed` and `SyncFailed` (a power cut may lose data). |
+| `DeviceStatus` | `TNs` (when it was read), `FreeStorageBytes` (where the file is), `BatteryPercent`, `BatteryTemperatureDegC`, `Plugged` (Android's: 0 no, 1 charger, 2 USB), `ThermalStatus` (Android's `PowerManager`: 0 none to 6 shutdown). NaN or -1 where the device did not say. |
 | `LiveFrameStats` | `FramesIn`, `FramesPublished`, `FramesSkipped` (the app held every other slot), `FramesUnmatched` (no capture result came), `ReaderFailed` (the reader broke or did not open: no new frame comes until a resume opens it again). |
 
 ## Permissions and consent

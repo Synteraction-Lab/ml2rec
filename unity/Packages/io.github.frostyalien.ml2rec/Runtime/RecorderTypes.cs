@@ -94,6 +94,27 @@ namespace Ml2Rec
         }
     }
 
+    /// <summary>
+    /// What the device said last, from Recorder.TryGetDeviceStatus; the device_status stream reads it every 5 s.
+    /// NaN or -1 where the device did not say.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DeviceStatus
+    {
+        /// <summary>When it was read, on CLOCK_MONOTONIC.</summary>
+        public long TNs;
+        /// <summary>Free bytes where the file is.</summary>
+        public long FreeStorageBytes;
+        /// <summary>From 0 to 100.</summary>
+        public float BatteryPercent;
+        /// <summary>In degrees Celsius.</summary>
+        public float BatteryTemperatureDegC;
+        /// <summary>Android's BatteryManager: 0 not plugged in, 1 a charger, 2 USB.</summary>
+        public int Plugged;
+        /// <summary>Android's PowerManager thermal status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown.</summary>
+        public int ThermalStatus;
+    }
+
     /// <summary>What became of the live frames since the start, from Recorder.TryGetLiveFrameStats.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LiveFrameStats

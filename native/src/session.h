@@ -85,6 +85,7 @@ class Session {
   int streamLabel(int32_t stream, char* out, uint32_t capacity) const;
   int stats(int32_t stream, ml2rec_stream_stats* out);
   int health(ml2rec_health* out);
+  int deviceStatus(ml2rec_device_status* out);
   int latestGaze(ml2rec_gaze_sample* out);
   int gazeAt(int64_t tNs, ml2rec_gaze_sample* out);
   // Any thread. ML2REC_ERR_UNSUPPORTED without live frames.
@@ -137,6 +138,7 @@ class Session {
   EventStream* events_ = nullptr;
   StatsStream* stats_ = nullptr;
   const GazeRing* gaze_ = nullptr;
+  const DeviceStatusStream* deviceStatus_ = nullptr;
   VideoStream* liveVideo_ = nullptr;  // the stream with live frames
   float lastWriteFrameMs_ = layout::kNaNf;
   std::atomic<int64_t> closeBoundNs_{kCameraCloseBoundNs};

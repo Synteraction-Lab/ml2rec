@@ -58,6 +58,39 @@ TEST_F(DeviceStatusTest, IsReadAtTheStartAndEveryFiveSeconds) {
   EXPECT_EQ(fake_device_status::reads, 4);
 }
 
+TEST_F(DeviceStatusTest, TheLastReadCanBeAskedForWhileRecording) {
+  create(test_config::Config().stream("device_status"));
+  fake_device_status::reads = 0;
+  ml2rec_device_status status{};
+  EXPECT_EQ(ml2rec_session_get_device_status(s_, &status), ML2REC_ERR_STATE);
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(1);
+  ASSERT_EQ(ml2rec_session_get_device_status(s_, &status), ML2REC_OK);
+  EXPECT_EQ(status.battery_percent, 90.0f);
+  EXPECT_EQ(status.battery_temperature_deg_c, 30.5f);
+  EXPECT_EQ(status.plugged, 2);
+  EXPECT_EQ(status.thermal_status, 1);
+  EXPECT_GT(status.free_storage_bytes, 0);
+  const int64_t first = status.t_ns;
+  clock_.advanceMs(5000);
+  ASSERT_EQ(ml2rec_session_get_device_status(s_, &status), ML2REC_OK);
+  EXPECT_EQ(status.battery_percent, 89.0f);
+  EXPECT_NEAR(static_cast<double>(status.t_ns - first) * 1e-9, 5.0, 0.01);
+  EXPECT_EQ(fake_device_status::reads, 2);
+  EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_get_device_status(s_, &status), ML2REC_ERR_STATE);
+  ml2rec_session_destroy(s_);
+  s_ = nullptr;
+}
+
+TEST_F(DeviceStatusTest, CannotBeAskedForWhenNotRecorded) {
+  create(test_config::Config().stream("events"));
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  ml2rec_device_status status{};
+  EXPECT_EQ(ml2rec_session_get_device_status(s_, &status), ML2REC_ERR_UNSUPPORTED);
+  stop();
+}
+
 TEST_F(DeviceStatusTest, PreflightRefusesStartWhenFreeStorageIsLow) {
   const fake_device_status::Reset reset;
   create(test_config::Config().stream("device_status"));

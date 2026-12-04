@@ -593,8 +593,18 @@ DeviceStatusStream::DeviceStatusStream()
 
 void DeviceStatusStream::join(StreamHost& host) {
   host.ticked.push_back(this);
+  host.deviceStatus = this;
   path_ = host.path;
   onStatus_ = host.onDeviceStatus;
+}
+
+bool DeviceStatusStream::latest(ml2rec_device_status* out) const {
+  const std::lock_guard<std::mutex> lock(latestMutex_);
+  if (!read_) {
+    return false;
+  }
+  *out = latest_;
+  return true;
 }
 
 void DeviceStatusStream::tick(When) {
@@ -615,6 +625,16 @@ void DeviceStatusStream::tick(When) {
   data_.dimmerLevel.set(s.dimmerLevel);
   data_.freeStorageBytes.set(freeBytes);
   writeData(tNs, data_);
+  {
+    const std::lock_guard<std::mutex> lock(latestMutex_);
+    latest_.t_ns = tNs;
+    latest_.free_storage_bytes = freeBytes;
+    latest_.battery_percent = s.batteryPercent;
+    latest_.battery_temperature_deg_c = s.batteryTemperatureDegC;
+    latest_.plugged = s.plugged;
+    latest_.thermal_status = s.thermalStatus;
+    read_ = true;
+  }
   if (onStatus_) {
     onStatus_(s.thermalStatus, freeBytes);
   }
