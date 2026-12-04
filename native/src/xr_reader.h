@@ -126,10 +126,11 @@ class XrReader {
 
   // The latest predicted display time from xrWaitFrame, as XrTime and as t_ns; 0 if unknown.
   void predictedDisplayTime(int64_t* xrTime, int64_t* tNs) const;
-  // Calls nothing in the runtime: the conversion is the one of the last monotonicNsToXrTime(). 0 if there
-  // was none.
+  // Calls nothing in the runtime: uses the offset cached by the latest time conversion. 0 if none.
   int64_t cachedMonotonicNs(int64_t xrTime) const;
-  // Returns 0 when no conversion is available.
+  // Returns 0 when no conversion is available; refreshes the cached offset.
+  int64_t xrTimeToMonotonicNs(int64_t xrTime);
+  // Returns 0 when no conversion is available; refreshes the cached offset.
   int64_t monotonicNsToXrTime(int64_t tNs);
 
   // Counts the OpenXR instances and sessions. Take it before the times a read uses: a read for a

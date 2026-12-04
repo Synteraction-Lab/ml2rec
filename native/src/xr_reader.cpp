@@ -369,7 +369,14 @@ int64_t XrReader::toMonotonicNs(int64_t xrTime) {
   if (XR_FAILED(x.timeToTimespec(x.instance, xrTime, &ts))) {
     return 0;
   }
-  return timespecToNs(ts);
+  const int64_t monoNs = timespecToNs(ts);
+  xrMinusMonotonicNs_ = xrTime - monoNs;
+  return monoNs;
+}
+
+int64_t XrReader::xrTimeToMonotonicNs(int64_t xrTime) {
+  std::shared_lock<std::shared_mutex> lock(handles_);
+  return toMonotonicNs(xrTime);
 }
 
 int64_t XrReader::monotonicNsToXrTime(int64_t tNs) {

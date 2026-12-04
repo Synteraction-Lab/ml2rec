@@ -542,6 +542,8 @@ void Session::kickStalledWriter() {
 
 void Session::housekeeping() {
   nameThread("ml2rec-maint");
+  // Refresh the cached OpenXR-to-monotonic offset off the caller's thread at session start.
+  XrReader::get().monotonicNsToXrTime(monotonicNs());
   tick(Ticked::When::kStart);
   int64_t dueNs = monotonicNs() + kTickNs;
   while (true) {
@@ -566,6 +568,8 @@ void Session::housekeeping() {
 }
 
 void Session::tickClocks() {
+  // Refresh the cached OpenXR clock offset on pause/resume even when time_XR_TIME is disabled.
+  XrReader::get().monotonicNsToXrTime(monotonicNs());
   for (Ticked*& t : ticked_) {
     if (t == nullptr || dynamic_cast<TimeSyncStream*>(t) == nullptr) continue;
     guardThread("tick", [&] { t->tick(Ticked::When::kRegular); },

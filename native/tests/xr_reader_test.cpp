@@ -83,5 +83,21 @@ TEST(XrReader, SkipsTimeConversionsForRepeatedGazeBehavior) {
   EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 4);
 }
 
+TEST(XrReader, RefreshesCachedOffsetOnReverseConversion) {
+  struct RestoreOffset {
+    ~RestoreOffset() { fake_xr::gXrOffsetNs = fake_xr::kXrOffsetNs; }
+  } restore;
+  fake_xr::install();
+  XrReader& xr = XrReader::get();
+  const int64_t t0 = ml2rec_clock_monotonic_ns();
+  EXPECT_EQ(xr.cachedMonotonicNs(t0 + fake_xr::kXrOffsetNs), t0);
+
+  // Simulate an OpenXR clock offset step (e.g., after suspend) and verify reverse conversion updates cache.
+  const int64_t shiftedOffset = fake_xr::kXrOffsetNs + 12345000000LL;
+  fake_xr::gXrOffsetNs = shiftedOffset;
+  EXPECT_EQ(xr.xrTimeToMonotonicNs(t0 + shiftedOffset), t0);
+  EXPECT_EQ(xr.cachedMonotonicNs(t0 + shiftedOffset), t0);
+}
+
 }  // namespace
 }  // namespace ml2rec

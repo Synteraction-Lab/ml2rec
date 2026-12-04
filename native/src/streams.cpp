@@ -423,7 +423,9 @@ void WorldSpaceStream::update(int64_t nowNs) {
       continue;
     }
     data_.changeXrTimeNs.set(change.changeXrTime);
-    data_.changeTimestampNs.set(xr.cachedMonotonicNs(change.changeXrTime));
+    const int64_t changeMonoNs = xr.xrTimeToMonotonicNs(change.changeXrTime);
+    data_.changeTimestampNs.set(
+        changeMonoNs != 0 ? changeMonoNs : xr.cachedMonotonicNs(change.changeXrTime));
     data_.tNewOldTxyz.set(p3(change.newFromOld.position));
     data_.tNewOldQxyzw.set(q4(change.newFromOld.orientation));
     write(layout::WorldRecordKind::kChange, change.type, change.tNs);
