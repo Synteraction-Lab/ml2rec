@@ -35,7 +35,11 @@ namespace Ml2Rec.Samples
             }
         }
 
-        public static string StreamText(StreamStats stats)
+        /// <summary>
+        /// A stream's row in Details: its rate and counts, with a word for a stream that is dropping (Problems.Dropping), lost
+        /// or failed, so that the lamp's colour is not the only sign.
+        /// </summary>
+        public static string StreamText(StreamStats stats, bool dropping = false)
         {
             string counts = stats.FramesDropped > 0
                 ? FormattableString.Invariant($"{stats.FramesWritten} written, {stats.FramesDropped} dropped")
@@ -43,9 +47,11 @@ namespace Ml2Rec.Samples
             switch (stats.State)
             {
                 case StreamState.Waiting: return "waiting for its first sample";
-                case StreamState.Running: return FormattableString.Invariant($"{stats.RateHz:F0} Hz, {counts}");
-                case StreamState.Lost: return "LOST, " + counts;
-                case StreamState.Failed: return "FAILED, " + counts;
+                case StreamState.Running:
+                    string rate = FormattableString.Invariant($"{stats.RateHz:F0} Hz, ");
+                    return dropping ? rate + "dropping, " + counts : rate + counts;
+                case StreamState.Lost: return "lost, " + counts;
+                case StreamState.Failed: return "failed, " + counts;
                 default: return counts;
             }
         }

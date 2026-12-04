@@ -246,7 +246,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **Style:** under RECORD once a recording is saved, 4 apart: "Saved 12 min 4 s, about 4.2 GB" in Half; the folder's name in Full; and how it went, a problem line with its lamp. All well, the lamp is green and the text Half: "19 streams OK, none dropped", or how many samples were dropped in all. Otherwise the worst problem in its lamp's colour, with how many more streams had problems: red for a file not written to its end or a failed stream, orange for a stream that dropped more than now and then over the whole recording (the Problems Only Rule's measure). Discard and Details sit at the foot below.
 
 ### Stream rows (Details)
-- **Style:** a 10-unit lamp, the stream name in Full (210 wide), its rate and drops in Half, in a row 21 high. The file writer gets the same row below the streams.
+- **Style:** a 10-unit lamp, the stream name in Full (210 wide), its rate and counts in Half, in a row 21 high, with the word for a stream that is dropping, lost or failed, so that the lamp's colour is not the only sign. The file writer gets the same row below the streams.
 - **Before a recording:** the chosen configuration's streams with their lamps unlit, each saying why it is there: "asked for", "in every recording", or "added for" the stream or output that needs it, as the resolver added it.
 - **Scrolling:** the list is as tall as its rows, up to 12, so that Details stays about as tall as Ready; with more, it scrolls. Held on the list, the trigger or a pinch drags it: the list follows the ray up and down. A bar at its right shows where the list is, a 1.5-unit Half line with the part in view as a 3-unit Full bar, and only while the list scrolls.
 

@@ -17,16 +17,17 @@ namespace Ml2Rec.Samples.Tests
         }
 
         [Test]
-        public void AStreamsTextGivesItsRateAndCounts()
+        public void AStreamsTextGivesItsRateCountsAndState()
         {
             var stats = new StreamStats { State = StreamState.Running, RateHz = 29.97f, FramesWritten = 1200 };
             Assert.AreEqual("30 Hz, 1200 written", Lamps.StreamText(stats));
             stats.FramesDropped = 4;
             Assert.AreEqual("30 Hz, 1200 written, 4 dropped", Lamps.StreamText(stats));
+            Assert.AreEqual("30 Hz, dropping, 1200 written, 4 dropped", Lamps.StreamText(stats, true));
             stats.State = StreamState.Lost;
-            Assert.AreEqual("LOST, 1200 written, 4 dropped", Lamps.StreamText(stats));
+            Assert.AreEqual("lost, 1200 written, 4 dropped", Lamps.StreamText(stats));
             stats.State = StreamState.Failed;
-            Assert.AreEqual("FAILED, 1200 written, 4 dropped", Lamps.StreamText(stats));
+            Assert.AreEqual("failed, 1200 written, 4 dropped", Lamps.StreamText(stats));
             stats.State = StreamState.Idle;
             Assert.AreEqual("1200 written, 4 dropped", Lamps.StreamText(stats));
             Assert.AreEqual("waiting for its first sample", Lamps.StreamText(new StreamStats { State = StreamState.Waiting }));

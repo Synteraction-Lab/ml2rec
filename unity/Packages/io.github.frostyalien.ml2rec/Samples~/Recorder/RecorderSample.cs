@@ -343,7 +343,7 @@ namespace Ml2Rec.Samples
             for (int i = 0; i < stats.Length; ++i)
             {
                 bool dropping = Problems.Dropping(droppedLastMinute[i], writtenLastMinute[i]);
-                panel.ShowStream(i, Lamps.ForStream(stats[i].State, dropping), Lamps.StreamText(stats[i]));
+                panel.ShowStream(i, Lamps.ForStream(stats[i].State, dropping), Lamps.StreamText(stats[i], dropping));
             }
             panel.ShowWriter(Lamps.ForWriter(health, recorder.FileFailed), Lamps.WriterText(health, recorder.FileFailed));
             if (panel.CardShown)
