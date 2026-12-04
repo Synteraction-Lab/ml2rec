@@ -113,4 +113,4 @@ Tested on Magic Leap 2 OS 1.12.0, Unity 6000.0.37f1, Magic Leap Unity SDK 2.6.0 
 
 ## License
 
-[Apache License 2.0](LICENSE). The native core builds on [VRS](https://github.com/facebookresearch/vrs) (Apache-2.0). The Magic Leap SDK is not included; install it from Magic Leap.
+[Apache License 2.0](LICENSE). The native core builds on [VRS](https://github.com/facebookresearch/vrs) (Apache-2.0). The recorder sample ships the [Barlow](https://github.com/jpt/barlow) fonts under the SIL Open Font License 1.1 (`Samples~/Recorder/Fonts/OFL.txt`). The Magic Leap SDK is not included; install it from Magic Leap.
