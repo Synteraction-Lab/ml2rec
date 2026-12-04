@@ -391,7 +391,8 @@ The sample reads the controller through the Input System with the bindings
 
 Point the controller or a hand at the panel, and pull the trigger or pinch to press a button. The menu button brings
 the panel in front of you; while the sample is not recording and no controller is tracked, the panel comes back in
-front when it has been out of view for 3 s. A hand next to the controller, as when it holds it, has no ray of its
+front when it has been out of view for 3 s; with the controller tracked, a line in view says that the menu button
+brings it back, until you have used it once. A hand next to the controller, as when it holds it, has no ray of its
 own. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with it), and
 says what each records, what it costs, how long the free storage lasts at its rate and which permissions it asks
 for, with the consent and protocol the recording will carry. While it records, the panel shrinks to a chip with a

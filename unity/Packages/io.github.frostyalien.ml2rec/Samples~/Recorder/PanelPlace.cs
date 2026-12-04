@@ -38,6 +38,12 @@ namespace Ml2Rec.Samples
 
         public bool Pinned => transform.parent == head;
 
+        /// <summary>True from LeftView until the panel is in view again or brought in front.</summary>
+        public bool OutOfView { get; private set; }
+
+        /// <summary>True once the wearer has pressed the controller's menu button.</summary>
+        public bool MenuUsed { get; private set; }
+
         public bool ControllerTracked => controllerTracked.action.IsPressed();
 
         void Awake()
@@ -67,16 +73,22 @@ namespace Ml2Rec.Samples
 
         void Update()
         {
-            if (recenter.action.WasPressedThisFrame()) Recenter();
+            if (recenter.action.WasPressedThisFrame())
+            {
+                MenuUsed = true;
+                Recenter();
+            }
             double now = Time.realtimeSinceStartupAsDouble;
             var rect = (RectTransform)transform;
             if (Pinned || InView(head.position, head.forward, rect.TransformPoint(rect.rect.center), viewDegrees))
             {
                 seen = now;
+                OutOfView = false;
             }
             else if (now - seen > leftViewAfterS)
             {
                 seen = now;
+                OutOfView = true;
                 LeftView?.Invoke();
             }
         }
@@ -101,6 +113,7 @@ namespace Ml2Rec.Samples
             Pose pose = InFront(head.position, head.forward, distance, topAboveEyes);
             transform.SetPositionAndRotation(pose.position, pose.rotation);
             seen = Time.realtimeSinceStartupAsDouble;
+            OutOfView = false;
             Recentered?.Invoke();
         }
 

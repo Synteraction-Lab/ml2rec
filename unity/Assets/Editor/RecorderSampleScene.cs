@@ -250,6 +250,16 @@ namespace Ml2Rec
             Set(performance, "battery", battery);
             card.gameObject.SetActive(false);
 
+            // While the open panel is out of view and the menu button has not been used yet, a line pinned to the view says
+            // how to bring the panel back: about 11 degrees below the middle of the view, within about 8 degrees either side.
+            RectTransform menuHint = NewCanvas("Menu Hint", head.transform, new Vector3(0, -0.21f, 1.1f));
+            menuHint.localRotation = Quaternion.LookRotation(menuHint.localPosition);
+            Group<VerticalLayoutGroup>(menuHint, Pad(0, 0), 0, TextAnchor.MiddleCenter);
+            var hintFitter = menuHint.gameObject.AddComponent<ContentSizeFitter>();
+            hintFitter.horizontalFit = hintFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            Label(menuHint, "Text", body, LineSize, Palette.Full, "Press the menu button to bring the panel back", TextAnchor.MiddleCenter);
+            menuHint.gameObject.SetActive(false);
+
             // The controller points with its pointer pose and presses with the trigger; each hand, through OpenXR's Hand
             // Interaction Profile, points with its aim pose and presses with a pinch.
             RayPointer controller = Pointer(origin, panel, line, "Controller", "<MagicLeapController>", "trigger");
@@ -299,6 +309,7 @@ namespace Ml2Rec
             Set(view, "back", back);
             Set(view, "cardToggles", readyCardToggle, detailsCardToggle);
             Set(view, "card", performance);
+            Set(view, "menuHint", menuHint.gameObject);
             var sample = panel.gameObject.AddComponent<RecorderSample>();
             Set(sample, "configs", example);
 

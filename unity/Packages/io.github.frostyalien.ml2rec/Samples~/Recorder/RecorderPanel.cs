@@ -75,6 +75,10 @@ namespace Ml2Rec.Samples
         [SerializeField] Text session;
         [SerializeField] Button back;
 
+        [Header("Menu hint")]
+        [Tooltip("Pinned below the middle of the view while the open panel is out of view, until the menu button has been used: says that it brings the panel back.")]
+        [SerializeField] GameObject menuHint;
+
         [Header("Performance")]
         [Tooltip("Turn the performance card on and off, on the ready view and in Details: Buttons with a child Text.")]
         [SerializeField] Button[] cardToggles;
@@ -143,6 +147,10 @@ namespace Ml2Rec.Samples
         void Update()
         {
             if (discardAsked && Time.realtimeSinceStartupAsDouble - discardAskedAt > DiscardSeconds) AskDiscard(false);
+            // With the controller tracked, a panel left behind stays there for the menu button to bring back; a wearer who
+            // has not used it yet is told so. While recording, the chip stays in view instead.
+            bool hint = !isRecording && place.OutOfView && !place.MenuUsed;
+            if (menuHint.activeSelf != hint) menuHint.SetActive(hint);
         }
 
         void PressDiscard()
