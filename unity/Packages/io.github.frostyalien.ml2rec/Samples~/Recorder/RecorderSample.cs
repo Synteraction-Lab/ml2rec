@@ -43,9 +43,10 @@ namespace Ml2Rec.Samples
         // What Look reads of the recording's streams; made when it starts, so that looking allocates little.
         string[] labels = Array.Empty<string>();
         StreamStats[] stats = Array.Empty<StreamStats>();
-        // Each stream's dropped samples, then the bytes written.
+        // Each stream's dropped samples, then each stream's written samples, then the bytes written.
         double[] counters = Array.Empty<double>();
         double[] droppedLastMinute = Array.Empty<double>();
+        double[] writtenLastMinute = Array.Empty<double>();
         MinuteWindow window;
         readonly List<Problem> problems = new List<Problem>();
         double bytesWritten;
@@ -221,8 +222,9 @@ namespace Ml2Rec.Samples
             labels = new string[recorder.StreamCount];
             for (int i = 0; i < labels.Length; ++i) labels[i] = recorder.GetLabel(i);
             stats = new StreamStats[labels.Length];
-            counters = new double[labels.Length + 1];
+            counters = new double[2 * labels.Length + 1];
             droppedLastMinute = new double[labels.Length];
+            writtenLastMinute = new double[labels.Length];
             window = new MinuteWindow(counters.Length);
             estimatedBytesPerSecond = config.BytesPerSecond;
             // The card's frame rate and main-thread time go on across the start, to show what recording costs the app.
@@ -283,6 +285,8 @@ namespace Ml2Rec.Samples
             panel.ShowSession(SessionText());
         }
 
+        int BytesCounter => 2 * stats.Length;
+
         // Twice a second: each stream's counters, how far the file's writer is behind and what the device says. While
         // recording, the panel shows only what is wrong; Details shows all of it.
         void Look()
@@ -292,21 +296,30 @@ namespace Ml2Rec.Samples
             {
                 stats[i] = recorder.GetStats(i);
                 counters[i] = stats[i].FramesDropped;
+                counters[stats.Length + i] = stats[i].FramesWritten;
                 bytesWritten += stats[i].BytesWritten;
             }
             double now = Time.realtimeSinceStartupAsDouble;
-            int bytes = stats.Length;
+            int bytes = BytesCounter;
             counters[bytes] = bytesWritten;
             bool stepped = window.Add(now, counters);
-            for (int i = 0; i < stats.Length; ++i) droppedLastMinute[i] = window.Change(i);
+            for (int i = 0; i < stats.Length; ++i)
+            {
+                droppedLastMinute[i] = window.Change(i);
+                writtenLastMinute[i] = window.Change(stats.Length + i);
+            }
             double bytesPerSecond = window.Seconds > 0 ? window.Change(bytes) / window.Seconds : 0;
             Health? health = recorder.TryGetHealth(out Health h) ? h : (Health?)null;
             DeviceStatus? device = recorder.TryGetDeviceStatus(out DeviceStatus d) ? d : (DeviceStatus?)null;
 
-            int ok = Problems.Find(labels, stats, droppedLastMinute, health, recorder.FileFailed, device, bytesPerSecond, problems, out int starting);
+            int ok = Problems.Find(labels, stats, droppedLastMinute, writtenLastMinute, now - startedAt, health, recorder.FileFailed, device,
+                bytesPerSecond, problems, out int starting);
             panel.ShowHealth(problems, ok, starting, Readout.Size(bytesWritten) + " · " + recordedName);
             for (int i = 0; i < stats.Length; ++i)
-                panel.ShowStream(i, Lamps.ForStream(stats[i].State, (ulong)droppedLastMinute[i]), Lamps.StreamText(stats[i]));
+            {
+                bool dropping = Problems.Dropping(droppedLastMinute[i], writtenLastMinute[i]);
+                panel.ShowStream(i, Lamps.ForStream(stats[i].State, dropping), Lamps.StreamText(stats[i]));
+            }
             panel.ShowWriter(Lamps.ForWriter(health, recorder.FileFailed), Lamps.WriterText(health, recorder.FileFailed));
             if (panel.CardShown)
                 ShowCard(now, stepped, health, device, bytesPerSecond);
@@ -362,7 +375,7 @@ namespace Ml2Rec.Samples
             card.ShowRecorder(writeFrameMs);
             card.ShowHeap((long)heap[0], heapWindow.Seconds >= 10 ? heapWindow.Change(0) / heapWindow.Seconds * 60 : double.NaN);
             if (recorder == null) return;
-            if (stepped && window.LastStepSeconds > 0) dataRates.Add((float)(window.LastStep(stats.Length) / window.LastStepSeconds));
+            if (stepped && window.LastStepSeconds > 0) dataRates.Add((float)(window.LastStep(BytesCounter) / window.LastStepSeconds));
             card.ShowDataRate(dataRates, estimatedBytesPerSecond);
             card.ShowWriter(health, recorder.FileFailed);
             double dropped = 0;

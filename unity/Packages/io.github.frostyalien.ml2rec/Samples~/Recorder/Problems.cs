@@ -16,14 +16,28 @@ namespace Ml2Rec.Samples
         }
     }
 
-    /// <summary>What is wrong with a recording, worst first. While recording, the panel shows only this.</summary>
+    /// <summary>
+    /// What is wrong with a recording, worst first: what needs the wearer's notice, not what is normal in a recording,
+    /// such as a sample dropped now and then. While recording, the chip and the panel show only this.
+    /// </summary>
     public static class Problems
     {
         /// <summary>
-        /// Android's thermal status from which the headset is hot (moderate) and too hot (critical). The recorder warns
-        /// in the file from moderate and stops at emergency.
+        /// Android's thermal status from which the headset is hot (severe, from which Android says throttling largely
+        /// affects the device) and too hot (critical). The recorder warns in the file from moderate and stops at emergency.
         /// </summary>
-        public const int Hot = 2, TooHot = 4;
+        public const int Hot = 3, TooHot = 4;
+
+        /// <summary>
+        /// A stream is dropping, rather than dropping a sample now and then, once it has dropped at least this share of
+        /// its samples in about the last minute, and at least DroppingLeast of them.
+        /// </summary>
+        public const double DroppingShare = 0.01;
+
+        public const double DroppingLeast = 5;
+
+        /// <summary>A stream still waiting for its first sample this long after the start has not started.</summary>
+        public const double StartSeconds = 10;
 
         /// <summary>Free storage that is low: the recorder warns below 512 MB and stops below 128 MB.</summary>
         public const long LowStorageBytes = 512L << 20;
@@ -31,15 +45,19 @@ namespace Ml2Rec.Samples
         /// <summary>Storage that fills within this many seconds at the rate written is low too.</summary>
         public const double LowStorageSeconds = 15 * 60;
 
-        const double Megabyte = 1024 * 1024;
+        /// <summary>Whether a stream that dropped and wrote so many samples lately is dropping, not just now and then.</summary>
+        public static bool Dropping(double dropped, double written) =>
+            dropped >= DroppingLeast && dropped >= DroppingShare * (dropped + written);
 
         /// <summary>
         /// Fills found with the problems, the red ones first, and returns how many streams have none. droppedLastMinute
-        /// holds what each stream dropped in about the last minute; health and device are null when not known.
-        /// starting is how many streams wait for their first sample.
+        /// and writtenLastMinute hold what each stream dropped and wrote in about the last minute, and recordedSeconds is
+        /// how long the recording has run; health and device are null when not known. starting is how many streams wait
+        /// for their first sample, as they do for a while after the start.
         /// </summary>
         public static int Find(IReadOnlyList<string> labels, IReadOnlyList<StreamStats> stats, IReadOnlyList<double> droppedLastMinute,
-            Health? health, bool fileFailed, DeviceStatus? device, double bytesPerSecond, List<Problem> found, out int starting)
+            IReadOnlyList<double> writtenLastMinute, double recordedSeconds, Health? health, bool fileFailed, DeviceStatus? device,
+            double bytesPerSecond, List<Problem> found, out int starting)
         {
             found.Clear();
             int red = 0, ok = 0;
@@ -63,23 +81,21 @@ namespace Ml2Rec.Samples
                         Add(Lamp.Orange, labels[i] + " lost: no samples for 2 s or more");
                         break;
                     case StreamState.Waiting:
-                        ++starting;
+                        if (recordedSeconds >= StartSeconds) Add(Lamp.Orange, labels[i] + " has not started");
+                        else ++starting;
                         break;
                     case StreamState.Running:
-                        if (droppedLastMinute[i] > 0)
-                            Add(Lamp.Orange, FormattableString.Invariant($"{labels[i]} dropped {droppedLastMinute[i]:F0} in the last minute"));
+                        double dropped = droppedLastMinute[i], share = dropped / (dropped + writtenLastMinute[i]);
+                        if (Dropping(dropped, writtenLastMinute[i]))
+                            Add(Lamp.Orange, FormattableString.Invariant($"{labels[i]} dropped {share * 100:F0}% of its samples in the last minute"));
                         else
                             ++ok;
                         break;
                 }
             }
-            if (health is Health h && h.WriterLimitBytes > 0)
-            {
-                if (h.WriterBacklogBytes >= h.WriterLimitBytes)
-                    Add(Lamp.Red, "The writer is behind: video is dropped");
-                else if (h.WriterBacklogBytes * 2 >= h.WriterLimitBytes)
-                    Add(Lamp.Orange, FormattableString.Invariant($"The writer is behind: {h.WriterBacklogBytes / Megabyte:F0} of {h.WriterLimitBytes / Megabyte:F0} MB"));
-            }
+            // A writer that falls behind and catches up is normal; Details shows how far behind it is.
+            if (health is Health h && h.WriterLimitBytes > 0 && h.WriterBacklogBytes >= h.WriterLimitBytes)
+                Add(Lamp.Red, "The writer is behind: video is dropped");
             if (health?.SyncFailed == true) Add(Lamp.Orange, "A sync to the disk failed: a power cut may lose data");
             if (device is DeviceStatus d)
             {

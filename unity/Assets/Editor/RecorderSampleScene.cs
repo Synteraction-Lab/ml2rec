@@ -32,7 +32,7 @@ namespace Ml2Rec
         const int Px = 4;
 
         static Font body, control, figures, signs;
-        static Sprite frame, fill, pill, pillFill, disc, ticks;
+        static Sprite frame, fill, pill, pillFill, disc;
 
         [MenuItem("ml2rec/Create recorder sample scene")]
         public static void Create()
@@ -172,35 +172,24 @@ namespace Ml2Rec
             Spacer(detailsFoot);
             Button detailsCardToggle = Link(detailsFoot, "Show performance");
 
-            // The chip that the panel shrinks to while recording: a clock whose ring lights up to the second.
-            // Pressed, it opens the panel in front of the wearer.
-            RectTransform chip = Row(panel, "Chip", 14, TextAnchor.MiddleLeft, new RectOffset(10, 24, 10, 10));
+            // The chip that the panel shrinks to while recording: a red dot and the time, then how many problems, in the
+            // worst one's colour, only while there are any. Pressed, it opens the panel in front of the wearer.
+            RectTransform chip = Row(panel, "Chip", 12, TextAnchor.MiddleLeft, new RectOffset(18, 24, 0, 0));
+            Fixed(chip, -1, 56);
             Control(chip, pill, Palette.Half, pillFill);
-            RectTransform clock = Node(chip, "Clock");
-            Fixed(clock, 56, 56);
-            Stretch(Picture(clock, "Ticks", ticks, Palette.Half, 56));
-            Image secondsLit = Picture(clock, "Ticks Lit", ticks, Palette.Red, 56);
-            Stretch(secondsLit);
-            secondsLit.type = Image.Type.Filled;
-            secondsLit.fillMethod = Image.FillMethod.Radial360;
-            secondsLit.fillOrigin = (int)Image.Origin360.Top;
-            secondsLit.fillClockwise = true;
-            secondsLit.fillAmount = 0;
-            Image centre = Picture(clock, "Centre", disc, Palette.Red, 24);
-            Stretch(centre, 16);
-            // The time and the word keep slots of fixed width, so that the chip keeps its size and nothing in it moves.
+            Picture(chip, "Dot", disc, Palette.Red, 20);
+            // The time keeps a slot of fixed width, so that the chip does not move as it changes.
             RectTransform timeSlot = Row(chip, "Time Slot", 0, TextAnchor.MiddleCenter);
             Fixed(timeSlot, 3.06f * 34, 1.2f * 34);
             ClockFace chipClock = Clock(timeSlot, "Time", figures, 34);
-            Image chipLamp = Picture(chip, "Lamp", disc, Palette.Green, 12);
-            Text chipWord = Label(chip, "Word", figures, 19, Palette.Full, "OK");
-            Fixed(chipWord, 96);
+            Text chipWord = Label(chip, "Word", figures, 19, Palette.Full, "");
+            chipWord.gameObject.SetActive(false);
 
-            // While recording, the chip is the recording's sign, pinned at the top left of the view: its top edge about
-            // 16 degrees up and its middle about 9 degrees left.
+            // While recording, the chip is the recording's sign, pinned at the top left of the view: its top left corner
+            // about 14 degrees left and 16 degrees up.
             var place = panel.gameObject.AddComponent<PanelPlace>();
             Set(place, "head", head.transform);
-            Set(place, "pinnedPlace", new Vector3(-0.17f, 0.32f, 1.1f));
+            Set(place, "pinnedPlace", new Vector3(-0.28f, 0.32f, 1.1f));
 
             // The performance card, for developers, pinned to the view at the top right as a child of the head: its right
             // edge about 15 degrees right, its top level with the chip's, about 16 degrees up, and its foot about 6.5
@@ -273,8 +262,6 @@ namespace Ml2Rec
             Set(view, "readyDiscard", readyDiscard);
             Set(view, "readyDetails", readyDetails);
             Set(view, "clocks", chipClock, recordingClock);
-            Set(view, "secondsLit", secondsLit);
-            Set(view, "chipLamp", chipLamp);
             Set(view, "chipWord", chipWord);
             Set(view, "sizeAndPreset", sizeAndPreset);
             Set(view, "problemRows", problemRows);
@@ -368,22 +355,18 @@ namespace Ml2Rec
             int box = 2 * ((int)corner + 2) + 2;
             Draw(folder + "/Frame.png", box, (x, y) => Band(Box(x, y, box, corner), stroke));
             Draw(folder + "/Fill.png", box, (x, y) => Inside(Box(x, y, box, corner)));
-            // The chip's outline, 76 units high with round ends.
-            const float end = 37.5f * Px;
+            // The chip's outline, 56 units high with round ends.
+            const float end = 27.5f * Px;
             int ends = 2 * ((int)end + 1) + 2;
             Draw(folder + "/Pill.png", ends, (x, y) => Band(Box(x, y, ends, end), stroke));
             Draw(folder + "/Pill Fill.png", ends, (x, y) => Inside(Box(x, y, ends, end)));
             Draw(folder + "/Disc.png", 64, (x, y) => Inside(Vector2.Distance(new Vector2(x, y), new Vector2(32, 32)) - 31));
-            // 60 ticks, the first at the top, on a ring from 23.5 to 27 units out: the chip's clock, 56 units across.
-            int clock = 56 * Px;
-            Draw(folder + "/Ticks.png", clock, (x, y) => Tick(x - clock / 2f, y - clock / 2f, 23.5f * Px, 27 * Px, 0.8f * Px));
             AssetDatabase.Refresh();
             frame = Import(folder + "/Frame.png", (int)corner + 2);
             fill = Import(folder + "/Fill.png", (int)corner + 2);
             pill = Import(folder + "/Pill.png", (int)end + 1);
             pillFill = Import(folder + "/Pill Fill.png", (int)end + 1);
             disc = Import(folder + "/Disc.png", 0);
-            ticks = Import(folder + "/Ticks.png", 0);
         }
 
         // Writes a size x size picture whose alpha is coverage at each pixel's centre.
@@ -428,16 +411,6 @@ namespace Ml2Rec
 
         // A band of the given width just inside the edge.
         static float Band(float distance, float width) => Mathf.Clamp01(0.5f - distance) * Mathf.Clamp01(0.5f + distance + width);
-
-        static float Tick(float x, float y, float inner, float outer, float halfWidth)
-        {
-            float r = Mathf.Sqrt(x * x + y * y);
-            float ring = Mathf.Clamp01(0.5f - (r - outer)) * Mathf.Clamp01(0.5f + (r - inner));
-            // Clockwise from the top, as Image's Radial360 fill from Origin360.Top goes.
-            float degrees = Mathf.Atan2(x, y) * Mathf.Rad2Deg;
-            float across = Mathf.Abs(degrees - Mathf.Round(degrees / 6) * 6) * Mathf.Deg2Rad * r;
-            return ring * Mathf.Clamp01(0.5f - (across - halfWidth));
-        }
 
         // ---- Layout -------------------------------------------------------------------------------------------
 

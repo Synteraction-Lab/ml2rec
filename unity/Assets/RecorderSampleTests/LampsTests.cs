@@ -4,16 +4,16 @@ namespace Ml2Rec.Samples.Tests
 {
     public class LampsTests
     {
-        [TestCase(StreamState.Idle, 0ul, Lamp.Off)]
-        [TestCase(StreamState.Waiting, 0ul, Lamp.Waiting)]
-        [TestCase(StreamState.Running, 0ul, Lamp.Green)]
-        [TestCase(StreamState.Running, 3ul, Lamp.Orange)]
-        [TestCase(StreamState.Lost, 0ul, Lamp.Orange)]
-        [TestCase(StreamState.Failed, 0ul, Lamp.Red)]
-        [TestCase(StreamState.Failed, 3ul, Lamp.Red)]
-        public void AStreamsLampFollowsItsStateAndItsNewDrops(StreamState state, ulong droppedSince, Lamp expected)
+        [TestCase(StreamState.Idle, false, Lamp.Off)]
+        [TestCase(StreamState.Waiting, false, Lamp.Waiting)]
+        [TestCase(StreamState.Running, false, Lamp.Green)]
+        [TestCase(StreamState.Running, true, Lamp.Orange)]
+        [TestCase(StreamState.Lost, false, Lamp.Orange)]
+        [TestCase(StreamState.Failed, false, Lamp.Red)]
+        [TestCase(StreamState.Failed, true, Lamp.Red)]
+        public void AStreamsLampFollowsItsStateAndWhetherItIsDropping(StreamState state, bool dropping, Lamp expected)
         {
-            Assert.AreEqual(expected, Lamps.ForStream(state, droppedSince));
+            Assert.AreEqual(expected, Lamps.ForStream(state, dropping));
         }
 
         [Test]

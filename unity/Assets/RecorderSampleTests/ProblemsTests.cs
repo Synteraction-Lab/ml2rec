@@ -18,9 +18,13 @@ namespace Ml2Rec.Samples.Tests
 
         readonly List<Problem> found = new List<Problem>();
 
-        int Find(StreamStats[] stats, double[] dropped = null, Health? health = null, bool fileFailed = false, DeviceStatus? device = null,
-            double bytesPerSecond = 0) =>
-            Problems.Find(Labels, stats, dropped ?? new double[stats.Length], health, fileFailed, device, bytesPerSecond, found, out _);
+        // A minute of a stream at 30 Hz.
+        static double[] Written() => new double[] { 1800, 1800, 1800 };
+
+        int Find(StreamStats[] stats, double[] dropped = null, double recordedSeconds = 60, Health? health = null, bool fileFailed = false,
+            DeviceStatus? device = null, double bytesPerSecond = 0) =>
+            Problems.Find(Labels, stats, dropped ?? new double[stats.Length], Written(), recordedSeconds, health, fileFailed, device, bytesPerSecond,
+                found, out _);
 
         static DeviceStatus Device(int thermal = 1, long freeBytes = 100L << 30) =>
             new DeviceStatus { ThermalStatus = thermal, FreeStorageBytes = freeBytes };
@@ -33,13 +37,29 @@ namespace Ml2Rec.Samples.Tests
             Assert.AreEqual("3 streams OK", Problems.Summary(3, 0, false));
         }
 
-        [Test]
-        public void DropsInTheLastMinuteAreAProblem()
+        [TestCase(4, 100, false)]
+        [TestCase(18, 1800, false)]
+        [TestCase(19, 1800, true)]
+        [TestCase(5, 100, true)]
+        public void AStreamIsDroppingFromAPercentOfItsSamplesAndFiveOfThem(double dropped, double written, bool expected)
         {
-            Assert.AreEqual(2, Find(Running(), new double[] { 12, 0, 0 }));
+            Assert.AreEqual(expected, Problems.Dropping(dropped, written));
+        }
+
+        [Test]
+        public void ASampleDroppedNowAndThenIsNotAProblem()
+        {
+            Assert.AreEqual(3, Find(Running(), new double[] { 12, 0, 0 }));
+            Assert.IsEmpty(found);
+        }
+
+        [Test]
+        public void AStreamThatIsDroppingIsAProblem()
+        {
+            Assert.AreEqual(2, Find(Running(), new double[] { 54, 0, 0 }));
             Assert.AreEqual(1, found.Count);
             Assert.AreEqual(Lamp.Orange, found[0].Lamp);
-            Assert.AreEqual("rgb_mr dropped 12 in the last minute", found[0].Text);
+            Assert.AreEqual("rgb_mr dropped 3% of its samples in the last minute", found[0].Text);
             Assert.AreEqual("2 other streams OK", Problems.Summary(2, 0, true));
         }
 
@@ -61,7 +81,7 @@ namespace Ml2Rec.Samples.Tests
         {
             StreamStats[] stats = Running();
             stats[1].State = StreamState.Waiting;
-            Assert.AreEqual(2, Problems.Find(Labels, stats, new double[3], null, false, null, 0, found, out int starting));
+            Assert.AreEqual(2, Problems.Find(Labels, stats, new double[3], new double[3], 2, null, false, null, 0, found, out int starting));
             Assert.AreEqual(1, starting);
             Assert.IsEmpty(found);
             Assert.AreEqual("2 streams OK, 1 starting", Problems.Summary(2, 1, false));
@@ -69,22 +89,32 @@ namespace Ml2Rec.Samples.Tests
         }
 
         [Test]
-        public void TheWriterFallingBehindIsAmberThenRed()
+        public void AStreamStillWaitingTenSecondsInHasNotStarted()
+        {
+            StreamStats[] stats = Running();
+            stats[1].State = StreamState.Waiting;
+            Assert.AreEqual(2, Find(stats, recordedSeconds: 10));
+            Assert.AreEqual(Lamp.Orange, found[0].Lamp);
+            Assert.AreEqual("eye_gaze has not started", found[0].Text);
+        }
+
+        [Test]
+        public void TheWriterIsAProblemOnlyOnceVideoIsDropped()
         {
             Find(Running(), health: new Health { WriterBacklogBytes = 130 * Megabyte, WriterLimitBytes = 256 * Megabyte });
-            Assert.AreEqual(Lamp.Orange, found[0].Lamp);
-            Assert.AreEqual("The writer is behind: 130 of 256 MB", found[0].Text);
+            Assert.IsEmpty(found);
             Find(Running(), health: new Health { WriterBacklogBytes = 256 * Megabyte, WriterLimitBytes = 256 * Megabyte });
             Assert.AreEqual(Lamp.Red, found[0].Lamp);
+            Assert.AreEqual("The writer is behind: video is dropped", found[0].Text);
             Find(Running(), health: new Health { WriterLimitBytes = 256 * Megabyte, SyncFailed = true });
             StringAssert.StartsWith("A sync to the disk failed", found[0].Text);
         }
 
         [TestCase(1, null)]
-        [TestCase(2, Lamp.Orange)]
+        [TestCase(2, null)]
         [TestCase(3, Lamp.Orange)]
         [TestCase(4, Lamp.Red)]
-        public void TheHeadsetIsHotFromModerate(int thermal, Lamp? expected)
+        public void TheHeadsetIsHotFromSevere(int thermal, Lamp? expected)
         {
             Find(Running(), device: Device(thermal));
             if (expected == null)

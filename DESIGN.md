@@ -114,8 +114,8 @@ components:
     textColor: "{colors.full}"
     typography: "{typography.clock}"
     rounded: "{rounded.pill}"
-    padding: "10px 24px 10px 10px"
-    height: "76px"
+    padding: "0 24px 0 18px"
+    height: "56px"
   card:
     rounded: "{rounded.corner}"
     padding: "10px 14px"
@@ -146,15 +146,15 @@ All sizes here are canvas units, written as px. The canvas scale is 0.000768 m p
 Two levels of white and three lamp colours, on a background that does not exist.
 
 ### Primary
-- **Tally Red** (tally-red): the REC sign's lit fill, the RECORD button's lamp, the chip's clock ring and centre, and red health lamps (a failed stream, a failed write, a full writer backlog).
+- **Tally Red** (tally-red): the REC sign's lit fill, the RECORD button's lamp, the chip's dot, and red health lamps (a failed stream, a failed write, a full writer backlog, a headset too hot).
 
 ### Secondary
-- **Amber** (amber): orange health lamps (dropped samples, a lost stream, a failed sync, a writer half full), warnings and problem messages, the card's recorder value when it is over budget, the dashed budget line and over-budget bars in the card's recorder graph.
-- **Green** (green): healthy lamps: a running stream, the chip's lamp when all is OK, the "other streams OK" line.
+- **Amber** (amber): orange health lamps (a stream that is dropping, lost or has not started, a failed sync, a hot headset, low storage), warnings and problem messages, the card's recorder value when it is over budget, the dashed budget line and over-budget bars in the card's recorder graph.
+- **Green** (green): healthy lamps: a running stream, the "other streams OK" line.
 
 ### Neutral
 - **Full** (full): what is read or acted on: the brand, the chosen preset, button words and outlines of usable controls, links and their underlines, the clock, stream names, card values, the pointer dot.
-- **Half** (half): context: the panel's and the card's outlines, the READY sign, unchosen presets, facts and messages, stream details, card names, graph bars, the chip's unlit ticks and outline, a stream that is waiting.
+- **Half** (half): context: the panel's and the card's outlines, the READY sign, unchosen presets, facts and messages, stream details, card names, graph bars, the chip's outline, a stream that is waiting.
 - **Unlit** (unlit): a lamp that is off. Nothing else.
 
 ### Named Rules
@@ -162,7 +162,7 @@ Two levels of white and three lamp colours, on a background that does not exist.
 
 **The Two Levels Rule.** Text and outlines are Full or Half. Full is what to read or press; Half is context. A control that cannot be used is dimmed as a whole to 30%.
 
-**The Lamp Colour Rule.** Green, amber and red mean health and appear on lamps and on the text of the problem they light. A problem line takes its lamp's colour; the chip's word takes the worst problem's colour.
+**The Lamp Colour Rule.** Green, amber and red mean health and appear on lamps and on the text of the problem they light. A problem line takes its lamp's colour; the chip's problem count takes the worst problem's colour.
 
 ## Typography
 
@@ -176,7 +176,7 @@ Two levels of white and three lamp colours, on a background that does not exist.
 - **Clock** (Condensed SemiBold, 34): the running time on the chip and in the recording view.
 - **Record caps** (Condensed Bold, 22, tracked 0.12 em): RECORD.
 - **Button caps** (Condensed Bold, 19, tracked 0.12 em): STOP, DISCARD.
-- **Title** (Condensed SemiBold, 19): preset names, the chip's health word.
+- **Title** (Condensed SemiBold, 19): preset names, the chip's problem count.
 - **Problem** (Barlow Medium, 18): a problem line while recording, wrapping beside its lamp.
 - **Body** (Barlow Medium, 17): facts, warnings, messages, stream rows, the last recording.
 - **Link** (Barlow SemiBold, 17): underlined words that act.
@@ -188,7 +188,7 @@ Two levels of white and three lamp colours, on a background that does not exist.
 Text is drawn at 2 pixels per unit (CanvasScaler dynamicPixelsPerUnit). Sizes are set by angle: text to read is 0.68 degree or more and nothing is below 0.64 degree (16 on the panel, 15 on the card). ML2's docs give no text sizes; Microsoft's guidance for see-through headsets finds 0.6 to 0.8 degree comfortable.
 
 ### Named Rules
-**The Fixed Slot Rule.** Anything that changes while being read keeps a fixed width: the clock is one cell per character (figures 0.5 em, colons 0.28 em), the chip's time slot is 3.06 em by 1.2 em, the chip's word is 96 wide, card values are 104 wide and card rows 20 high.
+**The Fixed Slot Rule.** Anything that changes while being read keeps a fixed width: the clock is one cell per character (figures 0.5 em, colons 0.28 em), the chip's time slot is 3.06 em by 1.2 em, card values are 104 wide and card rows 20 high.
 
 **The Spaced Caps Rule.** Capitals are for signs and button words only, always Condensed Bold and tracked. Everything else is sentence case.
 
@@ -198,14 +198,14 @@ The panel is a column that grows down from its top edge, 1.1 m ahead and, when b
 
 Controls come first and changing content after them, so problems coming and going never move a control under the ray; a message sits under RECORD so it does not move RECORD. Rows that end in a link push it right with a spacer.
 
-While recording, the open panel shrinks to the chip with Hide, at the top right of the recording view as Back is in Details, or once its middle has been more than 35 degrees from the middle of the view for 3 s. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top edge 0.17 m left, 0.32 m up and 1.1 m out (about 16 degrees up, its middle about 9 degrees left). Pressed, the chip opens the panel in front of the wearer, as the menu button does. Opened, the panel stays put in the room, upright, so that the rays can reach its buttons, and when a recording ends it opens in front of the wearer. While not recording, with no controller tracked to bring it back, a panel out of view for 3 s comes back in front.
+While recording, the open panel shrinks to the chip with Hide, at the top right of the recording view as Back is in Details, or once its middle has been more than 35 degrees from the middle of the view for 3 s. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top left corner 0.28 m left, 0.32 m up and 1.1 m out (about 14 degrees left and 16 degrees up), so that it grows to the right when it has problems to show. Pressed, the chip opens the panel in front of the wearer, as the menu button does. Opened, the panel stays put in the room, upright, so that the rays can reach its buttons, and when a recording ends it opens in front of the wearer. While not recording, with no controller tracked to bring it back, a panel out of view for 3 s comes back in front.
 
 The performance card is a child of the head too, at the top right: its centre 0.142 m right, 0.204 m up and 1 m out, so that all of it is in view without a turn of the head, from about 1 to 15 degrees right and 6.5 to 16 degrees up. Its top is level with the chip's, and its foot is clear of the panel's top edge when the panel is in front. It is off until turned on with Show performance, at the right of Ready's header or at the foot of Details. Ready offers Details only once there is a recording to list.
 
 ### Named Rules
 **The Controls First Rule.** In any view whose content changes, the controls sit above it.
 
-**The Problems Only Rule.** While recording, list only what is wrong, worst first, up to four rows, then one green line counting the streams that are OK. The full list belongs to Details.
+**The Problems Only Rule.** While recording, list only what is wrong, worst first, up to four rows, then one green line counting the streams that are OK. A problem is what needs the wearer's notice, not what is normal in a recording: a stream is dropping once it has dropped at least 1% of its samples in about the last minute and at least 5 of them, not when it drops one now and then; a stream still waiting 10 s after the start has not started; the writer is a problem once it is full and video is dropped, not while it is behind; the headset is hot from Android's severe thermal status. The full status belongs to Details. With nothing wrong, the chip is only the red dot and the time.
 
 ## Elevation & Depth
 
@@ -216,7 +216,7 @@ Flat. There are no shadows, glows, gradients or translucent plates; depth comes 
 
 ## Shapes
 
-Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one picture (Frame), with a matching fill (Fill) for the REC sign and the hover light. The chip is a pill 76 high with round ends. Lamps are flat discs: 16 on RECORD, 12 beside problem lines and on the chip, 10 in stream rows. The chip's clock is a ring of 60 ticks, 56 across, the first at the top, lit red clockwise to the current second around a red centre disc. All pictures are white shapes tinted by their Image, drawn by the scene builder at 4 pixels per unit so their edges stay smooth when mipmapped.
+Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one picture (Frame), with a matching fill (Fill) for the REC sign and the hover light. The chip is a pill 56 high with round ends. Lamps are flat discs: 16 on RECORD, 12 beside problem lines, 10 in stream rows; the chip's red dot is 20. All pictures are white shapes tinted by their Image, drawn by the scene builder at 4 pixels per unit so their edges stay smooth when mipmapped.
 
 ## Components
 
@@ -248,7 +248,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **Scrolling:** the list is as tall as its rows, up to 12, so that Details stays about as tall as Ready; with more, it scrolls. Held on the list, the trigger or a pinch drags it: the list follows the ray up and down. A bar at its right shows where the list is, a 1.5-unit Half line with the part in view as a 3-unit Full bar, and only while the list scrolls.
 
 ### Chip
-- **Style:** a Half pill outline around the 60-tick clock, the time in the clock face, a 12-unit lamp and one word: OK (Full, green lamp), Starting (Full, Half lamp), or the problem count in the worst problem's colour.
+- **Style:** a Half pill outline, padded 18 at the left and 24 at the right, around a 20-unit red dot and the time. With nothing wrong, that is all. With problems, the problem count follows in the worst problem's colour, with no lamp, so that the red dot is the chip's only dot; the chip grows to the right.
 - **Press:** the chip is a control: the hover light fills the pill while a ray is on it, and a press opens the panel.
 
 ### Performance card

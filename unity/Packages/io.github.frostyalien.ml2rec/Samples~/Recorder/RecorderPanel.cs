@@ -41,9 +41,7 @@ namespace Ml2Rec.Samples
         [SerializeField] Button hide;
         [Tooltip("The chip's and the recording view's.")]
         [SerializeField] ClockFace[] clocks;
-        [Tooltip("The chip's ring of 60 ticks, lit up to the second.")]
-        [SerializeField] Image secondsLit;
-        [SerializeField] Image chipLamp;
+        [Tooltip("How many problems, on the chip, in the worst one's colour; shown only while there are problems.")]
         [SerializeField] Text chipWord;
         [SerializeField] Text sizeAndPreset;
         [Tooltip("A problem's row: children Lamp (Image) and Text.")]
@@ -85,7 +83,6 @@ namespace Ml2Rec.Samples
         Text[] cardToggleTexts;
         View view;
         bool isRecording;
-        int shownSecond = -1;
 
         void Awake()
         {
@@ -227,21 +224,18 @@ namespace Ml2Rec.Samples
             if (on != isRecording)
             {
                 isRecording = on;
-                shownSecond = -1;
+                // Nothing is known to be wrong with a new recording until RecorderSample looks.
+                chipWord.gameObject.SetActive(false);
                 Show(on ? View.Chip : View.Ready);
                 if (!on) place.Recenter();
             }
             if (!on) return;
             foreach (ClockFace clock in clocks) clock.Show(seconds);
-            int second = (int)seconds % 60;
-            if (second == shownSecond) return;
-            shownSecond = second;
-            secondsLit.fillAmount = (second + 0.5f) / 60;
         }
 
         /// <summary>
-        /// The recording's problems, worst first, and how many streams have none: on the chip, the worst lamp and how
-        /// many problems; open, a row for each, as many as fit.
+        /// The recording's problems, worst first, and how many streams have none: on the chip, how many problems in the
+        /// worst one's colour, and nothing when there are none; open, a row for each, as many as fit.
         /// </summary>
         public void ShowHealth(IReadOnlyList<Problem> found, int ok, int starting, string sizeAndPresetText)
         {
@@ -257,18 +251,13 @@ namespace Ml2Rec.Samples
             }
             okText.text = Problems.Summary(ok, starting, found.Count > 0);
             okLamp.color = ok > 0 ? Palette.Green : Palette.Half;
-            if (found.Count > 0)
-            {
-                // The word takes the worst problem's colour too, to be read from the corner of the eye.
-                chipLamp.color = chipWord.color = Palette.Of(found[0].Lamp);
-                chipWord.text = found.Count == 1 ? "1 problem" : found.Count + " problems";
-            }
-            else
-            {
-                chipLamp.color = starting > 0 ? Palette.Half : Palette.Green;
-                chipWord.color = Palette.Full;
-                chipWord.text = starting > 0 ? "Starting" : "OK";
-            }
+            // With nothing wrong, the chip is only the red dot and the time.
+            chipWord.gameObject.SetActive(found.Count > 0);
+            if (found.Count == 0) return;
+            // The word takes the worst problem's colour, to be read from the corner of the eye. It has no lamp: a second
+            // dot beside the red one would read as part of the recording's sign.
+            chipWord.color = Palette.Of(found[0].Lamp);
+            chipWord.text = found.Count == 1 ? "1 problem" : found.Count + " problems";
         }
 
         /// <summary>The last recording, under the Record button, with Discard beside it. Null for none.</summary>

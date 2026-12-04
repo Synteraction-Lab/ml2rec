@@ -22,10 +22,10 @@ namespace Ml2Rec.Samples
         [Tooltip("How far the panel's middle may be from the middle of the view, in degrees, and still count as in view.")]
         [SerializeField] float viewDegrees = 35;
         [SerializeField] float distance = 1.1f;
-        [Tooltip("How far above the eyes the panel's top edge is, in metres. The panel's pivot is its top edge.")]
+        [Tooltip("How far above the eyes the panel's top edge is, in metres.")]
         [SerializeField] float topAboveEyes = 0.08f;
-        [Tooltip("Where the panel's top edge is while pinned, in metres, in the head's space.")]
-        [SerializeField] Vector3 pinnedPlace = new Vector3(-0.17f, 0.32f, 1.1f);
+        [Tooltip("Where the panel's top left corner is while pinned, in metres, in the head's space.")]
+        [SerializeField] Vector3 pinnedPlace = new Vector3(-0.28f, 0.32f, 1.1f);
 
         Transform room;
         double seen;
@@ -111,6 +111,9 @@ namespace Ml2Rec.Samples
         public void Pin(bool on)
         {
             if (on == Pinned) return;
+            // Pinned, the panel hangs from its top left corner, so that the chip grows to the right when it has problems to
+            // show; in the room, from the middle of its top edge.
+            ((RectTransform)transform).pivot = on ? new Vector2(0, 1) : new Vector2(0.5f, 1);
             if (on)
             {
                 transform.SetParent(head, false);
