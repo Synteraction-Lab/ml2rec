@@ -73,8 +73,6 @@ namespace Ml2Rec
             RectTransform sign = Row(header, "Sign", 0, TextAnchor.MiddleCenter, Pad(10, 3));
             Backdrop(sign, "Outline", frame, Palette.Half);
             Text readySign = Caps(sign, "Text", SmallSize, Palette.Half, "READY", 0.14f);
-            Spacer(header);
-            Button readyCardToggle = Link(header, "Show performance");
             RectTransform presets = Column(ready, "Presets", Pad(0, 0), 4);
             RectTransform preset = Column(presets, "Preset", Pad(14, 9), 2);
             Control(preset, frame, Palette.Full).transform.Find("Outline").gameObject.SetActive(false);
@@ -106,6 +104,8 @@ namespace Ml2Rec
             readyDiscard.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(0, 6, 3, 3);
             Spacer(readyFoot);
             Button readyDetails = Link(readyFoot, "Details");
+            // The card is for developers: at the foot, beside Details, as it is in Details.
+            Button readyCardToggle = Link(readyFoot, "Show performance");
 
             // Recording, opened: the time, Stop and Details, then what is wrong. The controls come first, so that problems
             // coming and going do not move them under the ray. Discard is not here: it deletes, so it waits until the
