@@ -396,18 +396,19 @@ own. The panel offers the presets and the config assets listed on `RecorderSampl
 says what each records, what it costs and which permissions it asks for. While it records, the panel shrinks to a
 chip with the time and a light, which stays at the top left of your view as the recording's sign. Press the chip, or
 the menu button, to open the panel in front of you, with Stop, Discard and only what is wrong; *Hide*, or looking
-away from it for 3 s, shrinks it back to the chip. *Details* shows a light per stream and one for the file's writer.
-*Show performance*, on the panel and in *Details*, turns on a card for developers, pinned at the top right of your
-view: the app's frame rate and main-thread time, the main thread's time in `WriteFrame`, the data rate, the writer's
-backlog, drops, the managed heap, storage and the battery. Unity's `FrameTiming` has no GPU time on ML2. While the
-card is hidden, the sample does no work for it. Set the consent and the protocol on `RecorderSample`, where your app
-would set them from its study protocol. `RecorderSample.cs` holds every call to ml2rec; `RecorderPanel`,
-`PanelPlace` and `RayPointer` only draw the panel, place it and point at it. The sample also starts and stops over
-adb, with broadcasts that a small receiver (`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does
-not pause the app, as a second `am start` would (`tools/device/README.md`). The receiver hears only senders that
-hold the `DUMP` permission, as adb's shell does and other apps cannot; keep that if you copy it into your app, or
-leave the receiver out. A pause of the app, for the home menu, leaves the recording running; the panel says when a
-sleep of the headset ended it.
+away from it for 3 s, shrinks it back to the chip. *Details* shows a light per stream and one for the file's writer;
+past 12 streams the list scrolls: hold the trigger or a pinch on it and move the ray. *Show performance*, on the
+panel and in *Details*, turns on a card for developers, pinned at the top right of your view: the app's frame rate
+and main-thread time, the main thread's time in `WriteFrame`, the data rate, the writer's backlog, drops, the
+managed heap, storage and the battery. Unity's `FrameTiming` has no GPU time on ML2. While the card is hidden, the
+sample does no work for it. Set the consent and the protocol on `RecorderSample`, where your app would set them from
+its study protocol. `RecorderSample.cs` holds every call to ml2rec; `RecorderPanel`, `PanelPlace` and `RayPointer`
+only draw the panel, place it and point at it. The sample also starts and stops over adb, with broadcasts that a
+small receiver (`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does not pause the app, as a
+second `am start` would (`tools/device/README.md`). The receiver hears only senders that hold the `DUMP` permission,
+as adb's shell does and other apps cannot; keep that if you copy it into your app, or leave the receiver out. A
+pause of the app, for the home menu, leaves the recording running; the panel says when a sleep of the headset ended
+it.
 
 The sample records into `recordings/` under `Application.persistentDataPath`:
 `adb pull /sdcard/Android/data/<its.package.name>/files/recordings/ .` copies every recording.

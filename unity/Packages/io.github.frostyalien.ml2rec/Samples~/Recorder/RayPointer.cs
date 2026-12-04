@@ -7,9 +7,9 @@ namespace Ml2Rec.Samples
 {
     /// <summary>
     /// Points at a world-space panel with a ray, from the controller or from a hand, and presses its buttons with the
-    /// trigger or a pinch. A TrackedPoseDriver on the same object moves it with the controller's pointer pose or the
-    /// hand's aim pose. The buttons get the pointer events a mouse gives them, so the panel needs no EventSystem input
-    /// module.
+    /// trigger or a pinch; held on a list that scrolls, the trigger or the pinch drags it. A TrackedPoseDriver on the same
+    /// object moves it with the controller's pointer pose or the hand's aim pose. The buttons get the pointer events a mouse
+    /// gives them, so the panel needs no EventSystem input module.
     /// </summary>
     public sealed class RayPointer : MonoBehaviour
     {
@@ -31,6 +31,9 @@ namespace Ml2Rec.Samples
         Selectable[] buttons;
         Selectable hovered, pressed;
         PointerEventData pointer;
+        ScrollRect[] lists;
+        ScrollRect dragged;
+        float dragFrom, positionFrom;
 
         /// <summary>True while the ray is drawn: the controller or the hand is tracked, and a hand is not holding the controller.</summary>
         public bool Shown { get; private set; }
@@ -50,6 +53,7 @@ namespace Ml2Rec.Samples
         void Start()
         {
             buttons = panel.GetComponentsInChildren<Selectable>(true);
+            lists = panel.GetComponentsInChildren<ScrollRect>(true);
             pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
         }
 
@@ -65,11 +69,21 @@ namespace Ml2Rec.Samples
             dot.gameObject.SetActive(onPanel);
             dot.localPosition = local;
 
-            Hover(onPanel ? ButtonAt(aim) : null);
+            Hover(onPanel && dragged == null ? ButtonAt(aim) : null);
             if (press.action.WasPressedThisFrame() && hovered != null)
             {
                 pressed = hovered;
                 ExecuteEvents.Execute(pressed.gameObject, pointer, ExecuteEvents.pointerDownHandler);
+            }
+            else if (press.action.WasPressedThisFrame() && onPanel)
+            {
+                dragged = ListAt(aim, out dragFrom);
+                if (dragged != null) positionFrom = dragged.verticalNormalizedPosition;
+            }
+            if (dragged != null)
+            {
+                if (press.action.IsPressed() && dragged.isActiveAndEnabled) Drag(aim);
+                else dragged = null;
             }
             if (press.action.WasReleasedThisFrame() && pressed != null)
             {
@@ -87,9 +101,36 @@ namespace Ml2Rec.Samples
             foreach (Selectable button in buttons)
             {
                 var rect = (RectTransform)button.transform;
-                if (button.isActiveAndEnabled && PanelHit.TryHit(aim, rect.worldToLocalMatrix, rect.rect, out _, out _)) return button;
+                if (button.isActiveAndEnabled && button.IsInteractable() && PanelHit.TryHit(aim, rect.worldToLocalMatrix, rect.rect, out _, out _))
+                    return button;
             }
             return null;
+        }
+
+        ScrollRect ListAt(Ray aim, out float y)
+        {
+            foreach (ScrollRect list in lists)
+            {
+                var rect = (RectTransform)list.transform;
+                if (list.isActiveAndEnabled && PanelHit.TryHit(aim, rect.worldToLocalMatrix, rect.rect, out Vector2 local, out _))
+                {
+                    y = local.y;
+                    return list;
+                }
+            }
+            y = 0;
+            return null;
+        }
+
+        // The list follows the ray up and down, as if held at the point the ray first met.
+        void Drag(Ray aim)
+        {
+            var rect = (RectTransform)dragged.transform;
+            // Off the list, TryHit still gives the point on its plane; distance is 0 only when the ray misses the plane.
+            PanelHit.TryHit(aim, rect.worldToLocalMatrix, rect.rect, out Vector2 local, out float distance);
+            float scrollable = dragged.content.rect.height - dragged.viewport.rect.height;
+            if (distance > 0 && scrollable > 0)
+                dragged.verticalNormalizedPosition = Mathf.Clamp01(positionFrom - (local.y - dragFrom) / scrollable);
         }
 
         void Hover(Selectable button)

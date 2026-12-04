@@ -137,9 +137,32 @@ namespace Ml2Rec
             Label(detailsHeader, "Title", signs, 28, Palette.Full, "Streams");
             Spacer(detailsHeader);
             Button back = Link(detailsHeader, "Back");
-            RectTransform streams = Column(details, "Streams", Pad(0, 0), 2);
-            RectTransform stream = StreamRow(streams, "Stream", "");
+            // The streams scroll when there are more than RecorderPanel shows at once: RayPointer drags the list while the
+            // trigger or a pinch is held on it. The bar at its right shows where the list is.
+            RectTransform streams = Node(details, "Streams");
+            Fixed(streams);
+            var streamList = streams.gameObject.AddComponent<ScrollRect>();
+            RectTransform viewport = Node(streams, "Viewport");
+            viewport.anchorMin = Vector2.zero;
+            viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = Vector2.zero;
+            viewport.offsetMax = new Vector2(-14, 0);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            RectTransform list = Column(viewport, "List", Pad(0, 0), 2);
+            list.anchorMin = new Vector2(0, 1);
+            list.anchorMax = Vector2.one;
+            list.pivot = new Vector2(0.5f, 1);
+            list.sizeDelta = Vector2.zero;
+            list.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            RectTransform stream = StreamRow(list, "Stream", "");
             stream.gameObject.SetActive(false);
+            streamList.viewport = viewport;
+            streamList.content = list;
+            streamList.horizontal = false;
+            streamList.movementType = ScrollRect.MovementType.Clamped;
+            streamList.inertia = false;
+            streamList.verticalScrollbar = Bar(streams);
+            streamList.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
             Text noStreams = Label(details, "None", body, BodySize, Palette.Half, "Nothing recorded yet.");
             RectTransform writerRow = StreamRow(details, "Writer", "file writer");
             Image writerLamp = writerRow.Find("Lamp").GetComponent<Image>();
@@ -263,6 +286,7 @@ namespace Ml2Rec
             Set(view, "recordingDetails", recordingDetails);
             Set(view, "hide", hide);
             Set(view, "streamRow", stream);
+            Set(view, "streamList", streamList);
             Set(view, "noStreams", noStreams.gameObject);
             Set(view, "writerLamp", writerLamp);
             Set(view, "writer", writer);
@@ -556,10 +580,41 @@ namespace Ml2Rec
         static RectTransform StreamRow(Transform parent, string name, string label)
         {
             RectTransform row = Row(parent, name, 10);
+            // A fixed height, which RecorderPanel sizes the list by.
+            Fixed(row, -1, 21);
             Picture(row, "Lamp", disc, Palette.Unlit, 10);
             Fixed(Label(row, "Label", body, BodySize, Palette.Full, label), 210);
             Fixed(Label(row, "Detail", body, BodySize, Palette.Half, ""), 0, -1, 1);
             return row;
+        }
+
+        // A list's scroll bar at its right edge: a Half line, with the part of the list in view in Full. It only shows where
+        // the list is; RayPointer drags the list itself.
+        static Scrollbar Bar(RectTransform list)
+        {
+            RectTransform rect = Node(list, "Bar");
+            rect.anchorMin = new Vector2(1, 0);
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(1, 0.5f);
+            rect.sizeDelta = new Vector2(3, 0);
+            rect.anchoredPosition = Vector2.zero;
+            var track = Node(rect, "Track").gameObject.AddComponent<Image>();
+            track.color = Palette.Half;
+            track.raycastTarget = false;
+            track.rectTransform.anchorMin = new Vector2(0.5f, 0);
+            track.rectTransform.anchorMax = new Vector2(0.5f, 1);
+            track.rectTransform.sizeDelta = new Vector2(1.5f, 0);
+            var thumb = Node(rect, "Thumb").gameObject.AddComponent<Image>();
+            thumb.color = Palette.Full;
+            thumb.raycastTarget = false;
+            thumb.rectTransform.sizeDelta = Vector2.zero;
+            var bar = rect.gameObject.AddComponent<Scrollbar>();
+            bar.handleRect = thumb.rectTransform;
+            bar.direction = Scrollbar.Direction.BottomToTop;
+            bar.transition = Selectable.Transition.None;
+            bar.navigation = new Navigation { mode = Navigation.Mode.None };
+            bar.interactable = false;
+            return bar;
         }
 
         static Image Picture(Transform parent, string name, Sprite sprite, Color color, float size)

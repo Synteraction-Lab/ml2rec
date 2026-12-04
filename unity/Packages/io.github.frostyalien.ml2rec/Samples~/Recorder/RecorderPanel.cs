@@ -56,8 +56,12 @@ namespace Ml2Rec.Samples
         [SerializeField] Button recordingDetails;
 
         [Header("Details")]
-        [Tooltip("A stream's row, copied for each: children Lamp (Image), Label and Detail (Text).")]
+        [Tooltip("A stream's row, copied for each: children Lamp (Image), Label and Detail (Text). Its height is fixed.")]
         [SerializeField] RectTransform streamRow;
+        [Tooltip("The list the rows are in, which scrolls.")]
+        [SerializeField] ScrollRect streamList;
+        [Tooltip("How many rows the list shows at once; the rest scroll into view.")]
+        [SerializeField] int rowsShown = 12;
         [SerializeField] GameObject noStreams;
         [SerializeField] Image writerLamp;
         [SerializeField] Text writer;
@@ -289,6 +293,11 @@ namespace Ml2Rec.Samples
                 streams.Add((row.Find("Lamp").GetComponent<Image>(), row.Find("Detail").GetComponent<Text>()));
                 ShowStream(i, Lamp.Waiting, "");
             }
+            // As tall as its rows, up to rowsShown of them, and from the top: the list is anchored at the top of its view.
+            float gap = streamList.content.GetComponent<VerticalLayoutGroup>().spacing;
+            float pitch = streamRow.GetComponent<LayoutElement>().preferredHeight + gap;
+            streamList.GetComponent<LayoutElement>().preferredHeight = Mathf.Max(0, Math.Min(labels.Count, rowsShown) * pitch - gap);
+            streamList.content.anchoredPosition = Vector2.zero;
             noStreams.SetActive(labels.Count == 0);
             // Before the first recording, and after a discard, Details has nothing to show.
             readyDetails.gameObject.SetActive(labels.Count > 0);

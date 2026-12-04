@@ -235,7 +235,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **REC:** white sign caps on a lit Tally Red fill, beside the clock in the recording view.
 
 ### Rays
-- **Style:** a 2 mm line from the controller's pointer pose or a hand's aim pose, white at 80% fading to 10%, ending at the panel with a 10-unit Full dot, or 2 m out. A hand within 0.2 m of the tracked controller, as when it holds it, has no ray. The trigger or a pinch presses what the ray is on.
+- **Style:** a 2 mm line from the controller's pointer pose or a hand's aim pose, white at 80% fading to 10%, ending at the panel with a 10-unit Full dot, or 2 m out. A hand within 0.2 m of the tracked controller, as when it holds it, has no ray. The trigger or a pinch presses what the ray is on, or, held on a list that scrolls, drags it.
 
 ### Preset rows
 - **Style:** the name in Condensed SemiBold 19, padded 14 by 9. Unchosen: Half name, no outline. Chosen: Full name, Full outline, and its one-line summary in Half below.
@@ -244,7 +244,8 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **Style:** a 12-unit lamp, as tall as the first line and level with it, then wrapping text in the lamp's colour.
 
 ### Stream rows (Details)
-- **Style:** a 10-unit lamp, the stream name in Full (210 wide), its rate and drops in Half. The file writer gets the same row below the streams.
+- **Style:** a 10-unit lamp, the stream name in Full (210 wide), its rate and drops in Half, in a row 21 high. The file writer gets the same row below the streams.
+- **Scrolling:** the list is as tall as its rows, up to 12, so that Details stays about as tall as Ready; with more, it scrolls. Held on the list, the trigger or a pinch drags it: the list follows the ray up and down. A bar at its right shows where the list is, a 1.5-unit Half line with the part in view as a 3-unit Full bar, and only while the list scrolls.
 
 ### Chip
 - **Style:** a Half pill outline around the 60-tick clock, the time in the clock face, a 12-unit lamp and one word: OK (Full, green lamp), Starting (Full, Half lamp), or the problem count in the worst problem's colour.
