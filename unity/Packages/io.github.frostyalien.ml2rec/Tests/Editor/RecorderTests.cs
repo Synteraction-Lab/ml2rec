@@ -51,6 +51,23 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void TheLastFrameCostIsWhatTheNextFrameRecords()
+        {
+            var fake = new FakeSession { WriteFrameSleepMs = 20 };
+            Recorder recorder = Started(fake, root);
+            Assert.AreEqual(0, recorder.LastWriteFrameMs);
+            recorder.WriteFrame();
+            double cost = recorder.LastWriteFrameMs;
+            Assert.GreaterOrEqual(cost, 20);
+            Assert.Less(cost, 1000);
+            fake.WriteFrameSleepMs = 0;
+            recorder.WriteFrame();
+            Assert.AreEqual((float)cost, fake.RecordedCaptureMs);
+            Assert.Less(recorder.LastWriteFrameMs, cost);
+            recorder.Dispose();
+        }
+
+        [Test]
         public void TheDriverStopsWhenTheAppQuits()
         {
             Recorder recorder = Started(new FakeSession(), root);
@@ -712,7 +729,16 @@ namespace Ml2Rec.Tests
             return 0;
         }
 
-        public int WriteFrame(FrameInput* input) => 0;
+        // WriteFrame takes this long, and keeps what the frame says the one before took.
+        public int WriteFrameSleepMs;
+        public float RecordedCaptureMs;
+
+        public int WriteFrame(FrameInput* input)
+        {
+            RecordedCaptureMs = input->MainThreadCaptureMs;
+            if (WriteFrameSleepMs > 0) Thread.Sleep(WriteFrameSleepMs);
+            return 0;
+        }
 
         public int Mark(string name, string payloadJson, long tNs)
         {

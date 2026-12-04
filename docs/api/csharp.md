@@ -25,6 +25,7 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `bool IsRunning` | From `Start` until a stop, a discard, or a sleep that ends the file. |
 | `bool FileFailed` | True once a write to the file failed, as on a full disk; nothing more is recorded. Known about a second later. |
 | `void WriteFrame()` | Records the Unity frame. Once per frame, main thread, no allocation. `RecorderDriver` calls it. |
+| `double LastWriteFrameMs` | How long the last `WriteFrame` took on the main thread, in milliseconds; 0 before the first. The next frame records it as `main_thread_capture_ms`. |
 | `bool Mark(string name, string payloadJson = null, long tNs = 0)` | An instant, with an optional JSON payload. Any thread, no allocation. `tNs` 0 is now; it must be within a second of now. False when not recording, after `Dispose`, and when 64 MiB of events wait for the storage (dropped and counted). Throws `ArgumentException` for a name over 256 bytes, a payload that is not JSON or over 65,536 bytes, and a time out of its limits. |
 | `long BeginSpan(string name, string payloadJson = null, long tNs = 0)` | Like `Mark`, for something that lasts. Returns the span's id, or 0 when `Mark` would return false and while 4096 spans are open. |
 | `bool EndSpan(long span, string payloadJson = null, long tNs = 0)` | Ends a span. False as `Mark`, and for span 0; a dropped end leaves the span open. Throws `ArgumentException` if the span is not open, as one begun in the file before a sleep is not. |
