@@ -16,6 +16,7 @@
 #include "call_gate.h"
 #include "checked_disk_file.h"
 #include "disk_sync_thread.h"
+#include "monotonic_condition.h"
 #include "recording_parts.h"
 #include "imu.h"
 #include "sampler.h"
@@ -49,12 +50,16 @@ class Session {
   // How long a stop waits for the cameras to close. After a sleep ML2's mixed reality camera
   // took 7.9 s.
   static constexpr int64_t kCameraCloseBoundNs = 2000000000LL;
+  // How long stop() waits for VRS file close and sync before returning ML2REC_ERR_IO while
+  // keeping closeThread_ owned until ~Session() or discard().
+  static constexpr int64_t kFileCloseBoundNs = 10000000000LL;
   // `file`: what the recording is written through; null for CheckedDiskFile.
   // `maxPartMb`: a larger recording is split into files of about this size.
   explicit Session(BacklogLimits limits = {}, std::unique_ptr<vrs::WriteFileHandler> file = nullptr,
                    size_t maxPartMb = kMaxPartMb,
                    int64_t syncIntervalNs = DiskSyncThread::kDefaultIntervalNs,
-                   double autoWriteDelayS = 0.5);
+                   double autoWriteDelayS = 0.5,
+                   int64_t fileCloseBoundNs = kFileCloseBoundNs);
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
@@ -111,6 +116,7 @@ class Session {
   void triggerFaultStop();
   void onDeviceStatus(int32_t thermalStatus, int64_t freeBytes);
   void stopStreams();
+  void joinCloseThread();
   void noteSlowSource(const StreamBase& stream);
   // A video whose encoder did not end its stream in time: its last frames are lost.
   void noteNotDrained(const StreamBase& stream);
@@ -142,6 +148,7 @@ class Session {
   VideoStream* liveVideo_ = nullptr;  // the stream with live frames
   float lastWriteFrameMs_ = layout::kNaNf;
   std::atomic<int64_t> closeBoundNs_{kCameraCloseBoundNs};
+  int64_t fileCloseBoundNs_ = kFileCloseBoundNs;
   int64_t syncIntervalNs_ = DiskSyncThread::kDefaultIntervalNs;
   double autoWriteDelayS_ = 0.5;
   std::atomic<int64_t> lastAutoCollectSteadyNs_{0};
@@ -169,6 +176,12 @@ class Session {
   std::mutex pauseMutex_;
   bool paused_ = false;               // under pauseMutex_
   int64_t pausedClockOffsetNs_ = 0;   // CLOCK_BOOTTIME minus CLOCK_MONOTONIC at the pause
+  std::mutex closeMutex_;
+  MonotonicCondition closeDone_;
+  bool closeFinished_ = false;
+  int closeStatus_ = 0;
+  bool closeSynced_ = false;
+  std::thread closeThread_;
 };
 
 }  // namespace ml2rec

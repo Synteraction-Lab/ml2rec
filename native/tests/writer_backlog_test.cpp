@@ -385,5 +385,46 @@ TEST_F(StalledDisk, PermanentWriteFailureStopsCamerasAndProducersPromptly) {
   EXPECT_EQ(fake_video::violations(), 0);
 }
 
+TEST_F(StalledDisk, StopBoundsSlowDiskWaitWithoutAbandoningIo) {
+  waitFrame_ = fake_xr::install();
+  path_ = ::testing::TempDir() + "ml2rec_bounded_stop" + std::to_string(getpid()) + ".vrs";
+  const auto config = test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "encoded");
+  session_ = std::make_unique<Session>(BacklogLimits{64 << 20, 256 << 20}, fake_file::create(),
+                                       Session::kMaxPartMb, DiskSyncThread::kDefaultIntervalNs, 0.5,
+                                       /*fileCloseBoundNs=*/200000000LL);
+  ASSERT_EQ(session_->configure(config.json().c_str()), ML2REC_OK);
+  ASSERT_EQ(session_->start(path_), ML2REC_OK);
+  clock_.waitForSleepers(2);
+  record(90);
+  stallOnceTheWriterHasCaughtUp(true);
+  record(30);
+
+  // Stop returns ML2REC_ERR_IO after the 200 ms bound rather than hanging on kernel I/O.
+  const auto t0 = std::chrono::steady_clock::now();
+  EXPECT_EQ(session_->stop(), ML2REC_ERR_IO);
+  const auto waited = std::chrono::steady_clock::now() - t0;
+  EXPECT_GE(waited, std::chrono::milliseconds(180));
+  EXPECT_LT(waited, std::chrono::milliseconds(1500));
+
+  // While closeThread_ still owns the file I/O, another session cannot start yet.
+  const std::string secondPath = path_ + ".second";
+  Session second;
+  ASSERT_EQ(second.configure(test_config::Config().json().c_str()), ML2REC_OK);
+  EXPECT_THROW(second.start(secondPath), AlreadyRecording);
+
+  // Destroy waits for in-flight I/O once the disk unblocks, then the file is whole and slot free.
+  std::thread unblocker([] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    fake_file::resume();
+  });
+  session_.reset();
+  unblocker.join();
+  const Recorded r = readBack();
+  EXPECT_FALSE(r.times.at("head_pose").empty());
+  ASSERT_EQ(second.start(secondPath), ML2REC_OK);
+  EXPECT_EQ(second.stop(), ML2REC_OK);
+  std::remove(secondPath.c_str());
+}
+
 }  // namespace
 }  // namespace ml2rec

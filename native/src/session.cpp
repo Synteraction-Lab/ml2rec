@@ -43,11 +43,21 @@ std::atomic<bool> gRecording{false};
 std::mutex gPathMutex;
 std::string gPath;
 
+void releaseRecordingSlot() {
+  {
+    const std::lock_guard<std::mutex> lock(gPathMutex);
+    gPath.clear();
+  }
+  gRecording = false;
+}
+
 }  // namespace
 
 Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> file,
-                 size_t maxPartMb, int64_t syncIntervalNs, double autoWriteDelayS)
+                 size_t maxPartMb, int64_t syncIntervalNs, double autoWriteDelayS,
+                 int64_t fileCloseBoundNs)
     : backlog_(limits, kWriteDelayNs, [this] { return writer_.getBackgroundThreadQueueByteSize(); }),
+      fileCloseBoundNs_(fileCloseBoundNs),
       syncIntervalNs_(syncIntervalNs),
       autoWriteDelayS_(autoWriteDelayS) {
   if (file != nullptr) {
@@ -64,15 +74,14 @@ Session::Session(BacklogLimits limits, std::unique_ptr<vrs::WriteFileHandler> fi
   tags_["time_domain"] = "CLOCK_MONOTONIC";
 }
 
-Session::~Session() { stop(); }
+Session::~Session() {
+  stop();
+  joinCloseThread();
+}
 
 Session::EndRecording::~EndRecording() {
   if (state != State::kRunning) {
-    {
-      const std::lock_guard<std::mutex> lock(gPathMutex);
-      gPath.clear();
-    }
-    gRecording = false;
+    releaseRecordingSlot();
   }
 }
 
@@ -395,6 +404,13 @@ int Session::stop() { return end(layout::EndReason::kStopped); }
 
 int Session::stopAfterSleep() { return end(layout::EndReason::kSleep); }
 
+void Session::joinCloseThread() {
+  const std::lock_guard<std::mutex> stopping(stopMutex_);
+  if (closeThread_.joinable()) {
+    closeThread_.join();
+  }
+}
+
 int Session::end(layout::EndReason reason) {
   const std::lock_guard<std::mutex> stopping(stopMutex_);
   {
@@ -404,21 +420,72 @@ int Session::end(layout::EndReason reason) {
     }
     state_ = State::kStopped;
   }
-  const EndRecording end{state_};
+  bool slotHandedToClose = false;
+  struct SlotGuard {
+    bool& handed;
+    ~SlotGuard() {
+      if (!handed) releaseRecordingSlot();
+    }
+  } slotGuard{slotHandedToClose};
+
   // After a sleep the file is closed at once: ML2's mixed reality camera then took 7.9 s to close.
   closeBoundNs_ = reason == layout::EndReason::kSleep ? 0 : kCameraCloseBoundNs;
   if (stats_ != nullptr) stats_->setEndReason(reason);
   stopStreams();
   tick(Ticked::When::kEnd);
   finishStreams();
-  const int status = writer_.waitForFileClosed();
-  const bool synced = diskSync_.stop();
-  return status != 0 || !synced ? ML2REC_ERR_IO : ML2REC_OK;
+
+  // Bound the caller's wait on a stalled disk without abandoning in-flight kernel I/O:
+  // closeThread_ stays owned by Session and is joined in discard() and ~Session().
+  try {
+    closeThread_ = std::thread([this] {
+      nameThread("ml2rec-close");
+      const int status = writer_.waitForFileClosed();
+      const bool synced = diskSync_.stop();
+      releaseRecordingSlot();
+      {
+        std::lock_guard<std::mutex> lock(closeMutex_);
+        closeStatus_ = status;
+        closeSynced_ = synced;
+        closeFinished_ = true;
+      }
+      closeDone_.notifyAll();
+    });
+    slotHandedToClose = true;
+  } catch (...) {
+    const int status = writer_.waitForFileClosed();
+    const bool synced = diskSync_.stop();
+    return status != 0 || !synced ? ML2REC_ERR_IO : ML2REC_OK;
+  }
+
+  bool finished = false;
+  int status = 0;
+  bool synced = false;
+  {
+    std::unique_lock<std::mutex> lock(closeMutex_);
+    finished = closeDone_.waitForNs(lock, fileCloseBoundNs_, [this] { return closeFinished_; });
+    if (finished) {
+      status = closeStatus_;
+      synced = closeSynced_;
+    }
+  }
+  if (finished) {
+    if (closeThread_.joinable()) {
+      closeThread_.join();
+    }
+    return status != 0 || !synced ? ML2REC_ERR_IO : ML2REC_OK;
+  }
+  LOGW("file close did not finish within %.1f s; I/O continues until completion",
+       nsToSeconds(fileCloseBoundNs_));
+  return ML2REC_ERR_IO;
 }
 
 int Session::discard() {
   stop();
   const std::lock_guard<std::mutex> stopping(stopMutex_);  // a stop on another thread has ended
+  if (closeThread_.joinable()) {
+    closeThread_.join();
+  }
   if (state_ != State::kStopped || discarded_) {
     return ML2REC_ERR_STATE;
   }
