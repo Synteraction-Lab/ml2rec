@@ -32,7 +32,7 @@ namespace Ml2Rec
         const int Px = 4;
 
         static Font body, control, figures, signs;
-        static Sprite frame, fill, pill, disc, ticks;
+        static Sprite frame, fill, pill, pillFill, disc, ticks;
 
         [MenuItem("ml2rec/Create recorder sample scene")]
         public static void Create()
@@ -111,7 +111,7 @@ namespace Ml2Rec
             Caps(lit, "Text", SmallSize, Color.white, "REC", 0.14f);
             ClockFace recordingClock = Clock(top, "Time", figures, 34);
             Spacer(top);
-            Text sizeAndPreset = Label(top, "Size", body, BodySize, Palette.Half, "", TextAnchor.MiddleRight);
+            Button hide = Link(top, "Hide");
             RectTransform actions = Row(recording, "Actions", 12);
             RectTransform stopRow = Row(actions, "Stop", 0, TextAnchor.MiddleCenter);
             Fixed(stopRow, -1, 48, 1);
@@ -122,6 +122,7 @@ namespace Ml2Rec
             Button recordingDiscard = Control(discardRow, frame, Palette.Half);
             Caps(discardRow, "Text", 19, Palette.Half, "DISCARD", 0.12f);
             Button recordingDetails = Link(actions, "Details");
+            Text sizeAndPreset = Label(recording, "Size", body, BodySize, Palette.Half, "");
             var problemRows = new Object[4];
             for (int i = 0; i < problemRows.Length; ++i) problemRows[i] = Line(recording, "Problem " + (i + 1), LineSize).rectTransform.parent;
             Text okText = Line(recording, "OK", LineSize);
@@ -149,8 +150,9 @@ namespace Ml2Rec
             Button detailsCardToggle = Link(detailsFoot, "Show performance");
 
             // The chip that the panel shrinks to while recording: a clock whose ring lights up to the second.
+            // Pressed, it opens the panel in front of the wearer.
             RectTransform chip = Row(panel, "Chip", 14, TextAnchor.MiddleLeft, new RectOffset(10, 24, 10, 10));
-            Backdrop(chip, "Outline", pill, Palette.Half);
+            Control(chip, pill, Palette.Half, pillFill);
             RectTransform clock = Node(chip, "Clock");
             Fixed(clock, 56, 56);
             Stretch(Picture(clock, "Ticks", ticks, Palette.Half, 56));
@@ -232,7 +234,6 @@ namespace Ml2Rec
             Set(rightHand, "controller", controller);
 
             var view = panel.gameObject.AddComponent<RecorderPanel>();
-            Set(view, "pointers", controller, leftHand, rightHand);
             Set(view, "ready", ready.gameObject);
             Set(view, "recording", recording.gameObject);
             Set(view, "details", details.gameObject);
@@ -260,6 +261,7 @@ namespace Ml2Rec
             Set(view, "stop", stop);
             Set(view, "recordingDiscard", recordingDiscard);
             Set(view, "recordingDetails", recordingDetails);
+            Set(view, "hide", hide);
             Set(view, "streamRow", stream);
             Set(view, "noStreams", noStreams.gameObject);
             Set(view, "writerLamp", writerLamp);
@@ -346,6 +348,7 @@ namespace Ml2Rec
             const float end = 37.5f * Px;
             int ends = 2 * ((int)end + 1) + 2;
             Draw(folder + "/Pill.png", ends, (x, y) => Band(Box(x, y, ends, end), stroke));
+            Draw(folder + "/Pill Fill.png", ends, (x, y) => Inside(Box(x, y, ends, end)));
             Draw(folder + "/Disc.png", 64, (x, y) => Inside(Vector2.Distance(new Vector2(x, y), new Vector2(32, 32)) - 31));
             // 60 ticks, the first at the top, on a ring from 23.5 to 27 units out: the chip's clock, 56 units across.
             int clock = 56 * Px;
@@ -354,6 +357,7 @@ namespace Ml2Rec
             frame = Import(folder + "/Frame.png", (int)corner + 2);
             fill = Import(folder + "/Fill.png", (int)corner + 2);
             pill = Import(folder + "/Pill.png", (int)end + 1);
+            pillFill = Import(folder + "/Pill Fill.png", (int)end + 1);
             disc = Import(folder + "/Disc.png", 0);
             ticks = Import(folder + "/Ticks.png", 0);
         }
@@ -591,11 +595,11 @@ namespace Ml2Rec
             return image;
         }
 
-        // A control: a light behind its content while the ray is on it, an outline if it has one, and a CanvasGroup that
-        // RecorderPanel dims it with when it cannot be used.
-        static Button Control(RectTransform rect, Sprite outline, Color outlineColor)
+        // A control: a light behind its content while the ray is on it, in the control's shape, an outline if it has one,
+        // and a CanvasGroup that RecorderPanel dims it with when it cannot be used.
+        static Button Control(RectTransform rect, Sprite outline, Color outlineColor, Sprite shape = null)
         {
-            Image hover = Backdrop(rect, "Hover", fill, Color.white);
+            Image hover = Backdrop(rect, "Hover", shape != null ? shape : fill, Color.white);
             if (outline != null) Backdrop(rect, "Outline", outline, outlineColor);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = hover;

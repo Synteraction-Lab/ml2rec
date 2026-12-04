@@ -6,19 +6,19 @@ using UnityEngine.InputSystem;
 namespace Ml2Rec.Samples
 {
     /// <summary>
-    /// Places the recorder's panel: in front of the wearer, its top edge a little above the eyes, at the start, with the
-    /// controller's menu button, and, while no controller is tracked, when it has been out of view for a few seconds; or
-    /// pinned to a place in the wearer's view, as the chip is while recording.
+    /// Places the recorder's panel: in front of the wearer, its top edge a little above the eyes, at the start and with the
+    /// controller's menu button; or pinned to a place in the wearer's view, as the chip is while recording. Says when the
+    /// open panel has been out of view for a few seconds.
     /// </summary>
     public sealed class PanelPlace : MonoBehaviour
     {
         [SerializeField] Transform head;
         [Tooltip("Brings the panel in front of the wearer.")]
         [SerializeField] InputActionProperty recenter = new InputActionProperty(new InputAction("Recenter", InputActionType.Button, "<MagicLeapController>/menu"));
-        [Tooltip("On while the controller is tracked. Without it there is no menu button, so a panel left out of view comes back.")]
+        [Tooltip("On while the controller is tracked, and its menu button can bring the panel in front.")]
         [SerializeField] InputActionProperty controllerTracked = new InputActionProperty(new InputAction("Controller Tracked", InputActionType.Button, "<MagicLeapController>/isTracked"));
-        [Tooltip("While no controller is tracked, the panel comes back in front after this many seconds out of view.")]
-        [SerializeField] float returnAfterS = 3;
+        [Tooltip("The open panel has left the view once it has been out of view for this many seconds.")]
+        [SerializeField] float leftViewAfterS = 3;
         [Tooltip("How far the panel's middle may be from the middle of the view, in degrees, and still count as in view.")]
         [SerializeField] float viewDegrees = 35;
         [SerializeField] float distance = 1.1f;
@@ -33,7 +33,12 @@ namespace Ml2Rec.Samples
         /// <summary>The panel was brought in front of the wearer: at the start, with the menu button, and by Recenter.</summary>
         public event Action Recentered;
 
+        /// <summary>The open panel has been out of view for a few seconds; raised again every few seconds while it stays out.</summary>
+        public event Action LeftView;
+
         public bool Pinned => transform.parent == head;
+
+        public bool ControllerTracked => controllerTracked.action.IsPressed();
 
         void Awake()
         {
@@ -65,10 +70,15 @@ namespace Ml2Rec.Samples
             if (recenter.action.WasPressedThisFrame()) Recenter();
             double now = Time.realtimeSinceStartupAsDouble;
             var rect = (RectTransform)transform;
-            if (Pinned || controllerTracked.action.IsPressed() || InView(head.position, head.forward, rect.TransformPoint(rect.rect.center), viewDegrees))
+            if (Pinned || InView(head.position, head.forward, rect.TransformPoint(rect.rect.center), viewDegrees))
+            {
                 seen = now;
-            else if (now - seen > returnAfterS)
-                Recenter();
+            }
+            else if (now - seen > leftViewAfterS)
+            {
+                seen = now;
+                LeftView?.Invoke();
+            }
         }
 
         /// <summary>Whether a point is within degrees of the middle of the view of a head at a position looking along forward.</summary>

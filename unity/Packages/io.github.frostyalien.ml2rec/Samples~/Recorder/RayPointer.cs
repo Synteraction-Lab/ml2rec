@@ -32,9 +32,6 @@ namespace Ml2Rec.Samples
         Selectable hovered, pressed;
         PointerEventData pointer;
 
-        /// <summary>True while the ray is on the panel.</summary>
-        public bool Pointing { get; private set; }
-
         /// <summary>True while the ray is drawn: the controller or the hand is tracked, and a hand is not holding the controller.</summary>
         public bool Shown { get; private set; }
 
@@ -62,7 +59,6 @@ namespace Ml2Rec.Samples
             Shown = tracked.action.IsPressed() && !Holding();
             var aim = new Ray(transform.position, transform.forward);
             bool onPanel = PanelHit.TryHit(aim, panel.worldToLocalMatrix, panel.rect, out Vector2 local, out float distance) && Shown;
-            Pointing = onPanel;
             ray.enabled = Shown;
             ray.SetPosition(0, aim.origin);
             ray.SetPosition(1, aim.GetPoint(onPanel ? distance : rayLength));

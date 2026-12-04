@@ -130,7 +130,7 @@ components:
 
 The recorder sample's UI is broadcast studio signage drawn in light: an ON AIR style sign, tally lamps and a studio clock. It is quiet when ready, red when live, and readable from the corner of the eye. Magic Leap 2's display is additive, so black is see-through and any dark plate shows as grey haze. Everything is therefore text, thin outlines and lamps over the room. There are no filled backgrounds.
 
-The UI is a world-space uGUI panel about 1.1 m ahead, driven by the controller's ray, plus two smaller pieces pinned to the view: the chip the panel shrinks to while recording, which is the recording's sign at the top left, and a performance card for developers at the top right. While recording, the panel shows only problems; Details holds the full tables.
+The UI is a world-space uGUI panel about 1.1 m ahead, driven by a ray from the controller or a hand, plus two smaller pieces pinned to the view: the chip the panel shrinks to while recording, which is the recording's sign at the top left, and a performance card for developers at the top right. While recording, the panel shows only problems; Details holds the full tables.
 
 All sizes here are canvas units, written as px. The canvas scale is 0.000768 m per unit, so 25 units are 1 degree at 1.1 m, and about 22.7 at the card's 1 m. ML2 shows about 32.7 pixels per degree, about 1.3 headset pixels per unit on the panel.
 
@@ -198,7 +198,7 @@ The panel is a column that grows down from its top edge, 1.1 m ahead and, when b
 
 Controls come first and changing content after them, so problems coming and going never move a control under the ray; a message sits under RECORD so it does not move RECORD. Rows that end in a link push it right with a spacer.
 
-While recording, the open panel shrinks to the chip after 3 s without the ray on it. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top edge 0.17 m left, 0.32 m up and 1.1 m out (about 16 degrees up, its middle about 9 degrees left). Pointed at, the chip opens where it is; the menu button opens it in front of the wearer. Opened, the panel stays put in the room, upright, so that the ray can reach its buttons, and when a recording ends it opens in front of the wearer.
+While recording, the open panel shrinks to the chip with Hide, at the top right of the recording view as Back is in Details, or once its middle has been more than 35 degrees from the middle of the view for 3 s. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top edge 0.17 m left, 0.32 m up and 1.1 m out (about 16 degrees up, its middle about 9 degrees left). Pressed, the chip opens the panel in front of the wearer, as the menu button does. Opened, the panel stays put in the room, upright, so that the rays can reach its buttons, and when a recording ends it opens in front of the wearer. While not recording, with no controller tracked to bring it back, a panel out of view for 3 s comes back in front.
 
 The performance card is a child of the head too, at the top right: its centre 0.142 m right, 0.204 m up and 1 m out, so that all of it is in view without a turn of the head, from about 1 to 15 degrees right and 6.5 to 16 degrees up. Its top is level with the chip's, and its foot is clear of the panel's top edge when the panel is in front. It is off until turned on with Show performance, at the right of Ready's header or at the foot of Details. Ready offers Details only once there is a recording to list.
 
@@ -228,7 +228,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **Disabled:** the whole control, word and outline, at 30%.
 
 ### Links
-- **Style:** a Barlow SemiBold word in Full with a 1-unit Full underline, padded 6 by 3: Details, Back, Discard, Show/Hide performance. Same hover light as buttons.
+- **Style:** a Barlow SemiBold word in Full with a 1-unit Full underline, padded 6 by 3: Details, Back, Hide, Discard, Show/Hide performance. Same hover light as buttons.
 
 ### Signs
 - **READY:** Half sign caps in a Half outline, padded 10 by 3, beside the brand.
@@ -248,6 +248,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 
 ### Chip
 - **Style:** a Half pill outline around the 60-tick clock, the time in the clock face, a 12-unit lamp and one word: OK (Full, green lamp), Starting (Full, Half lamp), or the problem count in the worst problem's colour.
+- **Press:** the chip is a control: the hover light fills the pill while a ray is on it, and a press opens the panel.
 
 ### Performance card
 - **Style:** 308 wide, a Half outline, padded 14 by 10. Each row: a Half name (15, 96 wide), a Full value (Condensed 16, 104 wide), and a graph or bar filling the rest. Rows: frame rate, CPU main (the main thread's mean time a frame), recorder (the worst WriteFrame), writing, writer behind, drops in the last minute, C# heap, storage, battery. There is no GPU row: Unity's FrameTiming has no GPU time on ML2. Before a recording, only the frame rate, CPU and heap rows have values; the rest show a dash.

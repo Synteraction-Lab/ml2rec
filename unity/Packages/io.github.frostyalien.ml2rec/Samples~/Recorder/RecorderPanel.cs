@@ -7,17 +7,13 @@ namespace Ml2Rec.Samples
 {
     /// <summary>
     /// Draws the recorder: a panel that shows one view at a time (ready, recording, details) and, while recording,
-    /// shrinks to a chip that stays at the top left of the wearer's view; and the performance card, which the panel
-    /// turns on and off. RecorderSample says what to show and handles the buttons' events; this class only draws, and
-    /// moves between the views.
+    /// shrinks to a chip that stays at the top left of the wearer's view, and opens in front of the wearer again when the
+    /// chip is pressed; and the performance card, which the panel turns on and off. RecorderSample says what to show and
+    /// handles the buttons' events; this class only draws, and moves between the views.
     /// </summary>
     public sealed class RecorderPanel : MonoBehaviour
     {
-        [Tooltip("The controller's and the hands'.")]
-        [SerializeField] RayPointer[] pointers;
         [SerializeField] PanelPlace place;
-        [Tooltip("While recording, the open panel shrinks to the chip after this many seconds without a ray on it.")]
-        [SerializeField] float shrinkAfterS = 3;
 
         [Header("Views")]
         [SerializeField] GameObject ready;
@@ -41,6 +37,8 @@ namespace Ml2Rec.Samples
         [SerializeField] Button readyDetails;
 
         [Header("Recording")]
+        [Tooltip("Shrinks the open panel to the chip.")]
+        [SerializeField] Button hide;
         [Tooltip("The chip's and the recording view's.")]
         [SerializeField] ClockFace[] clocks;
         [Tooltip("The chip's ring of 60 ticks, lit up to the second.")]
@@ -83,7 +81,6 @@ namespace Ml2Rec.Samples
         Text[] cardToggleTexts;
         View view;
         bool isRecording;
-        double pointedAt;
         int shownSecond = -1;
 
         void Awake()
@@ -104,10 +101,18 @@ namespace Ml2Rec.Samples
                 cardToggleTexts[i] = cardToggles[i].transform.Find("Text").GetComponent<Text>();
                 cardToggles[i].onClick.AddListener(() => ShowCard(!CardShown));
             }
+            hide.onClick.AddListener(() => Show(View.Chip));
+            chip.GetComponent<Button>().onClick.AddListener(() => place.Recenter());
             place.Recentered += () =>
             {
-                pointedAt = Time.realtimeSinceStartupAsDouble;
                 if (view == View.Chip) Show(View.Recording);
+            };
+            place.LeftView += () =>
+            {
+                // While recording, a panel left behind shrinks to the chip, which stays in view. Otherwise it comes back in
+                // front, unless the controller's menu button is there to bring it.
+                if (isRecording) Show(View.Chip);
+                else if (!place.ControllerTracked) place.Recenter();
             };
             Show(View.Ready);
             ShowCard(false);
@@ -115,28 +120,6 @@ namespace Ml2Rec.Samples
             Say("", false);
             ShowLastRecording(null);
             ShowStreams(Array.Empty<string>());
-        }
-
-        void Update()
-        {
-            if (!isRecording) return;
-            double now = Time.realtimeSinceStartupAsDouble;
-            if (Pointing())
-            {
-                pointedAt = now;
-                if (view == View.Chip) Show(View.Recording);
-            }
-            else if (view != View.Chip && now - pointedAt > shrinkAfterS)
-            {
-                Show(View.Chip);
-            }
-        }
-
-        bool Pointing()
-        {
-            foreach (RayPointer pointer in pointers)
-                if (pointer.Pointing) return true;
-            return false;
         }
 
         void Show(View next)
@@ -148,7 +131,7 @@ namespace Ml2Rec.Samples
             chip.SetActive(next == View.Chip);
             frame.SetActive(next != View.Chip);
             // The chip is pinned to the view, as the recording's sign. Opened, the panel stays where it is in the room, so
-            // that the ray can reach its buttons.
+            // that the rays can reach its buttons.
             place.Pin(next == View.Chip);
         }
 
