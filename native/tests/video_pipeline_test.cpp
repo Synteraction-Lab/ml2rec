@@ -127,22 +127,17 @@ class VideoPipeline : public ::testing::Test {
   // Lets the cameras that a stop did not wait for finish closing.
   static void finishClosing(ml2rec::ManualClock& clock) {
     ml2rec::StopEvent never;
-    std::thread waiter([&] { ml2rec::waitForClosingCameras(never); });
+    std::atomic<bool> reaped{false};
+    std::thread waiter([&] {
+      ml2rec::waitForClosingCameras(never);
+      reaped = true;
+    });
     // The waiter counts as running until it waits; give it the time it asks for.
-    for (int i = 0; i < 2000 && !closed(); ++i) {
+    for (int i = 0; i < 4000 && !reaped; ++i) {
       clock.advanceMs(10);
       std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
-    for (int i = 0; i < 10; ++i) clock.advanceMs(10);
     waiter.join();
-  }
-  static bool closed() {
-    const std::vector<std::string> e = fake_video::events();
-    return std::count_if(e.begin(), e.end(), [](const std::string& x) {
-             return x.find("camera closing") != std::string::npos;
-           }) == std::count_if(e.begin(), e.end(), [](const std::string& x) {
-             return x.find("camera closed") != std::string::npos;
-           });
   }
 
   void destroy() {
@@ -622,6 +617,7 @@ TEST_F(VideoPipeline, ACameraThatIsTakenAwayFails) {
   }
   EXPECT_TRUE(closedBeforeStop);
   stopWhileTimeGoesOn(clock);
+  finishClosing(clock);
   EXPECT_GE(stats(0).frames_written, 13u);
 }
 
@@ -755,6 +751,7 @@ TEST_F(VideoPipeline, ClockPairsGoOnWhileCamerasClose) {
   EXPECT_GE(times("time_BOOTTIME").size(), 5u);
   EXPECT_LE(largestGap("time_BOOTTIME"), 1.1);
   EXPECT_LE(largestGap("stats"), 1.1);
+  finishClosing(clock);
 }
 
 TEST_F(VideoPipeline, TheRenderedPoseEndsBeforeTheCameraCloses) {
@@ -786,6 +783,7 @@ TEST_F(VideoPipeline, TheRenderedPoseEndsBeforeTheCameraCloses) {
   const ml2rec_stream_stats st = stats("rendered_pose");
   EXPECT_EQ(st.frames_dropped, 0u);
   EXPECT_EQ(st.frames_written, 30u);
+  finishClosing(clock);
 }
 
 TEST_F(VideoPipeline, NoOtherRecordingStartsBeforeItsFileIsClosed) {

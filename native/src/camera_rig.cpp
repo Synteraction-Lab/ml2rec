@@ -156,6 +156,7 @@ void CameraRig::close() {
 ClosingCamera::ClosingCamera(std::function<void()> close, bool serialize)
     : state_(std::make_shared<State>()) {
   std::lock_guard<std::mutex> lock(closing().mutex);
+  joinClosed();
   state_->thread =
       std::thread([state = state_.get(), close = std::move(close), serialize]() mutable {
         nameThread("ml2rec-camclose");
@@ -201,6 +202,11 @@ bool waitForClosingCameras(StopEvent& cancel) {
     }
     if (cancel.waitForNs(kPollNs)) return false;
   }
+}
+
+void joinClosedCameras() {
+  std::lock_guard<std::mutex> lock(closing().mutex);
+  joinClosed();
 }
 
 }  // namespace ml2rec

@@ -186,6 +186,8 @@ bool VideoPipeline::endInput(int64_t deadlineNs) {
   if (closing) {
     closed = closing->waitUntil(deadlineNs);
     closing.reset();
+  } else {
+    joinClosedCameras();
   }
   if (!closed) {
     LOGW("%s: the camera is still closing; the file does not wait for it", stream_.label().c_str());

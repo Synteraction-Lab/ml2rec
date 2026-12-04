@@ -19,6 +19,7 @@
 #include <vrs/RecordFileReader.h>
 #include <vrs/RecordFormatStreamPlayer.h>
 
+#include "camera_rig.h"
 #include "fake_video.h"
 #include "live_frames.h"
 #include "manual_clock.h"
@@ -466,11 +467,19 @@ TEST_F(LiveFrames, AStopWaitsForTheReaderOnlySoLong) {
   EXPECT_LE(ms, 2500);
   destroy();
   // Then it closes, the camera after it.
-  for (int i = 0; i < 4000 && !hasEvent("rgb_cv camera closed"); ++i) {
+  ml2rec::StopEvent never;
+  std::atomic<bool> reaped{false};
+  std::thread waiter([&] {
+    ml2rec::waitForClosingCameras(never);
+    reaped = true;
+  });
+  for (int i = 0; i < 4000 && !reaped; ++i) {
     clock_.advanceMs(5);
     std::this_thread::sleep_for(std::chrono::microseconds(200));
   }
   EXPECT_TRUE(hasEvent("rgb_cv camera closed"));
+  EXPECT_TRUE(reaped);
+  waiter.join();
 }
 
 TEST_F(LiveFrames, HeldFramesCostTheAppNotTheRecording) {

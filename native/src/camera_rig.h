@@ -135,4 +135,7 @@ class ClosingCamera {
 // Before a camera opens: waits for every camera still closing. False if `cancel` was set first.
 bool waitForClosingCameras(StopEvent& cancel);
 
+// Joins any background camera-close threads that have already finished, without waiting.
+void joinClosedCameras();
+
 }  // namespace ml2rec

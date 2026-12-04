@@ -113,7 +113,10 @@ bool StopEvent::waitForNs(int64_t ns) {
   State& s = state();
   std::unique_lock<std::mutex> lock(s.mutex);
   if (!s.manual) {
-    s.changed.wait_for(lock, std::chrono::nanoseconds(ns), [&] { return set_; });
+    // Clamp huge caller timeouts so steady_clock::now() + duration cannot overflow signed int64_t.
+    constexpr int64_t kMaxWaitNs = 3600LL * 1000000000LL;
+    const int64_t clamped = ns > kMaxWaitNs ? kMaxWaitNs : (ns < 0 ? 0 : ns);
+    s.changed.wait_for(lock, std::chrono::nanoseconds(clamped), [&] { return set_; });
     return set_;
   }
   if (set_) {
