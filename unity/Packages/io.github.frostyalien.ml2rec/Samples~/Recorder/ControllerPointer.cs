@@ -1,4 +1,3 @@
-using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -21,45 +20,40 @@ namespace Ml2Rec.Samples
         [SerializeField] InputActionProperty press = ButtonAction("Press", "<MagicLeapController>/trigger");
         [Tooltip("On while the controller is tracked.")]
         [SerializeField] InputActionProperty tracked = ButtonAction("Tracked", "<MagicLeapController>/isTracked");
-        [Tooltip("Brings the panel in front of the wearer.")]
-        [SerializeField] InputActionProperty recenter = ButtonAction("Recenter", "<MagicLeapController>/menu");
-        [SerializeField] float panelDistance = 1.1f;
         [SerializeField] float rayLength = 2;
 
         Selectable[] buttons;
         Selectable hovered, pressed;
         PointerEventData pointer;
 
+        /// <summary>True while the tracked controller's ray is on the panel.</summary>
+        public bool Pointing { get; private set; }
+
         void OnEnable()
         {
             press.action.Enable();
             tracked.action.Enable();
-            recenter.action.Enable();
         }
 
         void OnDisable()
         {
             press.action.Disable();
             tracked.action.Disable();
-            recenter.action.Disable();
         }
 
-        IEnumerator Start()
+        void Start()
         {
             buttons = panel.GetComponentsInChildren<Selectable>(true);
             pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
-            // The head pose is not known on the first frames.
-            yield return new WaitForSeconds(0.5f);
-            Recenter();
         }
 
         void Update()
         {
             if (buttons == null) return;
-            if (recenter.action.WasPressedThisFrame()) Recenter();
             bool shown = tracked.action.IsPressed();
             var aim = new Ray(transform.position, transform.forward);
             bool onPanel = PanelHit.TryHit(aim, panel.worldToLocalMatrix, panel.rect, out Vector2 local, out float distance) && shown;
+            Pointing = onPanel;
             ray.enabled = shown;
             ray.SetPosition(0, aim.origin);
             ray.SetPosition(1, aim.GetPoint(onPanel ? distance : rayLength));
@@ -99,13 +93,5 @@ namespace Ml2Rec.Samples
         }
 
         static InputActionProperty ButtonAction(string name, string binding) => new InputActionProperty(new InputAction(name, InputActionType.Button, binding));
-
-        void Recenter()
-        {
-            Transform head = Camera.main.transform;
-            Vector3 ahead = Vector3.ProjectOnPlane(head.forward, Vector3.up);
-            ahead = ahead.sqrMagnitude > 1e-4f ? ahead.normalized : Vector3.forward;
-            panel.SetPositionAndRotation(head.position + ahead * panelDistance + Vector3.down * 0.1f, Quaternion.LookRotation(ahead));
-        }
     }
 }

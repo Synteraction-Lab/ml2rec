@@ -1,101 +1,295 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Ml2Rec.Samples
 {
-    /// <summary>The panel's widgets. RecorderSample says what to show; this class only draws it.</summary>
+    /// <summary>
+    /// Draws the recorder: a panel that shows one view at a time (ready, recording, details) and, while recording,
+    /// shrinks to a chip that stays at the top left of the wearer's view. RecorderSample says what to show and handles
+    /// the buttons' events; this class only draws, and moves between the views.
+    /// </summary>
     public sealed class RecorderPanel : MonoBehaviour
     {
-        [SerializeField] Button previous, next, start, stop, discard;
-        [SerializeField] Text choice, summary, consent, status, writer;
-        [SerializeField] Image writerLamp;
-        [Tooltip("REC and the time, on the panel and fixed to the wearer's view.")]
-        [SerializeField] GameObject[] recording;
-        [SerializeField] Text[] recordingTime;
-        [Tooltip("A stream's row: children Lamp (Image), Label and Detail (Text). Copied for every stream.")]
+        [SerializeField] ControllerPointer pointer;
+        [SerializeField] PanelPlace place;
+        [Tooltip("While recording, the open panel shrinks to the chip after this many seconds without the ray on it.")]
+        [SerializeField] float shrinkAfterS = 3;
+
+        [Header("Views")]
+        [SerializeField] GameObject ready;
+        [SerializeField] GameObject recording;
+        [SerializeField] GameObject details;
+        [SerializeField] GameObject chip;
+        [Tooltip("The outline round the open views.")]
+        [SerializeField] GameObject frame;
+
+        [Header("Ready")]
+        [Tooltip("A preset's row, copied for each: a Button with children Name, Description (Text) and Outline.")]
+        [SerializeField] RectTransform presetRow;
+        [SerializeField] Text facts;
+        [SerializeField] Text warnings;
+        [SerializeField] Text readyMessage;
+        [SerializeField] Button record;
+        [Tooltip("The last recording's line and its Discard.")]
+        [SerializeField] GameObject last;
+        [SerializeField] Text lastRecording;
+        [SerializeField] Button readyDiscard;
+        [SerializeField] Button readyDetails;
+
+        [Header("Recording")]
+        [Tooltip("The chip's and the recording view's.")]
+        [SerializeField] ClockFace[] clocks;
+        [Tooltip("The chip's ring of 60 ticks, lit up to the second.")]
+        [SerializeField] Image secondsLit;
+        [SerializeField] Image chipLamp;
+        [SerializeField] Text chipWord;
+        [SerializeField] Text sizeAndPreset;
+        [Tooltip("A problem's row: children Lamp (Image) and Text.")]
+        [SerializeField] RectTransform[] problemRows;
+        [SerializeField] Image okLamp;
+        [SerializeField] Text okText;
+        [SerializeField] Text recordingMessage;
+        [SerializeField] Button stop;
+        [SerializeField] Button recordingDiscard;
+        [SerializeField] Button recordingDetails;
+
+        [Header("Details")]
+        [Tooltip("A stream's row, copied for each: children Lamp (Image), Label and Detail (Text).")]
         [SerializeField] RectTransform streamRow;
-        [SerializeField] float rowHeight = 28;
+        [SerializeField] GameObject noStreams;
+        [SerializeField] Image writerLamp;
+        [SerializeField] Text writer;
+        [SerializeField] Text session;
+        [SerializeField] Button back;
 
-        readonly List<RectTransform> rows = new List<RectTransform>();
+        enum View { Ready, Recording, Details, Chip }
+
+        public event Action<int> PresetChosen;
+        public event Action RecordPressed, StopPressed, DiscardPressed;
+
+        readonly List<(Button button, Text name, Text description, GameObject outline)> presets = new List<(Button, Text, Text, GameObject)>();
         readonly List<(Image lamp, Text detail)> streams = new List<(Image, Text)>();
-        int shownSeconds = int.MinValue;
+        readonly List<GameObject> streamRows = new List<GameObject>();
+        (Image lamp, Text text)[] problems;
+        View view;
+        bool isRecording;
+        double pointedAt;
+        int shownSecond = -1;
 
-        public Button Previous => previous;
-        public Button Next => next;
-        public Button StartButton => start;
-        public Button StopButton => stop;
-        public Button DiscardButton => discard;
-
-        public void ShowChoice(string name, string description)
+        void Awake()
         {
-            choice.text = name;
-            summary.text = description;
+            problems = new (Image, Text)[problemRows.Length];
+            for (int i = 0; i < problemRows.Length; ++i)
+                problems[i] = (problemRows[i].Find("Lamp").GetComponent<Image>(), problemRows[i].Find("Text").GetComponent<Text>());
+            record.onClick.AddListener(() => RecordPressed?.Invoke());
+            stop.onClick.AddListener(() => StopPressed?.Invoke());
+            readyDiscard.onClick.AddListener(() => DiscardPressed?.Invoke());
+            recordingDiscard.onClick.AddListener(() => DiscardPressed?.Invoke());
+            readyDetails.onClick.AddListener(() => Show(View.Details));
+            recordingDetails.onClick.AddListener(() => Show(View.Details));
+            back.onClick.AddListener(() => Show(isRecording ? View.Recording : View.Ready));
+            place.Recentered += () =>
+            {
+                pointedAt = Time.realtimeSinceStartupAsDouble;
+                if (view == View.Chip) Show(View.Recording);
+            };
+            Show(View.Ready);
+            Say("", false);
+            ShowLastRecording(null);
+            ShowStreams(Array.Empty<string>());
         }
 
-        public void ShowConsent(string text) => consent.text = text;
+        void Update()
+        {
+            if (!isRecording) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (pointer.Pointing)
+            {
+                pointedAt = now;
+                if (view == View.Chip) Show(View.Recording);
+            }
+            else if (view != View.Chip && now - pointedAt > shrinkAfterS)
+            {
+                Show(View.Chip);
+            }
+        }
 
-        public void Say(string message) => status.text = message;
+        void Show(View next)
+        {
+            view = next;
+            ready.SetActive(next == View.Ready);
+            recording.SetActive(next == View.Recording);
+            details.SetActive(next == View.Details);
+            chip.SetActive(next == View.Chip);
+            frame.SetActive(next != View.Chip);
+            // The chip is pinned to the view, as the recording's sign. Opened, the panel stays where it is in the room, so
+            // that the ray can reach its buttons.
+            place.Pin(next == View.Chip);
+        }
+
+        /// <summary>The presets and config assets to choose from, as rows; choosing one raises PresetChosen.</summary>
+        public void ShowPresets(IReadOnlyList<string> names)
+        {
+            for (int i = 0; i < names.Count; ++i)
+            {
+                RectTransform row = Instantiate(presetRow, presetRow.parent);
+                row.name = names[i];
+                row.gameObject.SetActive(true);
+                int index = i;
+                var button = row.GetComponent<Button>();
+                button.onClick.AddListener(() => PresetChosen?.Invoke(index));
+                var name = row.Find("Name").GetComponent<Text>();
+                name.text = names[i];
+                presets.Add((button, name, row.Find("Description").GetComponent<Text>(), row.Find("Outline").gameObject));
+            }
+        }
+
+        /// <summary>
+        /// The chosen row, with what it records, its rate and the rest of its facts. warnings are amber; a choice that
+        /// cannot be recorded has no rate.
+        /// </summary>
+        public void ShowChoice(int chosen, string summary, string rate, string otherFacts, string warning)
+        {
+            for (int i = 0; i < presets.Count; ++i)
+            {
+                bool on = i == chosen;
+                presets[i].name.color = on ? Palette.Full : Palette.Half;
+                presets[i].outline.SetActive(on);
+                presets[i].description.gameObject.SetActive(on);
+                if (on) presets[i].description.text = summary;
+            }
+            facts.gameObject.SetActive(rate != null);
+            if (rate != null) facts.text = $"<color=#{ColorUtility.ToHtmlStringRGB(Palette.Full)}>{rate}</color>, {otherFacts}";
+            warnings.gameObject.SetActive(!string.IsNullOrEmpty(warning));
+            warnings.text = warning;
+        }
+
+        /// <summary>A message under the controls: what happened last, amber for a problem. Empty for none.</summary>
+        public void Say(string message, bool problem)
+        {
+            Say(readyMessage, message, problem);
+            Say(recordingMessage, message, problem);
+        }
+
+        static void Say(Text text, string message, bool problem)
+        {
+            text.gameObject.SetActive(!string.IsNullOrEmpty(message));
+            text.text = message;
+            text.color = problem ? Palette.Amber : Palette.Half;
+        }
 
         public void Enable(bool choose, bool canStart, bool canStop, bool canDiscard)
         {
-            previous.interactable = choose;
-            next.interactable = choose;
-            start.interactable = canStart;
-            stop.interactable = canStop;
-            discard.interactable = canDiscard;
+            foreach (var preset in presets) SetInteractable(preset.button, choose);
+            SetInteractable(record, canStart);
+            SetInteractable(stop, canStop);
+            SetInteractable(readyDiscard, canDiscard);
+            SetInteractable(recordingDiscard, canDiscard);
         }
 
+        // A control that cannot be used is dimmed as a whole, its text and outline too.
+        static void SetInteractable(Selectable control, bool on)
+        {
+            if (control.interactable == on) return;
+            control.interactable = on;
+            control.GetComponent<CanvasGroup>().alpha = on ? 1 : 0.3f;
+        }
+
+        /// <summary>
+        /// Once a frame: shrinks the panel to the chip when a recording starts, opens it in front of the wearer when one
+        /// ends, and shows the time.
+        /// </summary>
         public void ShowRecording(bool on, double seconds)
         {
-            int shown = on ? (int)seconds : -1;
-            if (shown == shownSeconds) return;
-            shownSeconds = shown;
-            foreach (GameObject indicator in recording) indicator.SetActive(on);
+            if (on != isRecording)
+            {
+                isRecording = on;
+                shownSecond = -1;
+                Show(on ? View.Chip : View.Ready);
+                if (!on) place.Recenter();
+            }
             if (!on) return;
-            string time = $"REC {shown / 60:00}:{shown % 60:00}";
-            foreach (Text text in recordingTime) text.text = time;
+            foreach (ClockFace clock in clocks) clock.Show(seconds);
+            int second = (int)seconds % 60;
+            if (second == shownSecond) return;
+            shownSecond = second;
+            secondsLit.fillAmount = (second + 0.5f) / 60;
         }
 
+        /// <summary>
+        /// The recording's problems, worst first, and how many streams have none: on the chip, the worst lamp and how
+        /// many problems; open, a row for each, as many as fit.
+        /// </summary>
+        public void ShowHealth(IReadOnlyList<Problem> found, int ok, int starting, string sizeAndPresetText)
+        {
+            sizeAndPreset.text = sizeAndPresetText;
+            for (int i = 0; i < problems.Length; ++i)
+            {
+                bool shown = i < found.Count;
+                problemRows[i].gameObject.SetActive(shown);
+                if (!shown) continue;
+                problems[i].lamp.color = Palette.Of(found[i].Lamp);
+                problems[i].text.color = Palette.Of(found[i].Lamp);
+                problems[i].text.text = found[i].Text;
+            }
+            okText.text = Problems.Summary(ok, starting, found.Count > 0);
+            okLamp.color = ok > 0 ? Palette.Green : Palette.Half;
+            if (found.Count > 0)
+            {
+                // The word takes the worst problem's colour too, to be read from the corner of the eye.
+                chipLamp.color = chipWord.color = Palette.Of(found[0].Lamp);
+                chipWord.text = found.Count == 1 ? "1 problem" : found.Count + " problems";
+            }
+            else
+            {
+                chipLamp.color = starting > 0 ? Palette.Half : Palette.Green;
+                chipWord.color = Palette.Full;
+                chipWord.text = starting > 0 ? "Starting" : "OK";
+            }
+        }
+
+        /// <summary>The last recording, under the Record button, with Discard beside it. Null for none.</summary>
+        public void ShowLastRecording(string text)
+        {
+            last.SetActive(text != null);
+            if (text != null) lastRecording.text = text;
+        }
+
+        /// <summary>A row in Details for each stream of the recording.</summary>
         public void ShowStreams(IReadOnlyList<string> labels)
         {
-            foreach (RectTransform row in rows) Destroy(row.gameObject);
-            rows.Clear();
+            foreach (GameObject row in streamRows) Destroy(row);
+            streamRows.Clear();
             streams.Clear();
             for (int i = 0; i < labels.Count; ++i)
             {
                 RectTransform row = Instantiate(streamRow, streamRow.parent);
                 row.gameObject.SetActive(true);
-                row.anchoredPosition = streamRow.anchoredPosition + Vector2.down * rowHeight * i;
                 row.Find("Label").GetComponent<Text>().text = labels[i];
-                rows.Add(row);
+                streamRows.Add(row.gameObject);
                 streams.Add((row.Find("Lamp").GetComponent<Image>(), row.Find("Detail").GetComponent<Text>()));
                 ShowStream(i, Lamp.Waiting, "");
             }
+            noStreams.SetActive(labels.Count == 0);
+            // Before the first recording, and after a discard, Details has nothing to show.
+            readyDetails.gameObject.SetActive(labels.Count > 0);
         }
 
         public void ShowStream(int stream, Lamp lamp, string detail)
         {
-            streams[stream].lamp.color = ColorOf(lamp);
+            streams[stream].lamp.color = Palette.Of(lamp);
             streams[stream].detail.text = detail;
         }
 
         public void ShowWriter(Lamp lamp, string text)
         {
-            writerLamp.color = ColorOf(lamp);
+            writerLamp.color = Palette.Of(lamp);
             writer.text = text;
         }
 
-        static Color ColorOf(Lamp lamp)
-        {
-            switch (lamp)
-            {
-                case Lamp.Waiting: return new Color(0.45f, 0.6f, 0.9f);
-                case Lamp.Green: return new Color(0.2f, 0.85f, 0.3f);
-                case Lamp.Orange: return new Color(1f, 0.6f, 0.1f);
-                case Lamp.Red: return new Color(1f, 0.2f, 0.2f);
-                default: return new Color(0.35f, 0.35f, 0.35f);
-            }
-        }
+        /// <summary>Consent, protocol and folder, at the foot of Details.</summary>
+        public void ShowSession(string text) => session.text = text;
     }
 }

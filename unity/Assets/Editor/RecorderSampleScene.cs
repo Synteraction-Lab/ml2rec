@@ -1,7 +1,10 @@
-// Writes the recorder sample's scene, its pointer material and its example configuration into the sample's folder
-// (Assets/RecorderSample links to the package's Samples~/Recorder). The layout lives here so that it can be
-// reviewed and changed as code; after a change, run it and commit what it writes:
+// Writes the recorder sample's scene, the pictures its panel is drawn with (Sprites/*.png), its pointer material and
+// its example configuration into the sample's folder (Assets/RecorderSample links to the package's Samples~/Recorder).
+// The layout and the pictures live here so that they can be reviewed and changed as code; after a change, run it and
+// commit what it writes:
 //   Unity -batchmode -quit -projectPath unity -executeMethod Ml2Rec.RecorderSampleScene.Create
+using System;
+using System.IO;
 using Ml2Rec.Samples;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -10,6 +13,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 namespace Ml2Rec
 {
@@ -17,18 +21,25 @@ namespace Ml2Rec
     {
         public const string Folder = "Assets/RecorderSample";
         public const string ScenePath = Folder + "/RecorderSample.unity";
-        // One canvas unit is a millimetre.
-        const float Scale = 0.001f;
+        // 25 canvas units to a degree at the panel's 1.1 m, as in the design sketches: the panel is 540 wide, 22°.
+        const float Scale = 0.000768f;
+        // Type sizes in canvas units. ML2's docs give no text sizes; Microsoft's guidance for see-through headsets finds
+        // 0.6-0.8 degrees comfortable to read. At 1.1 m, text to read is 0.68 degrees or more, and nothing is below 0.64.
+        const int SmallSize = 16, BodySize = 17, LineSize = 18;
+        // Pixels to a canvas unit in the pictures, so that their edges stay smooth when mipmapped.
+        const int Px = 4;
 
-        static Font font;
-        static Sprite knob, rounded;
+        static Font body, control, figures, signs;
+        static Sprite frame, fill, pill, disc, ticks;
 
         [MenuItem("ml2rec/Create recorder sample scene")]
         public static void Create()
         {
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            knob = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
-            rounded = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+            body = AssetDatabase.LoadAssetAtPath<Font>(Folder + "/Fonts/Barlow-Medium.ttf");
+            control = AssetDatabase.LoadAssetAtPath<Font>(Folder + "/Fonts/Barlow-SemiBold.ttf");
+            figures = AssetDatabase.LoadAssetAtPath<Font>(Folder + "/Fonts/BarlowCondensed-SemiBold.ttf");
+            signs = AssetDatabase.LoadAssetAtPath<Font>(Folder + "/Fonts/BarlowCondensed-Bold.ttf");
+            DrawPictures();
             Material line = PointerMaterial();
             RecordingConfigAsset example = ExampleConfig();
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -44,70 +55,125 @@ namespace Ml2Rec
             headPose.positionInput = Action("Head Position", "<XRHMD>/centerEyePosition", "Vector3");
             headPose.rotationInput = Action("Head Rotation", "<XRHMD>/centerEyeRotation", "Quaternion");
 
-            RectTransform panel = NewCanvas("Panel", origin, new Vector2(900, 620), new Vector3(0, 0, 1.1f));
-            Image background = Box(panel, "Background", 0, 0, 900, 620).gameObject.AddComponent<Image>();
-            background.sprite = rounded;
-            background.type = Image.Type.Sliced;
-            background.color = new Color(0.06f, 0.07f, 0.09f, 0.92f);
-            background.raycastTarget = false;
+            // The panel grows down from its top edge, and takes the size of the view it shows.
+            RectTransform panel = NewCanvas("Panel", origin, new Vector3(0, 0, 1.1f));
+            panel.pivot = new Vector2(0.5f, 1);
+            Group<VerticalLayoutGroup>(panel, new RectOffset(), 0, TextAnchor.UpperCenter);
+            var fitter = panel.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            GameObject outline = Backdrop(panel, "Frame", frame, Palette.Half).gameObject;
 
-            Label(panel, "Title", 24, 18, 300, 40, 30, "ml2rec recorder").fontStyle = FontStyle.Bold;
-            RectTransform panelRecording = Box(panel, "Recording", 310, 22, 140, 34);
-            NewLamp(panelRecording, "Lamp", 0, 7, 20).color = Color.red;
-            Text panelTime = Label(panelRecording, "Time", 28, 0, 112, 34, 24, "REC 00:00");
-            panelTime.color = new Color(1, 0.35f, 0.35f);
-            panelRecording.gameObject.SetActive(false);
+            // Ready: the presets, what the chosen one costs, Record, and the last recording.
+            RectTransform ready = Column(panel, "Ready", Pad(26, 22), 16);
+            Fixed(ready, 540);
+            RectTransform header = Row(ready, "Header", 14);
+            Label(header, "Brand", signs, 28, Palette.Full, "ml2rec");
+            RectTransform sign = Row(header, "Sign", 0, TextAnchor.MiddleCenter, Pad(10, 3));
+            Backdrop(sign, "Outline", frame, Palette.Half);
+            Caps(sign, "Text", SmallSize, Palette.Half, "READY", 0.14f);
+            RectTransform presets = Column(ready, "Presets", Pad(0, 0), 4);
+            RectTransform preset = Column(presets, "Preset", Pad(14, 9), 2);
+            Control(preset, frame, Palette.Full).transform.Find("Outline").gameObject.SetActive(false);
+            Label(preset, "Name", figures, 19, Palette.Half, "");
+            Label(preset, "Description", body, BodySize, Palette.Half, "").gameObject.SetActive(false);
+            preset.gameObject.SetActive(false);
+            Text facts = Label(ready, "Facts", body, BodySize, Palette.Half, "");
+            facts.supportRichText = true;
+            Text warnings = Label(ready, "Warnings", body, BodySize, Palette.Amber, "");
+            RectTransform recordRow = Row(ready, "Record", 12, TextAnchor.MiddleCenter);
+            Fixed(recordRow, -1, 58);
+            Button record = Control(recordRow, frame, Palette.Full);
+            Picture(recordRow, "Lamp", disc, Palette.Red, 16);
+            Caps(recordRow, "Text", 22, Palette.Full, "RECORD", 0.12f);
+            // Under Record, so that a message, such as the one Record brings, does not move it.
+            Text readyMessage = Label(ready, "Message", body, BodySize, Palette.Half, "");
+            RectTransform readyFoot = Row(ready, "Foot", 6);
+            RectTransform last = Row(readyFoot, "Last", 6);
+            Text lastRecording = Label(last, "Text", body, BodySize, Palette.Half, "");
+            Label(last, "Dot", body, BodySize, Palette.Half, "·");
+            Button readyDiscard = Link(last, "Discard");
+            // As far from the dot as the text before it.
+            readyDiscard.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(0, 6, 3, 3);
+            Spacer(readyFoot);
+            Button readyDetails = Link(readyFoot, "Details");
 
-            Button previous = NewButton(panel, "Previous", 24, 70, 56, 56, "<");
-            Text choice = Label(panel, "Choice", 90, 70, 280, 56, 26, "", TextAnchor.MiddleCenter);
-            Button next = NewButton(panel, "Next", 380, 70, 56, 56, ">");
-            Text summary = Label(panel, "Summary", 24, 140, 412, 250, 17, "");
-            Text consent = Label(panel, "Consent", 24, 398, 412, 26, 16, "");
-            consent.color = new Color(0.7f, 0.7f, 0.7f);
-            Button start = NewButton(panel, "Start", 24, 432, 128, 60, "Start");
-            Button stop = NewButton(panel, "Stop", 166, 432, 128, 60, "Stop");
-            Button discard = NewButton(panel, "Discard", 308, 432, 128, 60, "Discard");
-            Text status = Label(panel, "Status", 24, 506, 412, 100, 17, "");
-            status.color = new Color(1, 0.9f, 0.6f);
+            // Recording, opened: the time, Stop, Discard and Details, then what is wrong. The controls come first, so that
+            // problems coming and going do not move them under the ray.
+            RectTransform recording = Column(panel, "Recording", Pad(20, 18), 12);
+            Fixed(recording, 380);
+            RectTransform top = Row(recording, "Top", 12);
+            RectTransform lit = Row(top, "Sign", 0, TextAnchor.MiddleCenter, Pad(10, 3));
+            Backdrop(lit, "Fill", fill, Palette.Red);
+            Caps(lit, "Text", SmallSize, Color.white, "REC", 0.14f);
+            ClockFace recordingClock = Clock(top, "Time", figures, 34);
+            Spacer(top);
+            Text sizeAndPreset = Label(top, "Size", body, BodySize, Palette.Half, "", TextAnchor.MiddleRight);
+            RectTransform actions = Row(recording, "Actions", 12);
+            RectTransform stopRow = Row(actions, "Stop", 0, TextAnchor.MiddleCenter);
+            Fixed(stopRow, -1, 48, 1);
+            Button stop = Control(stopRow, frame, Palette.Full);
+            Caps(stopRow, "Text", 19, Palette.Full, "STOP", 0.12f);
+            RectTransform discardRow = Row(actions, "Discard", 0, TextAnchor.MiddleCenter);
+            Fixed(discardRow, 104, 48);
+            Button recordingDiscard = Control(discardRow, frame, Palette.Half);
+            Caps(discardRow, "Text", 19, Palette.Half, "DISCARD", 0.12f);
+            Button recordingDetails = Link(actions, "Details");
+            var problemRows = new Object[4];
+            for (int i = 0; i < problemRows.Length; ++i) problemRows[i] = Line(recording, "Problem " + (i + 1), LineSize).rectTransform.parent;
+            Text okText = Line(recording, "OK", LineSize);
+            okText.color = Palette.Half;
+            Image okLamp = okText.transform.parent.Find("Lamp").GetComponent<Image>();
+            Text recordingMessage = Label(recording, "Message", body, BodySize, Palette.Half, "");
 
-            Image writerLamp = NewLamp(panel, "Writer Lamp", 460, 24, 20);
-            Text writer = Label(panel, "Writer", 488, 20, 400, 44, 16, "not writing");
-            Label(panel, "Streams", 460, 72, 400, 28, 18, "Streams").fontStyle = FontStyle.Bold;
-            RectTransform row = Box(panel, "Stream", 460, 104, 420, 26);
-            NewLamp(row, "Lamp", 0, 4, 18);
-            Label(row, "Label", 26, 0, 170, 26, 16, "");
-            Label(row, "Detail", 198, 0, 222, 26, 14, "");
-            row.gameObject.SetActive(false);
+            // Details: every stream, the writer, and the session.
+            RectTransform details = Column(panel, "Details", Pad(26, 22), 10);
+            Fixed(details, 540);
+            RectTransform detailsHeader = Row(details, "Header", 14);
+            Label(detailsHeader, "Title", signs, 28, Palette.Full, "Streams");
+            Spacer(detailsHeader);
+            Button back = Link(detailsHeader, "Back");
+            RectTransform streams = Column(details, "Streams", Pad(0, 0), 2);
+            RectTransform stream = StreamRow(streams, "Stream", "");
+            stream.gameObject.SetActive(false);
+            Text noStreams = Label(details, "None", body, BodySize, Palette.Half, "Nothing recorded yet.");
+            RectTransform writerRow = StreamRow(details, "Writer", "file writer");
+            Image writerLamp = writerRow.Find("Lamp").GetComponent<Image>();
+            Text writer = writerRow.Find("Detail").GetComponent<Text>();
+            Text session = Label(details, "Session", body, SmallSize, Palette.Half, "");
 
-            var dot = (RectTransform)NewLamp(panel, "Pointer Dot", 0, 0, 14).transform;
-            dot.anchorMin = dot.anchorMax = dot.pivot = new Vector2(0.5f, 0.5f);
-            dot.GetComponent<Image>().color = new Color(0.4f, 0.9f, 1f);
+            // The chip that the panel shrinks to while recording: a clock whose ring lights up to the second.
+            RectTransform chip = Row(panel, "Chip", 14, TextAnchor.MiddleLeft, new RectOffset(10, 24, 10, 10));
+            Backdrop(chip, "Outline", pill, Palette.Half);
+            RectTransform clock = Node(chip, "Clock");
+            Fixed(clock, 56, 56);
+            Stretch(Picture(clock, "Ticks", ticks, Palette.Half, 56));
+            Image secondsLit = Picture(clock, "Ticks Lit", ticks, Palette.Red, 56);
+            Stretch(secondsLit);
+            secondsLit.type = Image.Type.Filled;
+            secondsLit.fillMethod = Image.FillMethod.Radial360;
+            secondsLit.fillOrigin = (int)Image.Origin360.Top;
+            secondsLit.fillClockwise = true;
+            secondsLit.fillAmount = 0;
+            Image centre = Picture(clock, "Centre", disc, Palette.Red, 24);
+            Stretch(centre, 16);
+            // The time and the word keep slots of fixed width, so that the chip keeps its size and nothing in it moves.
+            RectTransform timeSlot = Row(chip, "Time Slot", 0, TextAnchor.MiddleCenter);
+            Fixed(timeSlot, 3.06f * 34, 1.2f * 34);
+            ClockFace chipClock = Clock(timeSlot, "Time", figures, 34);
+            Image chipLamp = Picture(chip, "Lamp", disc, Palette.Green, 12);
+            Text chipWord = Label(chip, "Word", figures, 19, Palette.Full, "OK");
+            Fixed(chipWord, 96);
+
+            Image dot = Picture(panel, "Pointer Dot", disc, Palette.Full, 10);
+            dot.GetComponent<LayoutElement>().ignoreLayout = true;
+            dot.rectTransform.sizeDelta = new Vector2(10, 10);
             dot.gameObject.SetActive(false);
 
-            RectTransform indicator = NewCanvas("Recording Indicator", head.transform, new Vector2(200, 44), new Vector3(-0.17f, 0.15f, 1));
-            NewLamp(indicator, "Lamp", 8, 12, 20).color = Color.red;
-            Text indicatorTime = Label(indicator, "Time", 36, 4, 160, 36, 26, "REC 00:00");
-            indicatorTime.color = new Color(1, 0.35f, 0.35f);
-            indicator.gameObject.SetActive(false);
-
-            var recorderPanel = panel.gameObject.AddComponent<RecorderPanel>();
-            Set(recorderPanel, "previous", previous);
-            Set(recorderPanel, "next", next);
-            Set(recorderPanel, "start", start);
-            Set(recorderPanel, "stop", stop);
-            Set(recorderPanel, "discard", discard);
-            Set(recorderPanel, "choice", choice);
-            Set(recorderPanel, "summary", summary);
-            Set(recorderPanel, "consent", consent);
-            Set(recorderPanel, "status", status);
-            Set(recorderPanel, "writer", writer);
-            Set(recorderPanel, "writerLamp", writerLamp);
-            Set(recorderPanel, "recording", panelRecording.gameObject, indicator.gameObject);
-            Set(recorderPanel, "recordingTime", panelTime, indicatorTime);
-            Set(recorderPanel, "streamRow", row);
-            Set(recorderPanel, "rowHeight", 26f);
-            var sample = panel.gameObject.AddComponent<RecorderSample>();
-            Set(sample, "configs", example);
+            // While recording, the chip is the recording's sign, pinned at the top left of the view: its top edge about
+            // 16 degrees up and its middle about 9 degrees left.
+            var place = panel.gameObject.AddComponent<PanelPlace>();
+            Set(place, "head", head.transform);
+            Set(place, "pinnedPlace", new Vector3(-0.17f, 0.32f, 1.1f));
 
             var controller = new GameObject("Controller");
             controller.transform.SetParent(origin, false);
@@ -126,8 +192,46 @@ namespace Ml2Rec
             ray.enabled = false;
             var pointer = controller.AddComponent<ControllerPointer>();
             Set(pointer, "panel", panel);
-            Set(pointer, "dot", dot);
+            Set(pointer, "dot", dot.rectTransform);
             Set(pointer, "ray", ray);
+
+            var view = panel.gameObject.AddComponent<RecorderPanel>();
+            Set(view, "pointer", pointer);
+            Set(view, "ready", ready.gameObject);
+            Set(view, "recording", recording.gameObject);
+            Set(view, "details", details.gameObject);
+            Set(view, "chip", chip.gameObject);
+            Set(view, "frame", outline);
+            Set(view, "place", place);
+            Set(view, "presetRow", preset);
+            Set(view, "facts", facts);
+            Set(view, "warnings", warnings);
+            Set(view, "readyMessage", readyMessage);
+            Set(view, "record", record);
+            Set(view, "last", last.gameObject);
+            Set(view, "lastRecording", lastRecording);
+            Set(view, "readyDiscard", readyDiscard);
+            Set(view, "readyDetails", readyDetails);
+            Set(view, "clocks", chipClock, recordingClock);
+            Set(view, "secondsLit", secondsLit);
+            Set(view, "chipLamp", chipLamp);
+            Set(view, "chipWord", chipWord);
+            Set(view, "sizeAndPreset", sizeAndPreset);
+            Set(view, "problemRows", problemRows);
+            Set(view, "okLamp", okLamp);
+            Set(view, "okText", okText);
+            Set(view, "recordingMessage", recordingMessage);
+            Set(view, "stop", stop);
+            Set(view, "recordingDiscard", recordingDiscard);
+            Set(view, "recordingDetails", recordingDetails);
+            Set(view, "streamRow", stream);
+            Set(view, "noStreams", noStreams.gameObject);
+            Set(view, "writerLamp", writerLamp);
+            Set(view, "writer", writer);
+            Set(view, "session", session);
+            Set(view, "back", back);
+            var sample = panel.gameObject.AddComponent<RecorderSample>();
+            Set(sample, "configs", example);
 
             EditorSceneManager.SaveScene(SceneManager.GetActiveScene(), ScenePath);
             Debug.Log("[ml2rec] wrote " + ScenePath);
@@ -157,77 +261,288 @@ namespace Ml2Rec
             return config;
         }
 
-        static RectTransform NewCanvas(string name, Transform parent, Vector2 size, Vector3 position)
+        // ---- Pictures: white shapes with smooth edges, tinted by their Images -----------------------------------
+
+        static void DrawPictures()
+        {
+            string folder = Folder + "/Sprites";
+            Directory.CreateDirectory(folder);
+            const float stroke = 1.5f * Px;
+            // A rounded corner of 5 units, for 9-slicing: the outline round a view or a control, and its fill.
+            const float corner = 5 * Px;
+            int box = 2 * ((int)corner + 2) + 2;
+            Draw(folder + "/Frame.png", box, (x, y) => Band(Box(x, y, box, corner), stroke));
+            Draw(folder + "/Fill.png", box, (x, y) => Inside(Box(x, y, box, corner)));
+            // The chip's outline, 76 units high with round ends.
+            const float end = 37.5f * Px;
+            int ends = 2 * ((int)end + 1) + 2;
+            Draw(folder + "/Pill.png", ends, (x, y) => Band(Box(x, y, ends, end), stroke));
+            Draw(folder + "/Disc.png", 64, (x, y) => Inside(Vector2.Distance(new Vector2(x, y), new Vector2(32, 32)) - 31));
+            // 60 ticks, the first at the top, on a ring from 23.5 to 27 units out: the chip's clock, 56 units across.
+            int clock = 56 * Px;
+            Draw(folder + "/Ticks.png", clock, (x, y) => Tick(x - clock / 2f, y - clock / 2f, 23.5f * Px, 27 * Px, 0.8f * Px));
+            AssetDatabase.Refresh();
+            frame = Import(folder + "/Frame.png", (int)corner + 2);
+            fill = Import(folder + "/Fill.png", (int)corner + 2);
+            pill = Import(folder + "/Pill.png", (int)end + 1);
+            disc = Import(folder + "/Disc.png", 0);
+            ticks = Import(folder + "/Ticks.png", 0);
+        }
+
+        // Writes a size x size picture whose alpha is coverage at each pixel's centre.
+        static void Draw(string path, int size, Func<float, float, float> coverage)
+        {
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x)
+                pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Clamp01(coverage(x + 0.5f, y + 0.5f)) * 255));
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.SetPixels32(pixels);
+            File.WriteAllBytes(path, texture.EncodeToPNG());
+            Object.DestroyImmediate(texture);
+        }
+
+        static Sprite Import(string path, int border)
+        {
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            // A canvas draws 100 sprite pixels to a unit at a multiplier of 1.
+            importer.spritePixelsPerUnit = 100 * Px;
+            importer.spriteBorder = new Vector4(border, border, border, border);
+            importer.mipmapEnabled = true;
+            importer.filterMode = FilterMode.Trilinear;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.alphaIsTransparency = true;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
+        // Signed distance to a box filling a size x size picture but for a pixel's margin, with rounded corners.
+        static float Box(float x, float y, int size, float radius)
+        {
+            float half = size / 2f - 1;
+            float qx = Mathf.Abs(x - size / 2f) - (half - radius), qy = Mathf.Abs(y - size / 2f) - (half - radius);
+            return new Vector2(Mathf.Max(qx, 0), Mathf.Max(qy, 0)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0) - radius;
+        }
+
+        static float Inside(float distance) => Mathf.Clamp01(0.5f - distance);
+
+        // A band of the given width just inside the edge.
+        static float Band(float distance, float width) => Mathf.Clamp01(0.5f - distance) * Mathf.Clamp01(0.5f + distance + width);
+
+        static float Tick(float x, float y, float inner, float outer, float halfWidth)
+        {
+            float r = Mathf.Sqrt(x * x + y * y);
+            float ring = Mathf.Clamp01(0.5f - (r - outer)) * Mathf.Clamp01(0.5f + (r - inner));
+            // Clockwise from the top, as Image's Radial360 fill from Origin360.Top goes.
+            float degrees = Mathf.Atan2(x, y) * Mathf.Rad2Deg;
+            float across = Mathf.Abs(degrees - Mathf.Round(degrees / 6) * 6) * Mathf.Deg2Rad * r;
+            return ring * Mathf.Clamp01(0.5f - (across - halfWidth));
+        }
+
+        // ---- Layout -------------------------------------------------------------------------------------------
+
+        static RectTransform NewCanvas(string name, Transform parent, Vector3 position)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
             go.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            // Sharper text up close.
-            go.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 3;
+            // Text is drawn at two pixels to a unit, about what ML2 shows at 1.1 m.
+            go.GetComponent<CanvasScaler>().dynamicPixelsPerUnit = 2;
             var rect = (RectTransform)go.transform;
             rect.SetParent(parent, false);
-            rect.sizeDelta = size;
             rect.localScale = Vector3.one * Scale;
             rect.localPosition = position;
             return rect;
         }
 
-        // x and y from the parent's top left corner, in canvas units.
-        static RectTransform Box(Transform parent, string name, float x, float y, float width, float height)
+        static RectTransform Node(Transform parent, string name)
         {
             var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
             rect.SetParent(parent, false);
-            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0, 1);
-            rect.anchoredPosition = new Vector2(x, -y);
-            rect.sizeDelta = new Vector2(width, height);
             return rect;
         }
 
-        static Text Label(Transform parent, string name, float x, float y, float width, float height, int size, string text,
-            TextAnchor alignment = TextAnchor.UpperLeft)
+        static RectOffset Pad(int x, int y) => new RectOffset(x, x, y, y);
+
+        static void Group<T>(RectTransform rect, RectOffset padding, float spacing, TextAnchor alignment) where T : HorizontalOrVerticalLayoutGroup
         {
-            var label = Box(parent, name, x, y, width, height).gameObject.AddComponent<Text>();
+            var group = rect.gameObject.AddComponent<T>();
+            group.padding = padding;
+            group.spacing = spacing;
+            group.childAlignment = alignment;
+            group.childControlWidth = true;
+            group.childControlHeight = true;
+            // A column gives its children its width; a row gives them what they ask for.
+            group.childForceExpandWidth = group is VerticalLayoutGroup;
+            group.childForceExpandHeight = false;
+        }
+
+        static RectTransform Column(Transform parent, string name, RectOffset padding, float spacing)
+        {
+            RectTransform rect = Node(parent, name);
+            Group<VerticalLayoutGroup>(rect, padding, spacing, TextAnchor.UpperLeft);
+            return rect;
+        }
+
+        static RectTransform Row(Transform parent, string name, float spacing, TextAnchor alignment = TextAnchor.MiddleLeft, RectOffset padding = null)
+        {
+            RectTransform rect = Node(parent, name);
+            Group<HorizontalLayoutGroup>(rect, padding ?? new RectOffset(), spacing, alignment);
+            return rect;
+        }
+
+        static LayoutElement Fixed(Component component, float width = -1, float height = -1, float flexibleWidth = -1)
+        {
+            if (!component.TryGetComponent(out LayoutElement element)) element = component.gameObject.AddComponent<LayoutElement>();
+            // A size given is also the least: a row whose text asks for more than there is shrinks its children
+            // towards their least sizes, and a text's is 0.
+            element.minWidth = width;
+            element.minHeight = height;
+            element.preferredWidth = width;
+            element.preferredHeight = height;
+            element.flexibleWidth = flexibleWidth;
+            return element;
+        }
+
+        static void Spacer(Transform row) => Fixed(Node(row, "Space"), -1, -1, 1);
+
+        static Text Label(Transform parent, string name, Font font, int size, Color color, string text, TextAnchor alignment = TextAnchor.MiddleLeft)
+        {
+            var label = Node(parent, name).gameObject.AddComponent<Text>();
             label.font = font;
             label.fontSize = size;
+            label.color = color;
             label.text = text;
             label.alignment = alignment;
-            label.color = Color.white;
+            label.supportRichText = false;
             label.horizontalOverflow = HorizontalWrapMode.Wrap;
-            label.verticalOverflow = VerticalWrapMode.Truncate;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
             label.raycastTarget = false;
             return label;
         }
 
-        static Image NewLamp(Transform parent, string name, float x, float y, float size)
+        // Spaced capitals: the sign and the buttons' words.
+        static Text Caps(Transform parent, string name, int size, Color color, string text, float tracking)
         {
-            var lamp = Box(parent, name, x, y, size, size).gameObject.AddComponent<Image>();
-            lamp.sprite = knob;
-            lamp.color = new Color(0.35f, 0.35f, 0.35f);
-            lamp.raycastTarget = false;
-            return lamp;
+            Text caps = Label(parent, name, signs, size, color, text, TextAnchor.MiddleCenter);
+            caps.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Set(caps.gameObject.AddComponent<Tracking>(), "em", tracking);
+            return caps;
         }
 
-        static Button NewButton(Transform parent, string name, float x, float y, float width, float height, string text)
+        // A lamp and a line of text beside it, which wraps; returns the text. The lamp is as tall as a line of the text
+        // and keeps its round shape in it, so that it stays level with the first line.
+        static Text Line(Transform parent, string name, int size)
         {
-            RectTransform rect = Box(parent, name, x, y, width, height);
-            var image = rect.gameObject.AddComponent<Image>();
-            image.sprite = rounded;
+            RectTransform row = Row(parent, name, 10, TextAnchor.UpperLeft);
+            Image lamp = Picture(row, "Lamp", disc, Palette.Unlit, 12);
+            lamp.preserveAspect = true;
+            Fixed(lamp, 12, size * 1.2f);
+            Text text = Label(row, "Text", body, size, Palette.Full, "");
+            Fixed(text, 0, -1, 1);
+            return text;
+        }
+
+        // A lamp, a name and what it says: a stream's row in Details, and the writer's.
+        static RectTransform StreamRow(Transform parent, string name, string label)
+        {
+            RectTransform row = Row(parent, name, 10);
+            Picture(row, "Lamp", disc, Palette.Unlit, 10);
+            Fixed(Label(row, "Label", body, BodySize, Palette.Full, label), 210);
+            Fixed(Label(row, "Detail", body, BodySize, Palette.Half, ""), 0, -1, 1);
+            return row;
+        }
+
+        static Image Picture(Transform parent, string name, Sprite sprite, Color color, float size)
+        {
+            var image = Node(parent, name).gameObject.AddComponent<Image>();
+            image.sprite = sprite;
+            image.color = color;
+            image.raycastTarget = false;
+            image.rectTransform.sizeDelta = new Vector2(size, size);
+            Fixed(image, size, size);
+            return image;
+        }
+
+        // Fills its parent, inset by a margin, outside of the parent's layout.
+        static void Stretch(Graphic graphic, float inset = 0)
+        {
+            RectTransform rect = graphic.rectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(inset, inset);
+            rect.offsetMax = new Vector2(-inset, -inset);
+            Fixed(graphic).ignoreLayout = true;
+        }
+
+        static Image Backdrop(Transform parent, string name, Sprite sprite, Color color)
+        {
+            var image = Node(parent, name).gameObject.AddComponent<Image>();
+            image.sprite = sprite;
             image.type = Image.Type.Sliced;
+            image.color = color;
+            image.raycastTarget = false;
+            Stretch(image);
+            return image;
+        }
+
+        // A control: a light behind its content while the ray is on it, an outline if it has one, and a CanvasGroup that
+        // RecorderPanel dims it with when it cannot be used.
+        static Button Control(RectTransform rect, Sprite outline, Color outlineColor)
+        {
+            Image hover = Backdrop(rect, "Hover", fill, Color.white);
+            if (outline != null) Backdrop(rect, "Outline", outline, outlineColor);
             var button = rect.gameObject.AddComponent<Button>();
-            button.targetGraphic = image;
+            button.targetGraphic = hover;
             // ControllerPointer sends the pointer events; there is no EventSystem to navigate with.
             button.navigation = new Navigation { mode = Navigation.Mode.None };
             button.colors = new ColorBlock
             {
-                normalColor = new Color(0.22f, 0.26f, 0.34f),
-                highlightedColor = new Color(0.3f, 0.45f, 0.75f),
-                pressedColor = new Color(0.45f, 0.65f, 1f),
-                selectedColor = new Color(0.22f, 0.26f, 0.34f),
-                disabledColor = new Color(0.12f, 0.12f, 0.14f, 0.7f),
+                normalColor = new Color(1, 1, 1, 0),
+                highlightedColor = new Color(1, 1, 1, 0.14f),
+                pressedColor = new Color(1, 1, 1, 0.28f),
+                selectedColor = new Color(1, 1, 1, 0),
+                disabledColor = new Color(1, 1, 1, 0),
                 colorMultiplier = 1,
-                fadeDuration = 0.05f,
+                fadeDuration = 0.08f,
             };
-            Label(rect, "Text", 0, 0, width, height, 22, text, TextAnchor.MiddleCenter);
+            rect.gameObject.AddComponent<CanvasGroup>();
             return button;
+        }
+
+        // An underlined word that acts.
+        static Button Link(Transform parent, string text)
+        {
+            RectTransform rect = Column(parent, text, Pad(6, 3), 1);
+            // A column asks for all the width it can get; a link takes only its word's.
+            Fixed(rect, -1, -1, 0);
+            Button button = Control(rect, null, default);
+            Label(rect, "Text", control, BodySize, Palette.Full, text);
+            var underline = Node(rect, "Underline").gameObject.AddComponent<Image>();
+            underline.color = Palette.Full;
+            underline.raycastTarget = false;
+            Fixed(underline, -1, 1);
+            return button;
+        }
+
+        // The running time in cells of fixed width; ClockFace lays them out.
+        static ClockFace Clock(Transform parent, string name, Font font, int size)
+        {
+            RectTransform rect = Node(parent, name);
+            Fixed(rect, 2.28f * size, 1.2f * size);
+            var cells = new Object[7];
+            string[] shown = { "0", ":", "0", "0", ":", "0", "0" };
+            for (int i = 0; i < cells.Length; ++i)
+            {
+                Text cell = Label(rect, "Cell " + i, font, size, Palette.Full, shown[i], TextAnchor.MiddleCenter);
+                cell.horizontalOverflow = HorizontalWrapMode.Overflow;
+                cells[i] = cell;
+            }
+            var face = rect.gameObject.AddComponent<ClockFace>();
+            Set(face, "cells", cells);
+            return face;
         }
 
         static void Set(Object target, string field, params Object[] values)
@@ -250,6 +565,13 @@ namespace Ml2Rec
         {
             var serialized = new SerializedObject(target);
             serialized.FindProperty(field).floatValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void Set(Object target, string field, Vector3 value)
+        {
+            var serialized = new SerializedObject(target);
+            serialized.FindProperty(field).vector3Value = value;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
     }

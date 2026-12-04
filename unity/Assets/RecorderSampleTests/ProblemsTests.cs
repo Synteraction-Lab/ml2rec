@@ -1,0 +1,113 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+
+namespace Ml2Rec.Samples.Tests
+{
+    public class ProblemsTests
+    {
+        const long Megabyte = 1024 * 1024;
+
+        static readonly string[] Labels = { "rgb_mr", "eye_gaze", "head_pose" };
+
+        static StreamStats[] Running() => new[]
+        {
+            new StreamStats { State = StreamState.Running },
+            new StreamStats { State = StreamState.Running },
+            new StreamStats { State = StreamState.Running },
+        };
+
+        readonly List<Problem> found = new List<Problem>();
+
+        int Find(StreamStats[] stats, double[] dropped = null, Health? health = null, bool fileFailed = false, DeviceStatus? device = null,
+            double bytesPerSecond = 0) =>
+            Problems.Find(Labels, stats, dropped ?? new double[stats.Length], health, fileFailed, device, bytesPerSecond, found, out _);
+
+        static DeviceStatus Device(int thermal = 1, long freeBytes = 100L << 30) =>
+            new DeviceStatus { ThermalStatus = thermal, FreeStorageBytes = freeBytes };
+
+        [Test]
+        public void AHealthyRecordingHasNone()
+        {
+            Assert.AreEqual(3, Find(Running(), health: new Health { WriterLimitBytes = 256 * Megabyte }, device: Device()));
+            Assert.IsEmpty(found);
+            Assert.AreEqual("3 streams OK", Problems.Summary(3, 0, false));
+        }
+
+        [Test]
+        public void DropsInTheLastMinuteAreAProblem()
+        {
+            Assert.AreEqual(2, Find(Running(), new double[] { 12, 0, 0 }));
+            Assert.AreEqual(1, found.Count);
+            Assert.AreEqual(Lamp.Orange, found[0].Lamp);
+            Assert.AreEqual("rgb_mr dropped 12 in the last minute", found[0].Text);
+            Assert.AreEqual("2 other streams OK", Problems.Summary(2, 0, true));
+        }
+
+        [Test]
+        public void RedComesFirst()
+        {
+            StreamStats[] stats = Running();
+            stats[0].State = StreamState.Lost;
+            stats[2].State = StreamState.Failed;
+            Assert.AreEqual(1, Find(stats, fileFailed: true));
+            CollectionAssert.AreEqual(new[] { Lamp.Red, Lamp.Red, Lamp.Orange }, new[] { found[0].Lamp, found[1].Lamp, found[2].Lamp });
+            StringAssert.StartsWith("The file cannot be written", found[0].Text);
+            Assert.AreEqual("head_pose failed", found[1].Text);
+            StringAssert.StartsWith("rgb_mr lost", found[2].Text);
+        }
+
+        [Test]
+        public void StreamsThatWaitForTheirFirstSampleAreStartingNotAProblem()
+        {
+            StreamStats[] stats = Running();
+            stats[1].State = StreamState.Waiting;
+            Assert.AreEqual(2, Problems.Find(Labels, stats, new double[3], null, false, null, 0, found, out int starting));
+            Assert.AreEqual(1, starting);
+            Assert.IsEmpty(found);
+            Assert.AreEqual("2 streams OK, 1 starting", Problems.Summary(2, 1, false));
+            Assert.AreEqual("1 stream OK", Problems.Summary(1, 0, false));
+        }
+
+        [Test]
+        public void TheWriterFallingBehindIsAmberThenRed()
+        {
+            Find(Running(), health: new Health { WriterBacklogBytes = 130 * Megabyte, WriterLimitBytes = 256 * Megabyte });
+            Assert.AreEqual(Lamp.Orange, found[0].Lamp);
+            Assert.AreEqual("The writer is behind: 130 of 256 MB", found[0].Text);
+            Find(Running(), health: new Health { WriterBacklogBytes = 256 * Megabyte, WriterLimitBytes = 256 * Megabyte });
+            Assert.AreEqual(Lamp.Red, found[0].Lamp);
+            Find(Running(), health: new Health { WriterLimitBytes = 256 * Megabyte, SyncFailed = true });
+            StringAssert.StartsWith("A sync to the disk failed", found[0].Text);
+        }
+
+        [TestCase(1, null)]
+        [TestCase(2, Lamp.Orange)]
+        [TestCase(3, Lamp.Orange)]
+        [TestCase(4, Lamp.Red)]
+        public void TheHeadsetIsHotFromModerate(int thermal, Lamp? expected)
+        {
+            Find(Running(), device: Device(thermal));
+            if (expected == null)
+            {
+                Assert.IsEmpty(found);
+                return;
+            }
+            Assert.AreEqual(expected, found[0].Lamp);
+            StringAssert.EndsWith(Readout.Thermal(thermal), found[0].Text);
+        }
+
+        [Test]
+        public void StorageIsLowBelow512MegabytesOrAQuarterOfAnHour()
+        {
+            Find(Running(), device: Device(freeBytes: 400 * Megabyte));
+            Assert.AreEqual("400 MB of storage left", found[0].Text);
+            // 10 GB at 20 MB/s lasts under 9 minutes.
+            Find(Running(), device: Device(freeBytes: 10L << 30), bytesPerSecond: 20 * Megabyte);
+            Assert.AreEqual("The storage is full in 8 min", found[0].Text);
+            Find(Running(), device: Device(freeBytes: 10L << 30), bytesPerSecond: 2 * Megabyte);
+            Assert.IsEmpty(found);
+            Find(Running(), device: Device(freeBytes: -1), bytesPerSecond: 2 * Megabyte);
+            Assert.IsEmpty(found, "free storage unknown");
+        }
+    }
+}

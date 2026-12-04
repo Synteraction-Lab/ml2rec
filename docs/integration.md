@@ -385,17 +385,19 @@ The sample reads the controller through the Input System with the bindings
 `<MagicLeapController>/trigger`, `/menu`, `/pointerPosition` and `/pointerRotation`; your own app can
 use the same.
 
-Point the controller at the panel and pull the trigger to press a button; the menu button brings the panel in
-front of you. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with
-it), says what each records, what it costs and which permissions it asks for, and shows a light per stream and one
-for the file's writer. Set the consent and the protocol on `RecorderSample`, where your app would set them from its
-study protocol. `RecorderSample.cs` holds every call to ml2rec; `RecorderPanel` and `ControllerPointer` only draw
-the panel and point at it. The sample also starts and stops over adb, with broadcasts that a small receiver
-(`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does not pause the app, as a second
-`am start` would (`tools/device/README.md`). The receiver hears only senders that hold the `DUMP`
-permission, as adb's shell does and other apps cannot; keep that if you copy it into your app, or leave
-the receiver out. A pause of the app, for the home menu, leaves the recording
-running; the panel says when a sleep of the headset ended it.
+Point the controller at the panel and pull the trigger to press a button; the menu button brings the panel in front
+of you. The panel offers the presets and the config assets listed on `RecorderSample` (an example comes with it),
+and says what each records, what it costs and which permissions it asks for. While it records, the panel shrinks to
+a chip with the time and a light, which stays at the top left of your view as the recording's sign; point at it to
+open it there, or press the menu button to open it in front of you, with Stop, Discard and only what is wrong.
+*Details* shows a light per stream and one for the file's writer. Set the consent and the protocol on
+`RecorderSample`, where your app would set them from its study protocol. `RecorderSample.cs` holds every call to
+ml2rec; `RecorderPanel`, `PanelPlace` and `ControllerPointer` only draw the panel, place it and point at it. The
+sample also starts and stops over adb, with broadcasts that a small receiver
+(`Plugins/Android/CommandReceiver.java`) keeps for it: a broadcast does not pause the app, as a second `am start`
+would (`tools/device/README.md`). The receiver hears only senders that hold the `DUMP` permission, as adb's shell
+does and other apps cannot; keep that if you copy it into your app, or leave the receiver out. A pause of the app,
+for the home menu, leaves the recording running; the panel says when a sleep of the headset ended it.
 
 The sample records into `recordings/` under `Application.persistentDataPath`:
 `adb pull /sdcard/Android/data/<its.package.name>/files/recordings/ .` copies every recording.

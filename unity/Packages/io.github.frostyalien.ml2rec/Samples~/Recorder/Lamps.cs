@@ -21,14 +21,14 @@ namespace Ml2Rec.Samples
 
         /// <summary>
         /// A stream's light: green while it runs, orange while it drops samples or has lost them, red once it has
-        /// failed. droppedSince is how many samples it dropped since the last look.
+        /// failed. droppedLately is how many samples it dropped lately, as in the last minute.
         /// </summary>
-        public static Lamp ForStream(StreamState state, ulong droppedSince)
+        public static Lamp ForStream(StreamState state, ulong droppedLately)
         {
             switch (state)
             {
                 case StreamState.Waiting: return Lamp.Waiting;
-                case StreamState.Running: return droppedSince > 0 ? Lamp.Orange : Lamp.Green;
+                case StreamState.Running: return droppedLately > 0 ? Lamp.Orange : Lamp.Green;
                 case StreamState.Lost: return Lamp.Orange;
                 case StreamState.Failed: return Lamp.Red;
                 default: return Lamp.Off;

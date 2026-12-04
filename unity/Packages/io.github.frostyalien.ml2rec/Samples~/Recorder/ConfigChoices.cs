@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
+using Newtonsoft.Json.Linq;
 
 namespace Ml2Rec.Samples
 {
@@ -35,25 +35,45 @@ namespace Ml2Rec.Samples
 
         public RecordingConfig Config(int choice) => assets[choice] != null ? assets[choice].ToConfig() : RecordingConfig.FromPreset(names[choice]);
 
-        /// <summary>What a configuration records, what it costs and what it asks for.</summary>
-        public static string Describe(ResolvedConfig config)
+        /// <summary>
+        /// What a configuration records, in a few words: "Video with and without the app, eyes, head, IMU". Streams in
+        /// every recording are left out, and so are the clock pairs.
+        /// </summary>
+        public static string Summary(ResolvedConfig config)
         {
-            var text = new StringBuilder();
-            text.Append("Records ").Append(string.Join(", ", config.Streams)).Append('\n');
-            foreach (KeyValuePair<string, string> added in config.Added)
-                text.Append("Added ").Append(added.Key).Append(": ").Append(added.Value).Append('\n');
-            double megabytes = config.BytesPerSecond / (1024 * 1024);
-            text.Append(FormattableString.Invariant($"About {megabytes:F1} MB/s, {megabytes * 3600 / 1024:F1} GB an hour"));
-            if (config.EncoderSessions > 0) text.Append(", ").Append(config.EncoderSessions).Append(" video encoder sessions");
-            text.Append('\n');
-            if (config.Permissions.Length > 0)
+            var streams = new HashSet<string>(config.Streams);
+            var parts = new List<string>();
+            bool withApp = streams.Contains(Streams.RgbMr), withoutApp = streams.Contains(Streams.RgbCv);
+            if (withApp && withoutApp) parts.Add("video with and without the app");
+            else if (withApp) parts.Add("video with the app");
+            else if (withoutApp) parts.Add("video without the app");
+            if (streams.Contains(Streams.EyeGaze) || streams.Contains(Streams.GazeBehavior)) parts.Add("eyes");
+            if (streams.Contains(Streams.HeadPose))
             {
-                var asked = new string[config.Permissions.Length];
-                for (int i = 0; i < asked.Length; ++i) asked[i] = PermissionName(config.Permissions[i]);
-                text.Append("Asks for ").Append(string.Join(", ", asked)).Append('\n');
+                // A rate the configuration asks for is worth saying; the default, which Json fills in, is not.
+                JToken rate = JObject.Parse(config.RequestedJson)["streams"]?[Streams.HeadPose]?["rate_hz"];
+                parts.Add(rate != null ? FormattableString.Invariant($"head at {(double)rate:0.#} Hz") : "head");
             }
-            foreach (string warning in config.Warnings) text.Append("Warning: ").Append(warning).Append('\n');
-            return text.ToString().TrimEnd('\n');
+            bool imu = false;
+            foreach (string stream in Streams.Imu) imu |= streams.Contains(stream);
+            if (imu) parts.Add("IMU");
+            if (streams.Contains(Streams.RenderedPose)) parts.Add("rendered views");
+            if (parts.Count == 0) return "Only what every recording has";
+            string summary = string.Join(", ", parts);
+            return char.ToUpperInvariant(summary[0]) + summary.Substring(1);
+        }
+
+        /// <summary>The data rate the registry estimates: "2.5 MB/s".</summary>
+        public static string Rate(ResolvedConfig config) => Readout.Rate(config.BytesPerSecond);
+
+        /// <summary>What the rate comes to, and the permissions asked for: "about 8.9 GB an hour. Asks for the camera."</summary>
+        public static string Facts(ResolvedConfig config)
+        {
+            string facts = Readout.PerHour(config.BytesPerSecond) + ".";
+            if (config.Permissions.Length == 0) return facts;
+            var asked = new string[config.Permissions.Length];
+            for (int i = 0; i < asked.Length; ++i) asked[i] = PermissionName(config.Permissions[i]);
+            return facts + " Asks for " + Readout.List(asked) + ".";
         }
 
         /// <summary>A permission's name for people.</summary>

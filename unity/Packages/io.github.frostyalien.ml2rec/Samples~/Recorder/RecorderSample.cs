@@ -9,7 +9,7 @@ namespace Ml2Rec.Samples
 {
     /// <summary>
     /// A recorder app in one component: choose what to record, ask for its permissions, start, stop or discard, and
-    /// watch every stream. RecorderPanel draws the panel; the code here is the ml2rec API.
+    /// watch the streams. RecorderPanel draws the panel; the code here is the ml2rec API.
     /// </summary>
     [RequireComponent(typeof(RecorderPanel))]
     public sealed class RecorderSample : MonoBehaviour
@@ -37,8 +37,18 @@ namespace Ml2Rec.Samples
         Recorder recorder;
         // Asking for permissions, or stopping.
         bool busy;
-        double startedAt, nextLook, nextCommand;
-        ulong[] dropped = Array.Empty<ulong>();
+        double startedAt, lastRecordedAt, nextLook, nextCommand;
+        string recordedName;
+
+        // What Look reads of the recording's streams; made when it starts, so that looking allocates little.
+        string[] labels = Array.Empty<string>();
+        StreamStats[] stats = Array.Empty<StreamStats>();
+        // Each stream's dropped samples, then the bytes written.
+        double[] counters = Array.Empty<double>();
+        double[] droppedLastMinute = Array.Empty<double>();
+        MinuteWindow window;
+        readonly List<Problem> problems = new List<Problem>();
+        double bytesWritten;
 
         bool Recording => recorder != null && recorder.IsRunning;
 
@@ -52,28 +62,31 @@ namespace Ml2Rec.Samples
             driver.EndedBySleep += OnEndedBySleep;
             AdbCommandReceiver.Listen();
             choices = new ConfigChoices(RecordingConfig.Presets, configs);
-            panel.Previous.onClick.AddListener(() => Choose(choice - 1));
-            panel.Next.onClick.AddListener(() => Choose(choice + 1));
-            panel.StartButton.onClick.AddListener(() => StartRecording(label, "panel"));
-            panel.StopButton.onClick.AddListener(StopRecording);
-            panel.DiscardButton.onClick.AddListener(Discard);
-            panel.ShowConsent($"Consent {(consent == Consent.Obtained ? "obtained" : "not required")}, protocol {protocolId}");
-            panel.ShowStreams(Array.Empty<string>());
+            var names = new string[choices.Count];
+            for (int i = 0; i < names.Length; ++i) names[i] = choices.Name(i);
+            panel.ShowPresets(names);
+            panel.PresetChosen += Choose;
+            panel.RecordPressed += () => StartRecording(label, "panel");
+            panel.StopPressed += StopRecording;
+            panel.DiscardPressed += Discard;
+            panel.ShowSession(SessionText());
             Choose(0);
         }
 
         void Update()
         {
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (Recording) lastRecordedAt = now;
             panel.Enable(!Recording && !busy, !Recording && !busy && resolved != null, Recording && !busy, recorder != null && !busy);
-            panel.ShowRecording(Recording, Time.realtimeSinceStartupAsDouble - startedAt);
-            if (recorder != null && Time.realtimeSinceStartupAsDouble >= nextLook)
+            panel.ShowRecording(Recording, now - startedAt);
+            if (recorder != null && now >= nextLook)
             {
-                nextLook = Time.realtimeSinceStartupAsDouble + 0.5;
+                nextLook = now + 0.5;
                 Look();
             }
-            if (Time.realtimeSinceStartupAsDouble >= nextCommand)
+            if (now >= nextCommand)
             {
-                nextCommand = Time.realtimeSinceStartupAsDouble + 0.5;
+                nextCommand = now + 0.5;
                 TakeAdbCommand();
             }
         }
@@ -84,7 +97,7 @@ namespace Ml2Rec.Samples
         {
             if (!AdbCommandReceiver.TryTake(out AdbCommand command, out string error))
             {
-                if (error != null) Say(error);
+                if (error != null) Say(error, true);
                 return;
             }
             switch (command.What)
@@ -93,7 +106,7 @@ namespace Ml2Rec.Samples
                     int index = command.Preset == null ? choice : choices.IndexOf(command.Preset);
                     if (index < 0)
                     {
-                        Say($"Not started: no preset or config asset is named {command.Preset}.");
+                        Say($"Not started: no preset or config asset is named {command.Preset}.", true);
                         break;
                     }
                     if (!Recording && !busy) Choose(index);
@@ -114,13 +127,14 @@ namespace Ml2Rec.Samples
             try
             {
                 resolved = choices.Config(choice).Resolve();
-                panel.ShowChoice(choices.Name(choice), ConfigChoices.Describe(resolved));
+                panel.ShowChoice(choice, ConfigChoices.Summary(resolved), ConfigChoices.Rate(resolved), ConfigChoices.Facts(resolved),
+                    string.Join("\n", resolved.Warnings));
             }
             catch (Exception e)
             {
                 // A ConfigException lists every mistake.
                 resolved = null;
-                panel.ShowChoice(choices.Name(choice), "Cannot be recorded:\n" + e.Message);
+                panel.ShowChoice(choice, "Cannot be recorded", null, null, e.Message);
             }
         }
 
@@ -128,25 +142,25 @@ namespace Ml2Rec.Samples
         {
             if (Recording || busy)
             {
-                Say(Recording ? "Already recording." : "Wait: the permissions or a stop are under way.");
+                Say(Recording ? "Already recording." : "Wait: the permissions or a stop are under way.", false);
                 return;
             }
             if (resolved == null)
             {
-                Say("Choose a configuration that can be recorded.");
+                Say("Choose a configuration that can be recorded.", true);
                 return;
             }
-            StartCoroutine(Record(resolved, sessionLabel, by));
+            StartCoroutine(Record(resolved, choices.Name(choice), sessionLabel, by));
         }
 
-        IEnumerator Record(ResolvedConfig config, string sessionLabel, string by)
+        IEnumerator Record(ResolvedConfig config, string configName, string sessionLabel, string by)
         {
             busy = true;
             // The answer comes on Android's thread; the coroutine waits for it.
             HashSet<string> granted = null;
             Permissions.Request(config.Permissions, g => granted = g);
             bool asked = granted == null;
-            if (asked) Say("Asking for the permissions...");
+            if (asked) Say("Asking for the permissions...", false);
             while (granted == null) yield return null;
             var denied = new List<string>();
             foreach (string permission in config.Permissions)
@@ -154,16 +168,16 @@ namespace Ml2Rec.Samples
             if (denied.Count > 0)
             {
                 busy = false;
-                Say($"Not started: permission denied for {string.Join(", ", denied)}. Allow it in Settings > Apps, or with adb shell pm grant.");
+                Say($"Not started: permission denied for {string.Join(", ", denied)}. Allow it in Settings > Apps, or with adb shell pm grant.", true);
                 yield break;
             }
             // The eye tracker starts a moment after its permission is granted.
             if (asked) yield return new WaitForSeconds(1);
             busy = false;
-            Begin(config, sessionLabel, by);
+            Begin(config, configName, sessionLabel, by);
         }
 
-        void Begin(ResolvedConfig config, string sessionLabel, string by)
+        void Begin(ResolvedConfig config, string configName, string sessionLabel, string by)
         {
             recorder?.Dispose();
             recorder = null;
@@ -173,86 +187,130 @@ namespace Ml2Rec.Samples
                 recorder.SetConsent(consent, protocolId);
                 recorder.Configure(config);
                 Status status = recorder.StartSession(Path.Combine(Application.persistentDataPath, "recordings"), sessionLabel);
-                Say(status == Status.Ok ? "Recording into " + recorder.FolderPath : $"Recording, but a stream did not start: {status}");
+                Debug.Log("[ml2rec sample] Recording into " + recorder.FolderPath);
+                Say(status == Status.Ok ? "" : $"Recording, but a stream did not start: {status}", status != Status.Ok);
             }
             catch (Exception e)
             {
-                Say("Not started: " + e.Message);
+                Say("Not started: " + e.Message, true);
                 recorder?.Dispose();
                 recorder = null;
                 return;
             }
             recorder.Mark("recording_started", $"{{\"by\": \"{by}\"}}");
             driver.Recorder = recorder;
-            startedAt = Time.realtimeSinceStartupAsDouble;
-            var labels = new string[recorder.StreamCount];
+            startedAt = lastRecordedAt = Time.realtimeSinceStartupAsDouble;
+            recordedName = configName;
+            labels = new string[recorder.StreamCount];
             for (int i = 0; i < labels.Length; ++i) labels[i] = recorder.GetLabel(i);
-            dropped = new ulong[labels.Length];
+            stats = new StreamStats[labels.Length];
+            counters = new double[labels.Length + 1];
+            droppedLastMinute = new double[labels.Length];
+            window = new MinuteWindow(counters.Length);
             panel.ShowStreams(labels);
+            panel.ShowLastRecording(null);
+            panel.ShowSession(SessionText());
         }
 
         void StopRecording()
         {
             if (!Recording || busy)
             {
-                Say(busy ? "Wait: the permissions or a stop are under way." : "Not recording.");
+                Say(busy ? "Wait: the permissions or a stop are under way." : "Not recording.", false);
                 return;
             }
-            StartCoroutine(Finish(recorder.StopAsync(), "Saved in " + recorder.FolderPath, false));
+            StartCoroutine(Finish(recorder.StopAsync(), false));
         }
 
         void Discard()
         {
             if (recorder == null || busy)
             {
-                Say(busy ? "Wait: the permissions or a stop are under way." : "Nothing to discard.");
+                Say(busy ? "Wait: the permissions or a stop are under way." : "Nothing to discard.", false);
                 return;
             }
-            StartCoroutine(Finish(recorder.DiscardAsync(), "Discarded: the recording and its folder are deleted.", true));
+            StartCoroutine(Finish(recorder.DiscardAsync(), true));
         }
 
         // Stop and discard run on a background thread, so the app keeps drawing.
-        IEnumerator Finish(Task stopping, string done, bool discarded)
+        IEnumerator Finish(Task stopping, bool discarded)
         {
             busy = true;
-            Say("Stopping...");
+            Say(discarded ? "Discarding..." : "Saving...", false);
             while (!stopping.IsCompleted) yield return null;
             busy = false;
-            Say(stopping.IsFaulted ? "The stop failed: " + stopping.Exception.GetBaseException().Message : done);
             Look();
-            if (!discarded) yield break;
+            if (stopping.IsFaulted)
+                Say("The stop failed: " + stopping.Exception.GetBaseException().Message, true);
+            else
+                Say(discarded ? "Discarded: the recording and its folder are deleted." : "", false);
+            if (!discarded)
+            {
+                Debug.Log("[ml2rec sample] Saved in " + recorder.FolderPath);
+                panel.ShowLastRecording(Saved());
+                yield break;
+            }
             recorder.Dispose();
             recorder = null;
-            dropped = Array.Empty<ulong>();
-            panel.ShowStreams(Array.Empty<string>());
+            labels = Array.Empty<string>();
+            stats = Array.Empty<StreamStats>();
+            panel.ShowStreams(labels);
             panel.ShowWriter(Lamp.Off, "not writing");
+            panel.ShowLastRecording(null);
+            panel.ShowSession(SessionText());
         }
 
-        // Each stream's counters, and how far the file's writer is behind.
+        // Twice a second: each stream's counters, how far the file's writer is behind and what the device says. While
+        // recording, the panel shows only what is wrong; Details shows all of it.
         void Look()
         {
-            for (int i = 0; i < dropped.Length; ++i)
+            bytesWritten = 0;
+            for (int i = 0; i < stats.Length; ++i)
             {
-                StreamStats stats = recorder.GetStats(i);
-                panel.ShowStream(i, Lamps.ForStream(stats.State, stats.FramesDropped - dropped[i]), Lamps.StreamText(stats));
-                dropped[i] = stats.FramesDropped;
+                stats[i] = recorder.GetStats(i);
+                counters[i] = stats[i].FramesDropped;
+                bytesWritten += stats[i].BytesWritten;
             }
+            counters[stats.Length] = bytesWritten;
+            window.Add(Time.realtimeSinceStartupAsDouble, counters);
+            for (int i = 0; i < stats.Length; ++i) droppedLastMinute[i] = window.Change(i);
+            double bytesPerSecond = window.Seconds > 0 ? window.Change(stats.Length) / window.Seconds : 0;
             Health? health = recorder.TryGetHealth(out Health h) ? h : (Health?)null;
+            DeviceStatus? device = recorder.TryGetDeviceStatus(out DeviceStatus d) ? d : (DeviceStatus?)null;
+
+            int ok = Problems.Find(labels, stats, droppedLastMinute, health, recorder.FileFailed, device, bytesPerSecond, problems, out int starting);
+            panel.ShowHealth(problems, ok, starting, Readout.Size(bytesWritten) + " · " + recordedName);
+            for (int i = 0; i < stats.Length; ++i)
+                panel.ShowStream(i, Lamps.ForStream(stats[i].State, (ulong)droppedLastMinute[i]), Lamps.StreamText(stats[i]));
             panel.ShowWriter(Lamps.ForWriter(health, recorder.FileFailed), Lamps.WriterText(health, recorder.FileFailed));
+        }
+
+        // BytesWritten counts the records before compression: about the size of the file.
+        string Saved() => $"Saved {Readout.Clock(lastRecordedAt - startedAt)}, about {Readout.Size(bytesWritten)}";
+
+        string SessionText()
+        {
+            string text = $"Consent {(consent == Consent.Obtained ? "obtained" : "not required")}, protocol {protocolId}";
+            if (recorder?.FolderPath == null) return text;
+            // The app's files folder is long, and the same for every recording: tools/device/sample.sh pull finds it.
+            string folder = recorder.FolderPath.StartsWith(Application.persistentDataPath)
+                ? recorder.FolderPath.Substring(Application.persistentDataPath.Length).TrimStart('/')
+                : recorder.FolderPath;
+            return text + "\nIn the app's files: " + folder;
         }
 
         void OnStreamChanged(string stream, StreamState before, StreamState now)
         {
             Debug.Log($"[ml2rec sample] {stream}: {before} -> {now}");
-            if (now == StreamState.Lost || now == StreamState.Failed) Say($"{stream} {now.ToString().ToLowerInvariant()}");
         }
 
         // A pause, for the home menu for example, is a gap in the recording, which goes on. A sleep of the headset ends it.
         void OnEndedBySleep(SleepEnd end)
         {
-            string how = end.Resumed ? "it goes on in the next file" : "saved in " + recorder.FolderPath;
-            Say($"A sleep of {end.AsleepS:F0} s ended the recording; {how}.");
+            string how = end.Resumed ? "it goes on in the next file" : "it is saved";
+            Say($"A sleep of {end.AsleepS:F0} s ended the recording; {how}.", false);
             Look();
+            if (!end.Resumed) panel.ShowLastRecording(Saved());
         }
 
         // Stops a recording that still runs, and frees the session. Unity does not call it when Android kills the app.
@@ -268,10 +326,10 @@ namespace Ml2Rec.Samples
             }
         }
 
-        void Say(string message)
+        void Say(string message, bool problem)
         {
-            Debug.Log("[ml2rec sample] " + message);
-            panel.Say(message);
+            if (!string.IsNullOrEmpty(message)) Debug.Log("[ml2rec sample] " + message);
+            panel.Say(message, problem);
         }
     }
 }

@@ -42,21 +42,22 @@ namespace Ml2Rec.Samples.Tests
         }
 
         [Test]
-        public void TheDescriptionSaysWhatIsRecordedWhatItCostsAndWhatItAsksFor()
+        public void TheSummarySaysWhatIsRecordedInAFewWords()
         {
-            string gaze = ConfigChoices.Describe(RecordingConfig.FromPreset("gaze_only").Resolve());
-            StringAssert.StartsWith("Records ", gaze);
-            StringAssert.Contains("eye_gaze", gaze);
-            StringAssert.Contains("GB an hour", gaze);
-            StringAssert.IsMatch("\nAsks for [a-z ,]*eye tracking", gaze);
-            StringAssert.DoesNotContain("encoder", gaze);
-            StringAssert.DoesNotContain("the camera", gaze);
+            Assert.AreEqual("Video with and without the app, eyes, head, IMU", ConfigChoices.Summary(RecordingConfig.FromPreset("cv_mr").Resolve()));
+            Assert.AreEqual("Video without the app, eyes, head, IMU", ConfigChoices.Summary(RecordingConfig.FromPreset("cv_only").Resolve()));
+            Assert.AreEqual("Eyes, head, IMU", ConfigChoices.Summary(RecordingConfig.FromPreset("gaze_only").Resolve()));
+            Assert.AreEqual("Eyes, head at 120 Hz, IMU", ConfigChoices.Summary(asset.ToConfig().Resolve()), "a rate set in the configuration");
+        }
 
-            string video = ConfigChoices.Describe(RecordingConfig.FromPreset("cv_mr").Resolve());
-            StringAssert.Contains("rgb_cv", video);
-            StringAssert.Contains("video encoder sessions", video);
-            StringAssert.Contains("the camera", video);
-            Assert.IsFalse(video.EndsWith("\n"));
+        [Test]
+        public void TheFactsSayWhatItCostsAndWhatItAsksFor()
+        {
+            ResolvedConfig video = RecordingConfig.FromPreset("cv_mr").Resolve();
+            StringAssert.IsMatch(@"^\d+\.\d MB/s$", ConfigChoices.Rate(video));
+            StringAssert.IsMatch(@"^about \d+\.\d GB an hour\. Asks for the camera, eye tracking and pupil size\.$", ConfigChoices.Facts(video));
+            StringAssert.IsMatch(@"^about \d+\.\d GB an hour\. Asks for eye tracking and pupil size\.$",
+                ConfigChoices.Facts(RecordingConfig.FromPreset("gaze_only").Resolve()));
         }
 
         [Test]
