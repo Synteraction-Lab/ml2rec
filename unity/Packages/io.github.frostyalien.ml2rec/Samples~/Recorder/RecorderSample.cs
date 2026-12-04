@@ -50,6 +50,17 @@ namespace Ml2Rec.Samples
         readonly List<Problem> problems = new List<Problem>();
         double bytesWritten;
 
+        // For the performance card, and kept only while it is shown: the frame rate, the main thread's mean time and the
+        // worst WriteFrame of each half second, the data rate of each 2 s, and the managed heap.
+        readonly History frameRates = new History(30), cpuMs = new History(30), writeFrameMs = new History(30);
+        readonly History dataRates = new History(30);
+        readonly MinuteWindow heapWindow = new MinuteWindow(1);
+        readonly double[] heap = new double[1];
+        readonly FrameTiming[] timings = new FrameTiming[1];
+        double worstWriteFrameMs, cpuMsSum, estimatedBytesPerSecond, cardSince;
+        int frames, cpuFrames;
+        bool cardWasShown;
+
         bool Recording => recorder != null && recorder.IsRunning;
 
         void Awake()
@@ -77,12 +88,18 @@ namespace Ml2Rec.Samples
         {
             double now = Time.realtimeSinceStartupAsDouble;
             if (Recording) lastRecordedAt = now;
+            if (panel.CardShown) Measure();
             panel.Enable(!Recording && !busy, !Recording && !busy && resolved != null, Recording && !busy, recorder != null && !busy);
             panel.ShowRecording(Recording, now - startedAt);
-            if (recorder != null && now >= nextLook)
+            if (now >= nextLook)
             {
                 nextLook = now + 0.5;
-                Look();
+                if (recorder != null)
+                    Look();
+                else if (panel.CardShown)
+                    ShowCard(now, false, null, null, 0);
+                else
+                    cardWasShown = false;
             }
             if (now >= nextCommand)
             {
@@ -207,6 +224,10 @@ namespace Ml2Rec.Samples
             counters = new double[labels.Length + 1];
             droppedLastMinute = new double[labels.Length];
             window = new MinuteWindow(counters.Length);
+            estimatedBytesPerSecond = config.BytesPerSecond;
+            // The card's frame rate and main-thread time go on across the start, to show what recording costs the app.
+            writeFrameMs.Clear();
+            dataRates.Clear();
             panel.ShowStreams(labels);
             panel.ShowLastRecording(null);
             panel.ShowSession(SessionText());
@@ -256,6 +277,8 @@ namespace Ml2Rec.Samples
             stats = Array.Empty<StreamStats>();
             panel.ShowStreams(labels);
             panel.ShowWriter(Lamp.Off, "not writing");
+            panel.Card.Clear();
+            cardWasShown = false;
             panel.ShowLastRecording(null);
             panel.ShowSession(SessionText());
         }
@@ -271,10 +294,12 @@ namespace Ml2Rec.Samples
                 counters[i] = stats[i].FramesDropped;
                 bytesWritten += stats[i].BytesWritten;
             }
-            counters[stats.Length] = bytesWritten;
-            window.Add(Time.realtimeSinceStartupAsDouble, counters);
+            double now = Time.realtimeSinceStartupAsDouble;
+            int bytes = stats.Length;
+            counters[bytes] = bytesWritten;
+            bool stepped = window.Add(now, counters);
             for (int i = 0; i < stats.Length; ++i) droppedLastMinute[i] = window.Change(i);
-            double bytesPerSecond = window.Seconds > 0 ? window.Change(stats.Length) / window.Seconds : 0;
+            double bytesPerSecond = window.Seconds > 0 ? window.Change(bytes) / window.Seconds : 0;
             Health? health = recorder.TryGetHealth(out Health h) ? h : (Health?)null;
             DeviceStatus? device = recorder.TryGetDeviceStatus(out DeviceStatus d) ? d : (DeviceStatus?)null;
 
@@ -283,6 +308,73 @@ namespace Ml2Rec.Samples
             for (int i = 0; i < stats.Length; ++i)
                 panel.ShowStream(i, Lamps.ForStream(stats[i].State, (ulong)droppedLastMinute[i]), Lamps.StreamText(stats[i]));
             panel.ShowWriter(Lamps.ForWriter(health, recorder.FileFailed), Lamps.WriterText(health, recorder.FileFailed));
+            if (panel.CardShown)
+                ShowCard(now, stepped, health, device, bytesPerSecond);
+            else
+                cardWasShown = false;
+        }
+
+        // Each frame while the card is shown: the frame, the main thread's time and what WriteFrame took.
+        void Measure()
+        {
+            ++frames;
+            if (Recording) worstWriteFrameMs = Math.Max(worstWriteFrameMs, recorder.LastWriteFrameMs);
+            // While recording, Recorder.WriteFrame has captured this frame's timings (RecorderDriver runs before this
+            // script), and the sample reads that capture, so that a frame's timings are captured once.
+            if (!Recording) FrameTimingManager.CaptureFrameTimings();
+            if (FrameTimingManager.GetLatestTimings(1, timings) > 0 && timings[0].cpuMainThreadFrameTime > 0)
+            {
+                cpuMsSum += timings[0].cpuMainThreadFrameTime;
+                ++cpuFrames;
+            }
+        }
+
+        // The app's frame rate and main-thread time, what recording costs it (Recorder.LastWriteFrameMs, the data rate,
+        // the writer's backlog, drops, the managed heap) and how the headset holds up (Recorder.TryGetDeviceStatus).
+        // Without a recording, only the app's rows have something to show.
+        void ShowCard(double now, bool stepped, Health? health, DeviceStatus? device, double bytesPerSecond)
+        {
+            if (!cardWasShown)
+            {
+                // Turned on since the last look: the graphs start afresh.
+                cardWasShown = true;
+                frameRates.Clear();
+                cpuMs.Clear();
+                writeFrameMs.Clear();
+                dataRates.Clear();
+                heapWindow.Clear();
+            }
+            else
+            {
+                frameRates.Add((float)(frames / (now - cardSince)));
+                if (cpuFrames > 0) cpuMs.Add((float)(cpuMsSum / cpuFrames));
+                if (Recording) writeFrameMs.Add((float)worstWriteFrameMs);
+            }
+            frames = cpuFrames = 0;
+            worstWriteFrameMs = cpuMsSum = 0;
+            cardSince = now;
+            heap[0] = GC.GetTotalMemory(false);
+            heapWindow.Add(now, heap);
+
+            PerformanceCard card = panel.Card;
+            card.ShowFrameRate(frameRates);
+            card.ShowCpu(cpuMs);
+            card.ShowRecorder(writeFrameMs);
+            card.ShowHeap((long)heap[0], heapWindow.Seconds >= 10 ? heapWindow.Change(0) / heapWindow.Seconds * 60 : double.NaN);
+            if (recorder == null) return;
+            if (stepped && window.LastStepSeconds > 0) dataRates.Add((float)(window.LastStep(stats.Length) / window.LastStepSeconds));
+            card.ShowDataRate(dataRates, estimatedBytesPerSecond);
+            card.ShowWriter(health, recorder.FileFailed);
+            double dropped = 0;
+            int most = 0;
+            for (int i = 0; i < droppedLastMinute.Length; ++i)
+            {
+                dropped += droppedLastMinute[i];
+                if (droppedLastMinute[i] > droppedLastMinute[most]) most = i;
+            }
+            card.ShowDrops(dropped, dropped > 0 ? labels[most] : null);
+            card.ShowStorage(device?.FreeStorageBytes ?? -1, bytesPerSecond);
+            card.ShowBattery(device);
         }
 
         // BytesWritten counts the records before compression: about the size of the file.

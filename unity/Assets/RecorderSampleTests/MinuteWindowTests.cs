@@ -45,6 +45,19 @@ namespace Ml2Rec.Samples.Tests
         }
 
         [Test]
+        public void ClearStartsAfresh()
+        {
+            var window = new MinuteWindow(1);
+            window.Add(0, new double[] { 3 });
+            window.Add(2, new double[] { 9 });
+            window.Clear();
+            Assert.AreEqual(0, window.Seconds);
+            Assert.IsTrue(window.Add(3, new double[] { 10 }));
+            window.Add(4, new double[] { 12 });
+            Assert.AreEqual(2, window.Change(0));
+        }
+
+        [Test]
         public void DropsOlderThanAMinuteAreForgotten()
         {
             var window = new MinuteWindow(1);

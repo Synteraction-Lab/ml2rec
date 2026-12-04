@@ -7,8 +7,9 @@ namespace Ml2Rec.Samples
 {
     /// <summary>
     /// Draws the recorder: a panel that shows one view at a time (ready, recording, details) and, while recording,
-    /// shrinks to a chip that stays at the top left of the wearer's view. RecorderSample says what to show and handles
-    /// the buttons' events; this class only draws, and moves between the views.
+    /// shrinks to a chip that stays at the top left of the wearer's view; and the performance card, which the panel
+    /// turns on and off. RecorderSample says what to show and handles the buttons' events; this class only draws, and
+    /// moves between the views.
     /// </summary>
     public sealed class RecorderPanel : MonoBehaviour
     {
@@ -64,6 +65,11 @@ namespace Ml2Rec.Samples
         [SerializeField] Text session;
         [SerializeField] Button back;
 
+        [Header("Performance")]
+        [Tooltip("Turn the performance card on and off, on the ready view and in Details: Buttons with a child Text.")]
+        [SerializeField] Button[] cardToggles;
+        [SerializeField] PerformanceCard card;
+
         enum View { Ready, Recording, Details, Chip }
 
         public event Action<int> PresetChosen;
@@ -73,6 +79,7 @@ namespace Ml2Rec.Samples
         readonly List<(Image lamp, Text detail)> streams = new List<(Image, Text)>();
         readonly List<GameObject> streamRows = new List<GameObject>();
         (Image lamp, Text text)[] problems;
+        Text[] cardToggleTexts;
         View view;
         bool isRecording;
         double pointedAt;
@@ -90,12 +97,20 @@ namespace Ml2Rec.Samples
             readyDetails.onClick.AddListener(() => Show(View.Details));
             recordingDetails.onClick.AddListener(() => Show(View.Details));
             back.onClick.AddListener(() => Show(isRecording ? View.Recording : View.Ready));
+            cardToggleTexts = new Text[cardToggles.Length];
+            for (int i = 0; i < cardToggles.Length; ++i)
+            {
+                cardToggleTexts[i] = cardToggles[i].transform.Find("Text").GetComponent<Text>();
+                cardToggles[i].onClick.AddListener(() => ShowCard(!CardShown));
+            }
             place.Recentered += () =>
             {
                 pointedAt = Time.realtimeSinceStartupAsDouble;
                 if (view == View.Chip) Show(View.Recording);
             };
             Show(View.Ready);
+            ShowCard(false);
+            card.Clear();
             Say("", false);
             ShowLastRecording(null);
             ShowStreams(Array.Empty<string>());
@@ -127,6 +142,17 @@ namespace Ml2Rec.Samples
             // The chip is pinned to the view, as the recording's sign. Opened, the panel stays where it is in the room, so
             // that the ray can reach its buttons.
             place.Pin(next == View.Chip);
+        }
+
+        /// <summary>The performance card, for RecorderSample to fill while it is shown.</summary>
+        public PerformanceCard Card => card;
+
+        public bool CardShown => card.gameObject.activeSelf;
+
+        void ShowCard(bool on)
+        {
+            card.gameObject.SetActive(on);
+            foreach (Text text in cardToggleTexts) text.text = on ? "Hide performance" : "Show performance";
         }
 
         /// <summary>The presets and config assets to choose from, as rows; choosing one raises PresetChosen.</summary>

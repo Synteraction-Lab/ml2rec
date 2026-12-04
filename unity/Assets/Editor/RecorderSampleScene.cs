@@ -26,6 +26,8 @@ namespace Ml2Rec
         // Type sizes in canvas units. ML2's docs give no text sizes; Microsoft's guidance for see-through headsets finds
         // 0.6-0.8 degrees comfortable to read. At 1.1 m, text to read is 0.68 degrees or more, and nothing is below 0.64.
         const int SmallSize = 16, BodySize = 17, LineSize = 18;
+        // The card is at 1 m, nearer than the panel, at about 22.7 units to a degree.
+        const int CardNameSize = 15, CardValueSize = 16;
         // Pixels to a canvas unit in the pictures, so that their edges stay smooth when mipmapped.
         const int Px = 4;
 
@@ -71,6 +73,8 @@ namespace Ml2Rec
             RectTransform sign = Row(header, "Sign", 0, TextAnchor.MiddleCenter, Pad(10, 3));
             Backdrop(sign, "Outline", frame, Palette.Half);
             Caps(sign, "Text", SmallSize, Palette.Half, "READY", 0.14f);
+            Spacer(header);
+            Button readyCardToggle = Link(header, "Show performance");
             RectTransform presets = Column(ready, "Presets", Pad(0, 0), 4);
             RectTransform preset = Column(presets, "Preset", Pad(14, 9), 2);
             Control(preset, frame, Palette.Full).transform.Find("Outline").gameObject.SetActive(false);
@@ -140,6 +144,9 @@ namespace Ml2Rec
             Image writerLamp = writerRow.Find("Lamp").GetComponent<Image>();
             Text writer = writerRow.Find("Detail").GetComponent<Text>();
             Text session = Label(details, "Session", body, SmallSize, Palette.Half, "");
+            RectTransform detailsFoot = Row(details, "Foot", 6);
+            Spacer(detailsFoot);
+            Button detailsCardToggle = Link(detailsFoot, "Show performance");
 
             // The chip that the panel shrinks to while recording: a clock whose ring lights up to the second.
             RectTransform chip = Row(panel, "Chip", 14, TextAnchor.MiddleLeft, new RectOffset(10, 24, 10, 10));
@@ -174,6 +181,52 @@ namespace Ml2Rec
             var place = panel.gameObject.AddComponent<PanelPlace>();
             Set(place, "head", head.transform);
             Set(place, "pinnedPlace", new Vector3(-0.17f, 0.32f, 1.1f));
+
+            // The performance card, for developers, pinned to the view at the top right as a child of the head: its right
+            // edge about 15 degrees right, its top level with the chip's, about 16 degrees up, and its foot about 6.5
+            // degrees up, clear of the panel's top edge when it is in front. Off until the panel turns it on. It has no GPU
+            // row: FrameTiming's GPU time is 0 on ML2, as Recorder.WriteFrame notes.
+            RectTransform card = NewCanvas("Performance Card", head.transform, new Vector3(0.142f, 0.204f, 1));
+            card.localRotation = Quaternion.LookRotation(card.localPosition);
+            Group<VerticalLayoutGroup>(card, Pad(14, 10), 4, TextAnchor.UpperLeft);
+            Fixed(card, 308);
+            var cardFitter = card.gameObject.AddComponent<ContentSizeFitter>();
+            cardFitter.horizontalFit = cardFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            Backdrop(card, "Frame", frame, Palette.Half);
+            Text frameRate = CardRow(card, "Frame rate", out BarGraph frameRateGraph);
+            Text cpu = CardRow(card, "CPU main", out BarGraph cpuGraph);
+            Text recorder = CardRow(card, "Recorder", out BarGraph recorderGraph);
+            Text dataRate = CardRow(card, "Writing", out BarGraph dataRateGraph);
+            Set(dataRateGraph, "overColor", Palette.Half);
+            Set(dataRateGraph, "markColor", Palette.Half);
+            Text backlog = CardRow(card, "Writer behind", out RectTransform backlogSlot);
+            // An outlined track, as the controls are, with the backlog as a bar inside.
+            RectTransform track = Node(backlogSlot, "Track");
+            Fixed(track, -1, 10, 1);
+            Backdrop(track, "Outline", frame, Palette.Half);
+            Image backlogBar = Picture(track, "Bar", null, Palette.Half, 4);
+            Stretch(backlogBar, 3);
+            backlogBar.rectTransform.anchorMax = new Vector2(0, 1);
+            Text drops = CardRow(card, "Drops, 1 min");
+            Text heap = CardRow(card, "C# heap");
+            Text storage = CardRow(card, "Storage");
+            Text battery = CardRow(card, "Battery");
+            var performance = card.gameObject.AddComponent<PerformanceCard>();
+            Set(performance, "frameRate", frameRate);
+            Set(performance, "frameRateGraph", frameRateGraph);
+            Set(performance, "cpu", cpu);
+            Set(performance, "cpuGraph", cpuGraph);
+            Set(performance, "recorder", recorder);
+            Set(performance, "recorderGraph", recorderGraph);
+            Set(performance, "dataRate", dataRate);
+            Set(performance, "dataRateGraph", dataRateGraph);
+            Set(performance, "backlog", backlog);
+            Set(performance, "backlogBar", backlogBar);
+            Set(performance, "drops", drops);
+            Set(performance, "heap", heap);
+            Set(performance, "storage", storage);
+            Set(performance, "battery", battery);
+            card.gameObject.SetActive(false);
 
             var controller = new GameObject("Controller");
             controller.transform.SetParent(origin, false);
@@ -230,6 +283,8 @@ namespace Ml2Rec
             Set(view, "writer", writer);
             Set(view, "session", session);
             Set(view, "back", back);
+            Set(view, "cardToggles", readyCardToggle, detailsCardToggle);
+            Set(view, "card", performance);
             var sample = panel.gameObject.AddComponent<RecorderSample>();
             Set(sample, "configs", example);
 
@@ -445,6 +500,40 @@ namespace Ml2Rec
             return text;
         }
 
+        // A row of the performance card: its name, a value, and room for a graph or a bar; returns the value.
+        static Text CardRow(Transform card, string name, out RectTransform slot)
+        {
+            RectTransform row = Row(card, name, 8);
+            Fixed(row, -1, 20);
+            Fixed(Label(row, "Name", body, CardNameSize, Palette.Half, name), 96);
+            Text value = Label(row, "Value", figures, CardValueSize, Palette.Full, "–");
+            Fixed(value, 104);
+            slot = Row(row, "Graph", 0);
+            Fixed(slot, -1, 20, 1);
+            return value;
+        }
+
+        static Text CardRow(Transform card, string name, out BarGraph graph)
+        {
+            Text value = CardRow(card, name, out RectTransform slot);
+            graph = Node(slot, "Bars").gameObject.AddComponent<BarGraph>();
+            graph.raycastTarget = false;
+            Stretch(graph);
+            return value;
+        }
+
+        // A row of the performance card with text only, one line high whatever the text, so that the card keeps its height.
+        static Text CardRow(Transform card, string name)
+        {
+            RectTransform row = Row(card, name, 8);
+            Fixed(row, -1, 20);
+            Fixed(Label(row, "Name", body, CardNameSize, Palette.Half, name), 96);
+            Text value = Label(row, "Value", figures, CardValueSize, Palette.Full, "–");
+            value.verticalOverflow = VerticalWrapMode.Truncate;
+            Fixed(value, 0, 20, 1);
+            return value;
+        }
+
         // A lamp, a name and what it says: a stream's row in Details, and the writer's.
         static RectTransform StreamRow(Transform parent, string name, string label)
         {
@@ -558,6 +647,13 @@ namespace Ml2Rec
             {
                 property.objectReferenceValue = values[0];
             }
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void Set(Object target, string field, Color value)
+        {
+            var serialized = new SerializedObject(target);
+            serialized.FindProperty(field).colorValue = value;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 

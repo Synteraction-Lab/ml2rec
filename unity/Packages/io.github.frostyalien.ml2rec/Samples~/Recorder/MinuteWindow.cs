@@ -43,6 +43,13 @@ namespace Ml2Rec.Samples
             return true;
         }
 
+        /// <summary>Forgets every value noted.</summary>
+        public void Clear()
+        {
+            newest = -1;
+            count = 0;
+        }
+
         int Oldest => (newest - count + 1 + times.Length) % times.Length;
         int BeforeNewest => (newest - 1 + times.Length) % times.Length;
 
