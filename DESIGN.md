@@ -1,0 +1,271 @@
+---
+name: ml2rec recorder sample
+description: The recorder sample's in-headset UI on Magic Leap 2, drawn as emitted light on an additive display.
+colors:
+  full: "#F2F2EE"
+  half: "#ADADA9"
+  unlit: "#3A3A38"
+  tally-red: "#FF3B30"
+  amber: "#FFB21E"
+  green: "#3BE07A"
+typography:
+  brand:
+    fontFamily: "Barlow Condensed Bold"
+    fontSize: "28px"
+    fontWeight: 700
+  clock:
+    fontFamily: "Barlow Condensed SemiBold"
+    fontSize: "34px"
+    fontWeight: 600
+  button-caps:
+    fontFamily: "Barlow Condensed Bold"
+    fontSize: "19px"
+    fontWeight: 700
+    letterSpacing: "0.12em"
+  record-caps:
+    fontFamily: "Barlow Condensed Bold"
+    fontSize: "22px"
+    fontWeight: 700
+    letterSpacing: "0.12em"
+  sign-caps:
+    fontFamily: "Barlow Condensed Bold"
+    fontSize: "16px"
+    fontWeight: 700
+    letterSpacing: "0.14em"
+  title:
+    fontFamily: "Barlow Condensed SemiBold"
+    fontSize: "19px"
+    fontWeight: 600
+  problem:
+    fontFamily: "Barlow Medium"
+    fontSize: "18px"
+    fontWeight: 500
+  body:
+    fontFamily: "Barlow Medium"
+    fontSize: "17px"
+    fontWeight: 500
+  link:
+    fontFamily: "Barlow SemiBold"
+    fontSize: "17px"
+    fontWeight: 600
+  figure:
+    fontFamily: "Barlow Condensed SemiBold"
+    fontSize: "16px"
+    fontWeight: 600
+  card-name:
+    fontFamily: "Barlow Medium"
+    fontSize: "15px"
+    fontWeight: 500
+  small:
+    fontFamily: "Barlow Medium"
+    fontSize: "16px"
+    fontWeight: 500
+rounded:
+  corner: "5px"
+  pill: "37.5px"
+spacing:
+  card-row: "4px"
+  row: "10px"
+  group: "12px"
+  section: "16px"
+components:
+  button-record:
+    textColor: "{colors.full}"
+    typography: "{typography.record-caps}"
+    rounded: "{rounded.corner}"
+    height: "58px"
+  button-stop:
+    textColor: "{colors.full}"
+    typography: "{typography.button-caps}"
+    rounded: "{rounded.corner}"
+    height: "48px"
+  button-discard:
+    textColor: "{colors.half}"
+    typography: "{typography.button-caps}"
+    rounded: "{rounded.corner}"
+    width: "104px"
+    height: "48px"
+  link:
+    textColor: "{colors.full}"
+    typography: "{typography.link}"
+    padding: "3px 6px"
+  preset-row:
+    textColor: "{colors.half}"
+    typography: "{typography.title}"
+    rounded: "{rounded.corner}"
+    padding: "9px 14px"
+  preset-row-chosen:
+    textColor: "{colors.full}"
+    typography: "{typography.title}"
+    rounded: "{rounded.corner}"
+    padding: "9px 14px"
+  sign-ready:
+    textColor: "{colors.half}"
+    typography: "{typography.sign-caps}"
+    rounded: "{rounded.corner}"
+    padding: "3px 10px"
+  sign-rec:
+    backgroundColor: "{colors.tally-red}"
+    textColor: "#FFFFFF"
+    typography: "{typography.sign-caps}"
+    rounded: "{rounded.corner}"
+    padding: "3px 10px"
+  chip:
+    textColor: "{colors.full}"
+    typography: "{typography.clock}"
+    rounded: "{rounded.pill}"
+    padding: "10px 24px 10px 10px"
+    height: "76px"
+  card:
+    rounded: "{rounded.corner}"
+    padding: "10px 14px"
+    width: "308px"
+---
+
+# Design System: ml2rec recorder sample
+
+## Overview
+
+**Creative North Star: "The Tally Light"**
+
+The recorder sample's UI is broadcast studio signage drawn in light: an ON AIR style sign, tally lamps and a studio clock. It is quiet when ready, red when live, and readable from the corner of the eye. Magic Leap 2's display is additive, so black is see-through and any dark plate shows as grey haze. Everything is therefore text, thin outlines and lamps over the room. There are no filled backgrounds.
+
+The UI is a world-space uGUI panel about 1.1 m ahead, driven by the controller's ray, plus two smaller pieces pinned to the view: the chip the panel shrinks to while recording, which is the recording's sign at the top left, and a performance card for developers at the top right. While recording, the panel shows only problems; Details holds the full tables.
+
+All sizes here are canvas units, written as px. The canvas scale is 0.000768 m per unit, so 25 units are 1 degree at 1.1 m, and about 22.7 at the card's 1 m. ML2 shows about 32.7 pixels per degree, about 1.3 headset pixels per unit on the panel.
+
+**Key Characteristics:**
+- Emitted light only: text and 1.5-unit outlines in two levels of white, plus coloured lamps.
+- Colour lives on lamps: green, amber and red say health; red alone says recording.
+- Barlow for reading, Barlow Condensed for figures and names, spaced Condensed Bold capitals for signs and button words.
+- Figures and changing words sit in slots of fixed width, so nothing moves under the ray.
+- One rounded corner (5) for every outline; the chip has round ends.
+
+## Colors
+
+Two levels of white and three lamp colours, on a background that does not exist.
+
+### Primary
+- **Tally Red** (tally-red): the REC sign's lit fill, the RECORD button's lamp, the chip's clock ring and centre, and red health lamps (a failed stream, a failed write, a full writer backlog).
+
+### Secondary
+- **Amber** (amber): orange health lamps (dropped samples, a lost stream, a failed sync, a writer half full), warnings and problem messages, the card's recorder value when it is over budget, the dashed budget line and over-budget bars in the card's recorder graph.
+- **Green** (green): healthy lamps: a running stream, the chip's lamp when all is OK, the "other streams OK" line.
+
+### Neutral
+- **Full** (full): what is read or acted on: the brand, the chosen preset, button words and outlines of usable controls, links and their underlines, the clock, stream names, card values, the pointer dot.
+- **Half** (half): context: the panel's and the card's outlines, the READY sign, unchosen presets, facts and messages, stream details, card names, graph bars, the chip's unlit ticks and outline, a stream that is waiting.
+- **Unlit** (unlit): a lamp that is off. Nothing else.
+
+### Named Rules
+**The Emitted Light Rule.** A filled shape is light. Only lit things are filled: lamps, the red REC sign, the ray's hover light (white at 14%, 28% pressed). No dark, grey or tinted plate behind content, ever.
+
+**The Two Levels Rule.** Text and outlines are Full or Half. Full is what to read or press; Half is context. A control that cannot be used is dimmed as a whole to 30%.
+
+**The Lamp Colour Rule.** Green, amber and red mean health and appear on lamps and on the text of the problem they light. A problem line takes its lamp's colour; the chip's word takes the worst problem's colour.
+
+## Typography
+
+**Display Font:** Barlow Condensed (Bold and SemiBold, OFL, shipped with the sample)
+**Body Font:** Barlow (Medium and SemiBold)
+
+**Character:** Condensed figures and spaced capitals read like studio signage; plain Barlow Medium carries sentences.
+
+### Hierarchy
+- **Brand / view title** (Condensed Bold, 28): "ml2rec" on Ready, "Streams" on Details.
+- **Clock** (Condensed SemiBold, 34): the running time on the chip and in the recording view.
+- **Record caps** (Condensed Bold, 22, tracked 0.12 em): RECORD.
+- **Button caps** (Condensed Bold, 19, tracked 0.12 em): STOP, DISCARD.
+- **Title** (Condensed SemiBold, 19): preset names, the chip's health word.
+- **Problem** (Barlow Medium, 18): a problem line while recording, wrapping beside its lamp.
+- **Body** (Barlow Medium, 17): facts, warnings, messages, stream rows, the last recording.
+- **Link** (Barlow SemiBold, 17): underlined words that act.
+- **Sign caps** (Condensed Bold, 16, tracked 0.14 em): READY, REC.
+- **Small** (Barlow Medium, 16): the session line in Details.
+- **Figure** (Condensed SemiBold, 16, at 1 m): values on the performance card.
+- **Card name** (Barlow Medium, 15, at 1 m): card names.
+
+Text is drawn at 2 pixels per unit (CanvasScaler dynamicPixelsPerUnit). Sizes are set by angle: text to read is 0.68 degree or more and nothing is below 0.64 degree (16 on the panel, 15 on the card). ML2's docs give no text sizes; Microsoft's guidance for see-through headsets finds 0.6 to 0.8 degree comfortable.
+
+### Named Rules
+**The Fixed Slot Rule.** Anything that changes while being read keeps a fixed width: the clock is one cell per character (figures 0.5 em, colons 0.28 em), the chip's time slot is 3.06 em by 1.2 em, the chip's word is 96 wide, card values are 104 wide and card rows 20 high.
+
+**The Spaced Caps Rule.** Capitals are for signs and button words only, always Condensed Bold and tracked. Everything else is sentence case.
+
+## Layout
+
+The panel is a column that grows down from its top edge, 1.1 m ahead and, when brought in front, 0.08 m above the eyes (about 4 degrees up); it shows one view at a time. Ready and Details are 540 wide (about 22 degrees), padded 26 by 22; the recording view is 380 wide, padded 20 by 18. Gaps: 16 between Ready's groups, 12 in the recording view, 10 in Details, 10 between a lamp and its text, 4 between card rows.
+
+Controls come first and changing content after them, so problems coming and going never move a control under the ray; a message sits under RECORD so it does not move RECORD. Rows that end in a link push it right with a spacer.
+
+While recording, the open panel shrinks to the chip after 3 s without the ray on it. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top edge 0.17 m left, 0.32 m up and 1.1 m out (about 16 degrees up, its middle about 9 degrees left). Pointed at, the chip opens where it is; the menu button opens it in front of the wearer. Opened, the panel stays put in the room, upright, so that the ray can reach its buttons, and when a recording ends it opens in front of the wearer.
+
+The performance card is a child of the head too, at the top right: its centre 0.142 m right, 0.204 m up and 1 m out, so that all of it is in view without a turn of the head, from about 1 to 15 degrees right and 6.5 to 16 degrees up. Its top is level with the chip's, and its foot is clear of the panel's top edge when the panel is in front. It is off until turned on with Show performance, at the right of Ready's header or at the foot of Details. Ready offers Details only once there is a recording to list.
+
+### Named Rules
+**The Controls First Rule.** In any view whose content changes, the controls sit above it.
+
+**The Problems Only Rule.** While recording, list only what is wrong, worst first, up to four rows, then one green line counting the streams that are OK. The full list belongs to Details.
+
+## Elevation & Depth
+
+Flat. There are no shadows, glows, gradients or translucent plates; depth comes only from where things sit in the room (the panel ahead, the chip and the card pinned to the view). The ray fades from white at 80% to 10% along its length.
+
+### Named Rules
+**The No Haze Rule.** Nothing is drawn to darken or separate content, because the display cannot darken: a dark plate becomes grey fog over the room.
+
+## Shapes
+
+Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one picture (Frame), with a matching fill (Fill) for the REC sign and the hover light. The chip is a pill 76 high with round ends. Lamps are flat discs: 16 on RECORD, 12 beside problem lines and on the chip, 10 in stream rows. The chip's clock is a ring of 60 ticks, 56 across, the first at the top, lit red clockwise to the current second around a red centre disc. All pictures are white shapes tinted by their Image, drawn by the scene builder at 4 pixels per unit so their edges stay smooth when mipmapped.
+
+## Components
+
+### Buttons
+- **Shape:** an outlined rectangle (corner radius 5), no fill at rest.
+- **RECORD:** full width, 58 high; a red lamp and the word in Full; outline Full.
+- **STOP / DISCARD:** 48 high, side by side; STOP stretches with a Full outline, DISCARD is 104 wide with a Half outline and Half word.
+- **Hover / Press:** a white light fills the control at 14% while the ray is on it, 28% when pressed, fading in 0.08 s.
+- **Disabled:** the whole control, word and outline, at 30%.
+
+### Links
+- **Style:** a Barlow SemiBold word in Full with a 1-unit Full underline, padded 6 by 3: Details, Back, Discard, Show/Hide performance. Same hover light as buttons.
+
+### Signs
+- **READY:** Half sign caps in a Half outline, padded 10 by 3, beside the brand.
+- **REC:** white sign caps on a lit Tally Red fill, beside the clock in the recording view.
+
+### Preset rows
+- **Style:** the name in Condensed SemiBold 19, padded 14 by 9. Unchosen: Half name, no outline. Chosen: Full name, Full outline, and its one-line summary in Half below.
+
+### Problem lines
+- **Style:** a 12-unit lamp, as tall as the first line and level with it, then wrapping text in the lamp's colour.
+
+### Stream rows (Details)
+- **Style:** a 10-unit lamp, the stream name in Full (210 wide), its rate and drops in Half. The file writer gets the same row below the streams.
+
+### Chip
+- **Style:** a Half pill outline around the 60-tick clock, the time in the clock face, a 12-unit lamp and one word: OK (Full, green lamp), Starting (Full, Half lamp), or the problem count in the worst problem's colour.
+
+### Performance card
+- **Style:** 308 wide, a Half outline, padded 14 by 10. Each row: a Half name (15, 96 wide), a Full value (Condensed 16, 104 wide), and a graph or bar filling the rest. Rows: frame rate, CPU main (the main thread's mean time a frame), recorder (the worst WriteFrame), writing, writer behind, drops in the last minute, C# heap, storage, battery. There is no GPU row: Unity's FrameTiming has no GPU time on ML2. Before a recording, only the frame rate, CPU and heap rows have values; the rest show a dash.
+- **Graphs:** Half bars, newest on the right, a 1-unit Half baseline, a dashed line (3 on, 3 off) at a mark. The frame rate and CPU graphs scale to their highest bar. The recorder graph has a fixed scale of twice the 0.5 ms budget with an amber line and amber bars above it; the writing graph marks the registry's estimate in Half.
+- **Writer bar:** a Half outlined track 10 high with the backlog as a bar inside, Half, or amber or red with the writer's lamp.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** draw with Full and Half only, and fill only what is lit.
+- **Do** give every outline the same 1.5-unit line and 5-unit corner.
+- **Do** put any figure that changes in a slot of fixed width.
+- **Do** keep controls above content that comes and goes.
+- **Do** colour a problem's text with its lamp.
+- **Do** size text by angle: 0.68 degree or more for what is read, never below 0.64 degree.
+
+### Don't:
+- **Don't** put a dark, grey or tinted plate behind any content; it shows as haze.
+- **Don't** add shadows, glows or gradients to lamps, signs or outlines.
+- **Don't** use green, amber or red for anything but health, or red for anything but health and recording.
+- **Don't** set sentences or labels in capitals; capitals are for signs and button words.
+- **Don't** list healthy streams while recording.
+- **Don't** let anything trail or drift after the head: what belongs to the view is pinned to it, and what belongs to the room stays put.
+- **Don't** show a figure the headset does not measure; say that it is not measured.
