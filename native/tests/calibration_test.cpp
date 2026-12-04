@@ -122,13 +122,24 @@ TEST_F(CalibrationTest, InitialStateStartsAtSessionStartWhenVideoStartIsSlow) {
   vrs::RecordFileReader reader;
   ASSERT_EQ(reader.openFile(path_), 0);
   int64_t firstGazeNs = 0;
+  bool seenCalibrationConfig = false;
+  bool calibrationDataBeforeConfig = false;
   for (const auto& rec : reader.getIndex()) {
-    if (rec.recordType == vrs::Record::Type::DATA &&
-        reader.getFlavor(rec.streamId) == "magicleap2/eye_gaze") {
+    const std::string flavor = reader.getFlavor(rec.streamId);
+    if (flavor == "magicleap2/calibration") {
+      if (rec.recordType == vrs::Record::Type::CONFIGURATION) {
+        seenCalibrationConfig = true;
+      } else if (rec.recordType == vrs::Record::Type::DATA && !seenCalibrationConfig) {
+        calibrationDataBeforeConfig = true;
+      }
+    }
+    if (firstGazeNs == 0 && rec.recordType == vrs::Record::Type::DATA &&
+        flavor == "magicleap2/eye_gaze") {
       firstGazeNs = static_cast<int64_t>(std::llround(rec.timestamp * 1e9));
-      break;
     }
   }
+  EXPECT_TRUE(seenCalibrationConfig);
+  EXPECT_FALSE(calibrationDataBeforeConfig);
   ASSERT_GT(firstGazeNs, 0);
   EXPECT_GE(firstGazeNs, all[0].t);
 }

@@ -560,14 +560,19 @@ CalibrationStream::CalibrationStream()
 
 int CalibrationStream::start() {
   StreamBase::start();
-  XrUserState initial = XrReader::get().captureUserState();
-  // Stamp the initial fit at session start (t0) so early gaze samples never precede it.
-  if (configTNs_ > 0) initial.tNs = configTNs_;
-  write(initial);
+  // Capture the initial fit at session start (before slow cameras open), and emit it on the first
+  // tick after createFileAsync() so the VRS configuration record always precedes the data record.
+  initial_ = XrReader::get().captureUserState();
+  if (configTNs_ > 0) initial_.tNs = configTNs_;
+  hasInitial_ = true;
   return ML2REC_OK;
 }
 
 void CalibrationStream::tick(When) {
+  if (hasInitial_) {
+    hasInitial_ = false;
+    write(initial_);
+  }
   XrReader& xr = XrReader::get();
   const uint64_t lost = xr.takeUserStateDrops();
   counters_.framesIn += lost;

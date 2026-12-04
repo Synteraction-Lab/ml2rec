@@ -210,6 +210,8 @@ class CalibrationStream : public StreamBase, public Ticked {
  private:
   void write(const XrUserState& state);
 
+  XrUserState initial_{};
+  bool hasInitial_ = false;
   layout::Calibration data_;
 };
 
