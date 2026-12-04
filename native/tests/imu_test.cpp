@@ -310,4 +310,26 @@ TEST_F(Imu, DropsWholeBatchesAndCountsTheirSamples) {
   EXPECT_EQ(stream.counters().state, ML2REC_STREAM_WAITING);
 }
 
+TEST_F(Imu, CountsUpstreamRawTimestampAnomaliesSeparately) {
+  const fake_sensors::Install sensors;
+  ml2rec::WriterBacklog backlog({}, 0, [] { return 0; });
+  ml2rec::ImuStream stream(ml2rec::ImuStream::allowed()[0]);
+  stream.setBacklog(&backlog);
+  ASSERT_EQ(stream.start(), ML2REC_OK);
+  const int64_t now = ml2rec_clock_monotonic_ns();
+  stream.setConfigTime(now);
+  const int64_t base = fake_sensors::sensorTimeNs(now + 1000000);
+  // 0: base, 1: +976 us (normal), 2: +976 us (repeat), 3: base (reversal), 4: +6 ms (gap)
+  const int64_t rawTimes[] = {base, base + 976562, base + 976562, base, base + 6976562};
+  std::vector<ml2rec::SensorSample> batch(5);
+  for (size_t i = 0; i < 5; ++i) batch[i].sensorTimeNs = rawTimes[i];
+  stream.write(batch.data(), batch.size(), now + 10000000);
+  const ml2rec::ImuAnomalyCounts a = stream.anomalyCounts();
+  EXPECT_EQ(a.rawGaps, 1u);
+  EXPECT_EQ(a.rawRepeats, 1u);
+  EXPECT_EQ(a.rawReversals, 1u);
+  EXPECT_EQ(stream.counters().gaps.load(), 1u);
+  EXPECT_EQ(stream.counters().framesWritten.load(), 5u);
+}
+
 }  // namespace

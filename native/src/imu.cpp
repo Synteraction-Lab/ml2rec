@@ -16,6 +16,8 @@ constexpr int32_t kAccelerometer = 1;
 constexpr int32_t kGyroscope = 4;
 // Measured. Android says 1000.
 constexpr double kRateHz = 1024;
+// Upstream raw MLTime gap threshold (> 1.5x nominal 976.56 us period).
+constexpr int64_t kRawGapNs = 1500000;
 
 constexpr size_t kReadSamples = 64;
 constexpr int64_t kMaxWaitNs = 200000000;
@@ -57,6 +59,20 @@ int ImuStream::start() {
   return ML2REC_ERR_UNSUPPORTED;
 }
 
+void ImuStream::drain() {
+  const ImuAnomalyCounts a = anomalyCounts();
+  if (a.rawGaps > 0 || a.rawRepeats > 0 || a.rawReversals > 0) {
+    LOGI("%s: upstream raw MLTime anomalies: gaps %llu, repeats %llu, reversals %llu",
+         label().c_str(), static_cast<unsigned long long>(a.rawGaps),
+         static_cast<unsigned long long>(a.rawRepeats),
+         static_cast<unsigned long long>(a.rawReversals));
+  }
+}
+
+ImuAnomalyCounts ImuStream::anomalyCounts() const {
+  return {rawGaps_.load(), rawRepeats_.load(), rawReversals_.load()};
+}
+
 const vrs::Record* ImuStream::createConfigurationRecord() {
   config_.sensorName.stage(info_.name);
   config_.sensorVendor.stage(info_.vendor);
@@ -87,8 +103,25 @@ void ImuStream::write(const SensorSample* samples, size_t count, int64_t arrival
   rawTimes.clear();
   values.clear();
   for (size_t i = 0; i < count; ++i) {
-    times.push_back(newestTNs - (newest - samples[i].sensorTimeNs));
-    rawTimes.push_back(samples[i].sensorTimeNs);
+    const int64_t raw = samples[i].sensorTimeNs;
+    if (hasRawTime_) {
+      if (raw == maxRawTimeNs_) {
+        ++rawRepeats_;
+      } else if (raw < maxRawTimeNs_) {
+        ++rawReversals_;
+      } else {
+        if (raw - maxRawTimeNs_ > kRawGapNs) {
+          ++rawGaps_;
+          ++counters_.gaps;
+        }
+        maxRawTimeNs_ = raw;
+      }
+    } else {
+      hasRawTime_ = true;
+      maxRawTimeNs_ = raw;
+    }
+    times.push_back(newestTNs - (newest - raw));
+    rawTimes.push_back(raw);
     values.emplace_back(samples[i].x, samples[i].y, samples[i].z);
   }
   data_.arrivalTimestampNs.set(arrivalNs);

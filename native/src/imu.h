@@ -16,6 +16,13 @@
 
 namespace ml2rec {
 
+// Upstream timestamp anomalies observed on the raw MLTime sequence of an IMU sensor.
+struct ImuAnomalyCounts {
+  uint64_t rawGaps = 0;
+  uint64_t rawRepeats = 0;
+  uint64_t rawReversals = 0;
+};
+
 // One accelerometer or gyroscope. A record holds the samples of one read, which came together, and has
 // the newest one's time.
 class ImuStream : public StreamBase {
@@ -33,8 +40,10 @@ class ImuStream : public StreamBase {
   void join(StreamHost& host) override;
   // ML2REC_ERR_UNSUPPORTED if the device does not have the sensor.
   int start() override;
+  void drain() override;
 
   const SensorInfo& info() const { return info_; }
+  ImuAnomalyCounts anomalyCounts() const;
   // Sensor thread. What cannot be converted to CLOCK_MONOTONIC is dropped.
   void write(const SensorSample* samples, size_t count, int64_t arrivalNs);
 
@@ -46,6 +55,11 @@ class ImuStream : public StreamBase {
   SensorInfo info_;
   layout::ImuConfig config_;
   layout::ImuBatch data_;
+  bool hasRawTime_ = false;
+  int64_t maxRawTimeNs_ = 0;
+  std::atomic<uint64_t> rawGaps_{0};
+  std::atomic<uint64_t> rawRepeats_{0};
+  std::atomic<uint64_t> rawReversals_{0};
 };
 
 // Reads every sensor that was added, as their samples arrive.
