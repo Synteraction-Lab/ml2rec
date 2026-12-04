@@ -1,22 +1,17 @@
 using System;
 using System.Collections;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ml2Rec.Samples
 {
     /// <summary>
-    /// Places the recorder's panel: in front of the wearer, its top edge a little above the eyes, at the start and with the
-    /// controller's menu button; or pinned to a place in the wearer's view, as the chip is while recording. Says when the
-    /// open panel has been out of view for a few seconds.
+    /// Places the recorder's panel: in front of the wearer, its top edge a little above the eyes, at the start and on
+    /// Recenter; or pinned to a place in the wearer's view, as the chip is while recording. Says when the open panel has
+    /// been out of view for a few seconds. It takes no controller button: those are left to the app.
     /// </summary>
     public sealed class PanelPlace : MonoBehaviour
     {
         [SerializeField] Transform head;
-        [Tooltip("Brings the panel in front of the wearer.")]
-        [SerializeField] InputActionProperty recenter = new InputActionProperty(new InputAction("Recenter", InputActionType.Button, "<MagicLeapController>/menu"));
-        [Tooltip("On while the controller is tracked, and its menu button can bring the panel in front.")]
-        [SerializeField] InputActionProperty controllerTracked = new InputActionProperty(new InputAction("Controller Tracked", InputActionType.Button, "<MagicLeapController>/isTracked"));
         [Tooltip("The open panel has left the view once it has been out of view for this many seconds.")]
         [SerializeField] float leftViewAfterS = 3;
         [Tooltip("How far the panel's middle may be from the middle of the view, in degrees, and still count as in view.")]
@@ -30,7 +25,7 @@ namespace Ml2Rec.Samples
         Transform room;
         double seen;
 
-        /// <summary>The panel was brought in front of the wearer: at the start, with the menu button, and by Recenter.</summary>
+        /// <summary>The panel was brought in front of the wearer, by Recenter.</summary>
         public event Action Recentered;
 
         /// <summary>The open panel has been out of view for a few seconds; raised again every few seconds while it stays out.</summary>
@@ -38,30 +33,10 @@ namespace Ml2Rec.Samples
 
         public bool Pinned => transform.parent == head;
 
-        /// <summary>True from LeftView until the panel is in view again or brought in front.</summary>
-        public bool OutOfView { get; private set; }
-
-        /// <summary>True once the wearer has pressed the controller's menu button.</summary>
-        public bool MenuUsed { get; private set; }
-
-        public bool ControllerTracked => controllerTracked.action.IsPressed();
-
         void Awake()
         {
             room = transform.parent;
             seen = Time.realtimeSinceStartupAsDouble;
-        }
-
-        void OnEnable()
-        {
-            recenter.action.Enable();
-            controllerTracked.action.Enable();
-        }
-
-        void OnDisable()
-        {
-            recenter.action.Disable();
-            controllerTracked.action.Disable();
         }
 
         IEnumerator Start()
@@ -73,22 +48,15 @@ namespace Ml2Rec.Samples
 
         void Update()
         {
-            if (recenter.action.WasPressedThisFrame())
-            {
-                MenuUsed = true;
-                Recenter();
-            }
             double now = Time.realtimeSinceStartupAsDouble;
             var rect = (RectTransform)transform;
             if (Pinned || InView(head.position, head.forward, rect.TransformPoint(rect.rect.center), viewDegrees))
             {
                 seen = now;
-                OutOfView = false;
             }
             else if (now - seen > leftViewAfterS)
             {
                 seen = now;
-                OutOfView = true;
                 LeftView?.Invoke();
             }
         }
@@ -106,14 +74,13 @@ namespace Ml2Rec.Samples
             return new Pose(headPosition + ahead * distance + Vector3.up * topAboveEyes, Quaternion.LookRotation(ahead));
         }
 
-        /// <summary>Brings the panel in front of the wearer, as the menu button does.</summary>
+        /// <summary>Brings the panel in front of the wearer.</summary>
         public void Recenter()
         {
             Pin(false);
             Pose pose = InFront(head.position, head.forward, distance, topAboveEyes);
             transform.SetPositionAndRotation(pose.position, pose.rotation);
             seen = Time.realtimeSinceStartupAsDouble;
-            OutOfView = false;
             Recentered?.Invoke();
         }
 
