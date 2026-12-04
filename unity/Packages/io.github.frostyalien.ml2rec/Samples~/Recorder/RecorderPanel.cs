@@ -62,6 +62,7 @@ namespace Ml2Rec.Samples
         [SerializeField] Button recordingDetails;
 
         [Header("Details")]
+        [SerializeField] Text detailsTitle;
         [Tooltip("A stream's row, copied for each: children Lamp (Image), Label and Detail (Text). Its height is fixed.")]
         [SerializeField] RectTransform streamRow;
         [Tooltip("The list the rows are in, which scrolls.")]
@@ -136,7 +137,7 @@ namespace Ml2Rec.Samples
             card.Clear();
             Say("", false);
             ShowLastRecording(null, null, default);
-            ShowStreams(Array.Empty<string>());
+            ShowStreams("Streams", Array.Empty<string>());
         }
 
         void Update()
@@ -320,9 +321,12 @@ namespace Ml2Rec.Samples
             verdictText.text = verdict.Text;
         }
 
-        /// <summary>A row in Details for each stream of the recording.</summary>
-        public void ShowStreams(IReadOnlyList<string> labels)
+        /// <summary>
+        /// A row in Details for each stream, under a title: the recording's streams, or those a configuration would record.
+        /// </summary>
+        public void ShowStreams(string title, IReadOnlyList<string> labels)
         {
+            detailsTitle.text = title;
             foreach (GameObject row in streamRows) Destroy(row);
             streamRows.Clear();
             streams.Clear();
@@ -341,7 +345,7 @@ namespace Ml2Rec.Samples
             streamList.GetComponent<LayoutElement>().preferredHeight = Mathf.Max(0, Math.Min(labels.Count, rowsShown) * pitch - gap);
             streamList.content.anchoredPosition = Vector2.zero;
             noStreams.SetActive(labels.Count == 0);
-            // Before the first recording, and after a discard, Details has nothing to show.
+            // A configuration that cannot be recorded has nothing to list.
             readyDetails.gameObject.SetActive(labels.Count > 0);
         }
 

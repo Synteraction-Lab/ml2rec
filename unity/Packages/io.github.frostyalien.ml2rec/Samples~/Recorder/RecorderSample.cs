@@ -83,8 +83,10 @@ namespace Ml2Rec.Samples
             panel.DiscardPressed += Discard;
             panel.ShowConsent(ConsentText());
             panel.ShowSession(SessionText());
-            Choose(0);
         }
+
+        // After RecorderPanel's Awake, which empties the panel.
+        void Start() => Choose(0);
 
         void Update()
         {
@@ -160,6 +162,12 @@ namespace Ml2Rec.Samples
                 resolved = null;
                 panel.ShowChoice(choice, "Cannot be recorded", null, null, e.Message);
             }
+            if (recorder != null) return;
+            // Until there is a recording to list, Details lists what this configuration records, and why: the resolver adds
+            // what is in every recording and what other streams and outputs need (ResolvedConfig.Added).
+            IReadOnlyList<string> planned = resolved?.Streams ?? Array.Empty<string>();
+            panel.ShowStreams(choices.Name(choice) + " records", planned);
+            for (int i = 0; i < planned.Count; ++i) panel.ShowStream(i, Lamp.Off, ConfigChoices.Why(resolved, planned[i]));
         }
 
         void StartRecording(string sessionLabel, string by)
@@ -236,7 +244,7 @@ namespace Ml2Rec.Samples
             // The card's frame rate and main-thread time go on across the start, to show what recording costs the app.
             writeFrameMs.Clear();
             dataRates.Clear();
-            panel.ShowStreams(labels);
+            panel.ShowStreams("Streams", labels);
             panel.ShowLastRecording(null, null, default);
             panel.ShowSession(SessionText());
         }
@@ -285,7 +293,6 @@ namespace Ml2Rec.Samples
             recorder = null;
             labels = Array.Empty<string>();
             stats = Array.Empty<StreamStats>();
-            panel.ShowStreams(labels);
             panel.ShowWriter(Lamp.Off, "not writing");
             panel.Card.Clear();
             cardWasShown = false;

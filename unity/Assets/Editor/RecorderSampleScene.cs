@@ -137,7 +137,7 @@ namespace Ml2Rec
             RectTransform details = Column(panel, "Details", Pad(26, 22), 10);
             Fixed(details, 540);
             RectTransform detailsHeader = Row(details, "Header", 14);
-            Label(detailsHeader, "Title", signs, 28, Palette.Full, "Streams");
+            Text detailsTitle = Label(detailsHeader, "Title", signs, 28, Palette.Full, "Streams");
             Spacer(detailsHeader);
             Button back = Link(detailsHeader, "Back");
             // The streams scroll when there are more than RecorderPanel shows at once: RayPointer drags the list while the
@@ -292,6 +292,7 @@ namespace Ml2Rec
             Set(view, "streamRow", stream);
             Set(view, "streamList", streamList);
             Set(view, "noStreams", noStreams.gameObject);
+            Set(view, "detailsTitle", detailsTitle);
             Set(view, "writerLamp", writerLamp);
             Set(view, "writer", writer);
             Set(view, "session", session);

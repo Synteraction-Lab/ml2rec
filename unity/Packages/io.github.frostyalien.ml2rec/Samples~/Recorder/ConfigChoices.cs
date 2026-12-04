@@ -93,6 +93,18 @@ namespace Ml2Rec.Samples
             return double.IsInfinity(seconds) ? free : free + ", " + Readout.Span(seconds) + " at this rate";
         }
 
+        /// <summary>
+        /// Why a configuration records a stream, from what the resolver added: "asked for", "in every recording", or "added
+        /// for head_pose", another stream or an output that needs it.
+        /// </summary>
+        public static string Why(ResolvedConfig config, string stream)
+        {
+            if (!config.Added.TryGetValue(stream, out string reason)) return "asked for";
+            int dot = reason.IndexOf('.');
+            // The resolver gives "streams.<name>" or "outputs.<name>" for what needs it.
+            return dot > 0 ? "added for " + reason.Substring(dot + 1) : reason;
+        }
+
         /// <summary>A permission's name for people.</summary>
         public static string PermissionName(string permission)
         {

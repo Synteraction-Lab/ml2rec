@@ -78,6 +78,16 @@ namespace Ml2Rec.Samples.Tests
         }
 
         [Test]
+        public void EachStreamSaysWhyItIsRecorded()
+        {
+            ResolvedConfig gaze = RecordingConfig.FromPreset("gaze_only").Resolve();
+            Assert.AreEqual("asked for", ConfigChoices.Why(gaze, Streams.EyeGaze));
+            Assert.AreEqual("in every recording", ConfigChoices.Why(gaze, "events"));
+            foreach (string stream in gaze.Streams)
+                StringAssert.IsMatch("^(asked for|in every recording|added for [a-z0-9_]+)$", ConfigChoices.Why(gaze, stream), stream);
+        }
+
+        [Test]
         public void UnknownPermissionsKeepTheirAndroidName()
         {
             Assert.AreEqual("eye tracking", ConfigChoices.PermissionName(Permissions.EyeTracking));

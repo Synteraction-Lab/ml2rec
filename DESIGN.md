@@ -166,7 +166,7 @@ Two levels of white and three lamp colours, on a background that does not exist.
 **Character:** Condensed figures and spaced capitals read like studio signage; plain Barlow Medium carries sentences.
 
 ### Hierarchy
-- **Brand / view title** (Condensed Bold, 28): "ml2rec" on Ready, "Streams" on Details.
+- **Brand / view title** (Condensed Bold, 28): "ml2rec" on Ready; on Details, "Streams" for a recording, or "cv_mr records" for what a configuration would record.
 - **Clock** (Condensed SemiBold, 34): the running time on the chip and in the recording view.
 - **Record caps** (Condensed Bold, 22, tracked 0.12 em): RECORD.
 - **Button caps** (Condensed Bold, 19, tracked 0.12 em): STOP.
@@ -195,7 +195,7 @@ Controls come first and changing content after them, so problems coming and goin
 
 While recording, the open panel shrinks to the chip with Hide, at the top right of the recording view as Back is in Details, or once its middle has been more than 35 degrees from the middle of the view for 3 s. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top left corner 0.28 m left, 0.32 m up and 1.1 m out (about 14 degrees left and 16 degrees up), so that it grows to the right when it has problems to show. Pressed, the chip opens the panel in front of the wearer, as the menu button does; its stop button, the red dot at its left end, stops the recording, as Stop does. Opened, the panel stays put in the room, upright, so that the rays can reach its buttons, and when a recording ends it opens in front of the wearer. While not recording, with no controller tracked to bring it back, a panel out of view for 3 s comes back in front.
 
-The performance card is a child of the head too, at the top right: its centre 0.182 m right, 0.188 m up and 1 m out, from about 4 to 17 degrees right and 5.5 to 16 degrees up. Its top is about level with the chip's, and its foot is clear of the panel's top edge when the panel is in front. It is off until turned on with Show performance, at the right of Ready's header or at the foot of Details. Ready offers Details only once there is a recording to list.
+The performance card is a child of the head too, at the top right: its centre 0.182 m right, 0.188 m up and 1 m out, from about 4 to 17 degrees right and 5.5 to 16 degrees up. Its top is about level with the chip's, and its foot is clear of the panel's top edge when the panel is in front. It is off until turned on with Show performance, at the right of Ready's header or at the foot of Details. Ready offers Details whenever there are streams to list: the recording's, or, until there is one, those the chosen configuration would record.
 
 ### Named Rules
 **The Controls First Rule.** In any view whose content changes, the controls sit above it.
@@ -247,6 +247,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 
 ### Stream rows (Details)
 - **Style:** a 10-unit lamp, the stream name in Full (210 wide), its rate and drops in Half, in a row 21 high. The file writer gets the same row below the streams.
+- **Before a recording:** the chosen configuration's streams with their lamps unlit, each saying why it is there: "asked for", "in every recording", or "added for" the stream or output that needs it, as the resolver added it.
 - **Scrolling:** the list is as tall as its rows, up to 12, so that Details stays about as tall as Ready; with more, it scrolls. Held on the list, the trigger or a pinch drags it: the list follows the ray up and down. A bar at its right shows where the list is, a 1.5-unit Half line with the part in view as a 3-unit Full bar, and only while the list scrolls.
 
 ### Chip
