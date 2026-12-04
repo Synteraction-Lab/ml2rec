@@ -172,12 +172,20 @@ namespace Ml2Rec
             Spacer(detailsFoot);
             Button detailsCardToggle = Link(detailsFoot, "Show performance");
 
-            // The chip that the panel shrinks to while recording: a red dot and the time, then how many problems, in the
-            // worst one's colour, only while there are any. Pressed, it opens the panel in front of the wearer.
-            RectTransform chip = Row(panel, "Chip", 12, TextAnchor.MiddleLeft, new RectOffset(18, 24, 0, 0));
+            // The chip that the panel shrinks to while recording: a stop button and the time, then how many problems, in
+            // the worst one's colour, only while there are any. Pressed, it opens the panel in front of the wearer.
+            RectTransform chip = Row(panel, "Chip", 12, TextAnchor.MiddleLeft, new RectOffset(6, 24, 0, 0));
             Fixed(chip, -1, 56);
             Control(chip, pill, Palette.Half, pillFill);
-            Picture(chip, "Dot", disc, Palette.Red, 20);
+            // The stop button is the red dot with a white stop square in it, its light a disc round the pill's left end.
+            RectTransform chipStopRect = Row(chip, "Stop", 0, TextAnchor.MiddleCenter);
+            Fixed(chipStopRect, 44, 44);
+            Button chipStop = Control(chipStopRect, null, default, disc);
+            Image stopDot = Picture(chipStopRect, "Dot", disc, Palette.Red, 30);
+            var stopSquare = Node(stopDot.transform, "Square").gameObject.AddComponent<Image>();
+            stopSquare.color = Color.white;
+            stopSquare.raycastTarget = false;
+            stopSquare.rectTransform.sizeDelta = new Vector2(10, 10);
             // The time keeps a slot of fixed width, so that the chip does not move as it changes.
             RectTransform timeSlot = Row(chip, "Time Slot", 0, TextAnchor.MiddleCenter);
             Fixed(timeSlot, 3.06f * 34, 1.2f * 34);
@@ -263,6 +271,7 @@ namespace Ml2Rec
             Set(view, "readyDetails", readyDetails);
             Set(view, "clocks", chipClock, recordingClock);
             Set(view, "chipWord", chipWord);
+            Set(view, "chipStop", chipStop);
             Set(view, "sizeAndPreset", sizeAndPreset);
             Set(view, "problemRows", problemRows);
             Set(view, "okLamp", okLamp);

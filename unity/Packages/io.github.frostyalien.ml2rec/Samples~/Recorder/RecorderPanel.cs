@@ -7,9 +7,10 @@ namespace Ml2Rec.Samples
 {
     /// <summary>
     /// Draws the recorder: a panel that shows one view at a time (ready, recording, details) and, while recording,
-    /// shrinks to a chip that stays at the top left of the wearer's view, and opens in front of the wearer again when the
-    /// chip is pressed; and the performance card, which the panel turns on and off. RecorderSample says what to show and
-    /// handles the buttons' events; this class only draws, and moves between the views.
+    /// shrinks to a chip that stays at the top left of the wearer's view, opens in front of the wearer again when the
+    /// chip is pressed, and stops the recording from the chip's stop button; and the performance card, which the panel
+    /// turns on and off. RecorderSample says what to show and handles the buttons' events; this class only draws, and
+    /// moves between the views.
     /// </summary>
     public sealed class RecorderPanel : MonoBehaviour
     {
@@ -43,6 +44,8 @@ namespace Ml2Rec.Samples
         [SerializeField] ClockFace[] clocks;
         [Tooltip("How many problems, on the chip, in the worst one's colour; shown only while there are problems.")]
         [SerializeField] Text chipWord;
+        [Tooltip("The chip's stop button, which stops the recording as Stop does.")]
+        [SerializeField] Button chipStop;
         [SerializeField] Text sizeAndPreset;
         [Tooltip("A problem's row: children Lamp (Image) and Text.")]
         [SerializeField] RectTransform[] problemRows;
@@ -91,6 +94,7 @@ namespace Ml2Rec.Samples
                 problems[i] = (problemRows[i].Find("Lamp").GetComponent<Image>(), problemRows[i].Find("Text").GetComponent<Text>());
             record.onClick.AddListener(() => RecordPressed?.Invoke());
             stop.onClick.AddListener(() => StopPressed?.Invoke());
+            chipStop.onClick.AddListener(() => StopPressed?.Invoke());
             readyDiscard.onClick.AddListener(() => DiscardPressed?.Invoke());
             recordingDiscard.onClick.AddListener(() => DiscardPressed?.Invoke());
             readyDetails.onClick.AddListener(() => Show(View.Details));
@@ -203,6 +207,7 @@ namespace Ml2Rec.Samples
             foreach (var preset in presets) SetInteractable(preset.button, choose);
             SetInteractable(record, canStart);
             SetInteractable(stop, canStop);
+            SetInteractable(chipStop, canStop);
             SetInteractable(readyDiscard, canDiscard);
             SetInteractable(recordingDiscard, canDiscard);
         }

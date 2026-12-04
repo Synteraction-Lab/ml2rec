@@ -96,15 +96,18 @@ namespace Ml2Rec.Samples
         // The hand that holds the controller may be tracked too; its ray would be a second one from the same hand.
         bool Holding() => controller != null && controller.Shown && Vector3.Distance(transform.position, controller.transform.position) < HoldingM;
 
+        // The topmost control under the ray. The buttons are in the hierarchy's order, which is the order they are drawn
+        // in, so the last one the ray meets is on top, as the chip's stop button is on the chip.
         Selectable ButtonAt(Ray aim)
         {
+            Selectable top = null;
             foreach (Selectable button in buttons)
             {
                 var rect = (RectTransform)button.transform;
                 if (button.isActiveAndEnabled && button.IsInteractable() && PanelHit.TryHit(aim, rect.worldToLocalMatrix, rect.rect, out _, out _))
-                    return button;
+                    top = button;
             }
-            return null;
+            return top;
         }
 
         ScrollRect ListAt(Ray aim, out float y)

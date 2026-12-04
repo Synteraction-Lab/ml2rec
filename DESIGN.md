@@ -114,7 +114,7 @@ components:
     textColor: "{colors.full}"
     typography: "{typography.clock}"
     rounded: "{rounded.pill}"
-    padding: "0 24px 0 18px"
+    padding: "0 24px 0 6px"
     height: "56px"
   card:
     rounded: "{rounded.corner}"
@@ -146,7 +146,7 @@ All sizes here are canvas units, written as px. The canvas scale is 0.000768 m p
 Two levels of white and three lamp colours, on a background that does not exist.
 
 ### Primary
-- **Tally Red** (tally-red): the REC sign's lit fill, the RECORD button's lamp, the chip's dot, and red health lamps (a failed stream, a failed write, a full writer backlog, a headset too hot).
+- **Tally Red** (tally-red): the REC sign's lit fill, the RECORD button's lamp, the chip's stop button, and red health lamps (a failed stream, a failed write, a full writer backlog, a headset too hot).
 
 ### Secondary
 - **Amber** (amber): orange health lamps (a stream that is dropping, lost or has not started, a failed sync, a hot headset, low storage), warnings and problem messages, the card's recorder value when it is over budget, the dashed budget line and over-budget bars in the card's recorder graph.
@@ -198,14 +198,14 @@ The panel is a column that grows down from its top edge, 1.1 m ahead and, when b
 
 Controls come first and changing content after them, so problems coming and going never move a control under the ray; a message sits under RECORD so it does not move RECORD. Rows that end in a link push it right with a spacer.
 
-While recording, the open panel shrinks to the chip with Hide, at the top right of the recording view as Back is in Details, or once its middle has been more than 35 degrees from the middle of the view for 3 s. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top left corner 0.28 m left, 0.32 m up and 1.1 m out (about 14 degrees left and 16 degrees up), so that it grows to the right when it has problems to show. Pressed, the chip opens the panel in front of the wearer, as the menu button does. Opened, the panel stays put in the room, upright, so that the rays can reach its buttons, and when a recording ends it opens in front of the wearer. While not recording, with no controller tracked to bring it back, a panel out of view for 3 s comes back in front.
+While recording, the open panel shrinks to the chip with Hide, at the top right of the recording view as Back is in Details, or once its middle has been more than 35 degrees from the middle of the view for 3 s. The chip is the recording's sign, pinned to the view at the top left: PanelPlace makes the panel a child of the head, so it moves with the head as if drawn on the display, its top left corner 0.28 m left, 0.32 m up and 1.1 m out (about 14 degrees left and 16 degrees up), so that it grows to the right when it has problems to show. Pressed, the chip opens the panel in front of the wearer, as the menu button does; its stop button, the red dot at its left end, stops the recording, as Stop does. Opened, the panel stays put in the room, upright, so that the rays can reach its buttons, and when a recording ends it opens in front of the wearer. While not recording, with no controller tracked to bring it back, a panel out of view for 3 s comes back in front.
 
 The performance card is a child of the head too, at the top right: its centre 0.142 m right, 0.204 m up and 1 m out, so that all of it is in view without a turn of the head, from about 1 to 15 degrees right and 6.5 to 16 degrees up. Its top is level with the chip's, and its foot is clear of the panel's top edge when the panel is in front. It is off until turned on with Show performance, at the right of Ready's header or at the foot of Details. Ready offers Details only once there is a recording to list.
 
 ### Named Rules
 **The Controls First Rule.** In any view whose content changes, the controls sit above it.
 
-**The Problems Only Rule.** While recording, list only what is wrong, worst first, up to four rows, then one green line counting the streams that are OK. A problem is what needs the wearer's notice, not what is normal in a recording: a stream is dropping once it has dropped at least 1% of its samples in about the last minute and at least 5 of them, not when it drops one now and then; a stream still waiting 10 s after the start has not started; the writer is a problem once it is full and video is dropped, not while it is behind; the headset is hot from Android's severe thermal status. The full status belongs to Details. With nothing wrong, the chip is only the red dot and the time.
+**The Problems Only Rule.** While recording, list only what is wrong, worst first, up to four rows, then one green line counting the streams that are OK. A problem is what needs the wearer's notice, not what is normal in a recording: a stream is dropping once it has dropped at least 1% of its samples in about the last minute and at least 5 of them, not when it drops one now and then; a stream still waiting 10 s after the start has not started; the writer is a problem once it is full and video is dropped, not while it is behind; the headset is hot from Android's severe thermal status. The full status belongs to Details. With nothing wrong, the chip is only its stop button and the time.
 
 ## Elevation & Depth
 
@@ -216,7 +216,7 @@ Flat. There are no shadows, glows, gradients or translucent plates; depth comes 
 
 ## Shapes
 
-Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one picture (Frame), with a matching fill (Fill) for the REC sign and the hover light. The chip is a pill 56 high with round ends. Lamps are flat discs: 16 on RECORD, 12 beside problem lines, 10 in stream rows; the chip's red dot is 20. All pictures are white shapes tinted by their Image, drawn by the scene builder at 4 pixels per unit so their edges stay smooth when mipmapped.
+Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one picture (Frame), with a matching fill (Fill) for the REC sign and the hover light. The chip is a pill 56 high with round ends. Lamps are flat discs: 16 on RECORD, 12 beside problem lines, 10 in stream rows; the chip's stop button is a red disc 30 across with a white square 10 across in it. All pictures are white shapes tinted by their Image, drawn by the scene builder at 4 pixels per unit so their edges stay smooth when mipmapped.
 
 ## Components
 
@@ -235,7 +235,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **REC:** white sign caps on a lit Tally Red fill, beside the clock in the recording view.
 
 ### Rays
-- **Style:** a 2 mm line from the controller's pointer pose or a hand's aim pose, white at 80% fading to 10%, ending at the panel with a 10-unit Full dot, or 2 m out. A hand within 0.2 m of the tracked controller, as when it holds it, has no ray. The trigger or a pinch presses what the ray is on, or, held on a list that scrolls, drags it.
+- **Style:** a 2 mm line from the controller's pointer pose or a hand's aim pose, white at 80% fading to 10%, ending at the panel with a 10-unit Full dot, or 2 m out. A hand within 0.2 m of the tracked controller, as when it holds it, has no ray. The trigger or a pinch presses the topmost control the ray is on, or, held on a list that scrolls, drags it.
 
 ### Preset rows
 - **Style:** the name in Condensed SemiBold 19, padded 14 by 9. Unchosen: Half name, no outline. Chosen: Full name, Full outline, and its one-line summary in Half below.
@@ -248,8 +248,9 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **Scrolling:** the list is as tall as its rows, up to 12, so that Details stays about as tall as Ready; with more, it scrolls. Held on the list, the trigger or a pinch drags it: the list follows the ray up and down. A bar at its right shows where the list is, a 1.5-unit Half line with the part in view as a 3-unit Full bar, and only while the list scrolls.
 
 ### Chip
-- **Style:** a Half pill outline, padded 18 at the left and 24 at the right, around a 20-unit red dot and the time. With nothing wrong, that is all. With problems, the problem count follows in the worst problem's colour, with no lamp, so that the red dot is the chip's only dot; the chip grows to the right.
+- **Style:** a Half pill outline, padded 6 at the left and 24 at the right, around the stop button and the time. With nothing wrong, that is all. With problems, the problem count follows in the worst problem's colour, with no lamp, so that the stop button is the chip's only dot; the chip grows to the right.
 - **Press:** the chip is a control: the hover light fills the pill while a ray is on it, and a press opens the panel.
+- **Stop:** the stop button is a control of its own, on top of the chip and round with the pill's left end: a red disc 30 across with a white square, in a hover light 44 across. A press stops the recording at once, as STOP does; the panel then opens in front with the saved recording.
 
 ### Performance card
 - **Style:** 308 wide, a Half outline, padded 14 by 10. Each row: a Half name (15, 96 wide), a Full value (Condensed 16, 104 wide), and a graph or bar filling the rest. Rows: frame rate, CPU main (the main thread's mean time a frame), recorder (the worst WriteFrame), writing, writer behind, drops in the last minute, C# heap, storage, battery. There is no GPU row: Unity's FrameTiming has no GPU time on ML2. Before a recording, only the frame rate, CPU and heap rows have values; the rest show a dash.
