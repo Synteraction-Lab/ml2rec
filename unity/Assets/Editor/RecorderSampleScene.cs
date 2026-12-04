@@ -203,12 +203,12 @@ namespace Ml2Rec
             Set(place, "head", head.transform);
             Set(place, "pinnedPlace", new Vector3(-0.28f, 0.32f, 1.1f));
 
-            // The performance card, for developers, pinned to the view at the top right as a child of the head: from about 4
-            // to 17 degrees right and 5.5 to 16 degrees up, clear of the middle of the view and, as the left eye sees it,
-            // inside the worst field of view; its top about level with the chip's, and its foot clear of the panel's top edge
-            // when the panel is in front. Off until the panel turns it on. It has no GPU row: FrameTiming's GPU time is 0 on
+            // The performance card, for developers, pinned to the view at the top right as a child of the head: from about 1.5
+            // to 14.5 degrees right and 5.5 to 16 degrees up, above the middle of the view and, as the left eye sees it, about
+            // 4 degrees in from the worst field of view, whose edges may be blurry, so that its graphs at its right are clear;
+            // its top about level with the chip's, and its foot clear of the panel's top edge when the panel is in front. Off until the panel turns it on. It has no GPU row: FrameTiming's GPU time is 0 on
             // ML2, as Recorder.WriteFrame notes.
-            RectTransform card = NewCanvas("Performance Card", head.transform, new Vector3(0.182f, 0.188f, 1));
+            RectTransform card = NewCanvas("Performance Card", head.transform, new Vector3(0.142f, 0.188f, 1));
             card.localRotation = Quaternion.LookRotation(card.localPosition);
             Group<VerticalLayoutGroup>(card, Pad(14, 10), 4, TextAnchor.UpperLeft);
             Fixed(card, 308);
