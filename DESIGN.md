@@ -234,6 +234,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 
 ### Rays
 - **Style:** a 2 mm line from the controller's pointer pose or a hand's aim pose, white at 80% fading to 10%, ending at the panel with a 10-unit Full dot, or 2 m out. A hand within 0.2 m of the tracked controller, as when it holds it, has no ray. The trigger or a pinch presses the topmost control the ray is on, or, held on a list that scrolls, drags it.
+- **A hand's ray:** it shakes with the tracking and moves as the fingers close and open, so it is steadied with a 1€ filter (1.5 Hz at rest, rising 3 Hz per radian a second), and it stays on the control it is on until it is on another or about 1 degree off it (25 units at the panel); held, the control stays pressed within about 2 degrees, and the pinch's release presses it there. The controller's ray is as tracked, and exact.
 
 ### Preset rows
 - **Style:** the name in Condensed SemiBold 19, padded 14 by 9. Unchosen: Half name, no outline. Chosen: Full name, Full outline, and its one-line summary in Half below.

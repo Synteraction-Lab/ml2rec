@@ -9,7 +9,8 @@ namespace Ml2Rec.Samples
     /// Points at a world-space panel with a ray, from the controller or from a hand, and presses its buttons with the
     /// trigger or a pinch; held on a list that scrolls, the trigger or the pinch drags it. A TrackedPoseDriver on the same
     /// object moves it with the controller's pointer pose or the hand's aim pose. The buttons get the pointer events a mouse
-    /// gives them, so the panel needs no EventSystem input module.
+    /// gives them, so the panel needs no EventSystem input module. A hand's ray shakes with the tracking and moves as the
+    /// fingers close and open, so for a hand the ray is steadied, and holds on to the control it is on within a margin.
     /// </summary>
     public sealed class RayPointer : MonoBehaviour
     {
@@ -27,6 +28,12 @@ namespace Ml2Rec.Samples
         [Tooltip("For a hand: the controller's pointer. The hand has no ray while it holds the controller.")]
         [SerializeField] RayPointer controller;
         [SerializeField] float rayLength = 2;
+        [Tooltip("The cutoff at rest, in Hz, of the 1€ filter that steadies the ray; 0 leaves the ray as tracked, as for the controller.")]
+        [SerializeField] float steadyHz;
+        [Tooltip("How much the filter's cutoff rises, in Hz, per radian a second the ray turns: the higher, the closer it follows a quick move.")]
+        [SerializeField] float steadyBeta = 3;
+        [Tooltip("How far, in the panel's units, the ray may go off the control it is on and stay on it until it is on another; held, twice as far, and its release still presses it.")]
+        [SerializeField] float margin;
 
         Selectable[] buttons;
         Selectable hovered, pressed;
@@ -34,6 +41,7 @@ namespace Ml2Rec.Samples
         ScrollRect[] lists;
         ScrollRect dragged;
         float dragFrom, positionFrom;
+        OneEuro steadyOrigin, steadyDirection;
 
         /// <summary>True while the ray is drawn: the controller or the hand is tracked, and a hand is not holding the controller.</summary>
         public bool Shown { get; private set; }
@@ -61,7 +69,7 @@ namespace Ml2Rec.Samples
         {
             if (buttons == null) return;
             Shown = tracked.action.IsPressed() && !Holding();
-            var aim = new Ray(transform.position, transform.forward);
+            Ray aim = Aim();
             bool onPanel = PanelHit.TryHit(aim, panel.worldToLocalMatrix, panel.rect, out Vector2 local, out float distance) && Shown;
             ray.enabled = Shown;
             ray.SetPosition(0, aim.origin);
@@ -69,7 +77,9 @@ namespace Ml2Rec.Samples
             dot.gameObject.SetActive(onPanel);
             dot.localPosition = local;
 
-            Hover(onPanel && dragged == null ? ButtonAt(aim) : null);
+            // Held, the pressed control is the only one the ray can be on, so that its release presses it or nothing.
+            if (pressed != null) Hover(Near(aim, pressed, 2 * margin) ? pressed : null);
+            else Hover(Shown && dragged == null ? ButtonAt(aim) : null);
             if (press.action.WasPressedThisFrame() && hovered != null)
             {
                 pressed = hovered;
@@ -93,6 +103,19 @@ namespace Ml2Rec.Samples
             }
         }
 
+        Ray Aim()
+        {
+            if (steadyHz <= 0 || !Shown)
+            {
+                steadyOrigin.Reset();
+                steadyDirection.Reset();
+                return new Ray(transform.position, transform.forward);
+            }
+            float seconds = Time.unscaledDeltaTime;
+            return new Ray(steadyOrigin.Filter(transform.position, seconds, steadyHz, steadyBeta),
+                steadyDirection.Filter(transform.forward, seconds, steadyHz, steadyBeta));
+        }
+
         // The hand that holds the controller may be tracked too; its ray would be a second one from the same hand.
         bool Holding() => controller != null && controller.Shown && Vector3.Distance(transform.position, controller.transform.position) < HoldingM;
 
@@ -102,12 +125,21 @@ namespace Ml2Rec.Samples
         {
             Selectable top = null;
             foreach (Selectable button in buttons)
-            {
-                var rect = (RectTransform)button.transform;
-                if (button.isActiveAndEnabled && button.IsInteractable() && PanelHit.TryHit(aim, rect.worldToLocalMatrix, rect.rect, out _, out _))
-                    top = button;
-            }
+                if (Near(aim, button, 0)) top = button;
+            // A ray that shakes, or dips as a pinch closes, stays on the control it was on until it is on another.
+            if (top == null && hovered != null && Near(aim, hovered, margin)) top = hovered;
             return top;
+        }
+
+        // Whether the ray is on a usable control, or within margin of it.
+        static bool Near(Ray aim, Selectable control, float margin)
+        {
+            if (!control.isActiveAndEnabled || !control.IsInteractable()) return false;
+            var rect = (RectTransform)control.transform;
+            Rect area = rect.rect;
+            area.min -= new Vector2(margin, margin);
+            area.max += new Vector2(margin, margin);
+            return PanelHit.TryHit(aim, rect.worldToLocalMatrix, area, out _, out _);
         }
 
         ScrollRect ListAt(Ray aim, out float y)

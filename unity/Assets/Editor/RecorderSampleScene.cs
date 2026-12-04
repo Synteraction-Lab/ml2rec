@@ -251,12 +251,17 @@ namespace Ml2Rec
             card.gameObject.SetActive(false);
 
             // The controller points with its pointer pose and presses with the trigger; each hand, through OpenXR's Hand
-            // Interaction Profile, points with its aim pose and presses with a pinch.
+            // Interaction Profile, points with its aim pose and presses with a pinch. A hand's ray is steadied, and stays on
+            // the control it is on within about 1 degree at the panel (25 units), or 2 held.
             RayPointer controller = Pointer(origin, panel, line, "Controller", "<MagicLeapController>", "trigger");
             RayPointer leftHand = Pointer(origin, panel, line, "Left Hand", "<HandInteraction>{LeftHand}", "pinchValue");
             RayPointer rightHand = Pointer(origin, panel, line, "Right Hand", "<HandInteraction>{RightHand}", "pinchValue");
-            Set(leftHand, "controller", controller);
-            Set(rightHand, "controller", controller);
+            foreach (RayPointer hand in new[] { leftHand, rightHand })
+            {
+                Set(hand, "controller", controller);
+                Set(hand, "steadyHz", 1.5f);
+                Set(hand, "margin", 25f);
+            }
 
             var view = panel.gameObject.AddComponent<RecorderPanel>();
             Set(view, "ready", ready.gameObject);
