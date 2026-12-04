@@ -215,11 +215,11 @@ namespace Ml2Rec
             var cardFitter = card.gameObject.AddComponent<ContentSizeFitter>();
             cardFitter.horizontalFit = cardFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             Backdrop(card, "Frame", frame, Palette.Half);
-            Text frameRate = CardRow(card, "Frame rate", out BarGraph frameRateGraph);
-            Text cpu = CardRow(card, "CPU main", out BarGraph cpuGraph);
-            Text recorder = CardRow(card, "Recorder", out BarGraph recorderGraph);
-            Text dataRate = CardRow(card, "Writing", out BarGraph dataRateGraph);
-            Set(dataRateGraph, "overColor", Palette.Half);
+            Text frameRate = CardRow(card, "Frame rate", out LineGraph frameRateGraph);
+            Text cpu = CardRow(card, "CPU main", out LineGraph cpuGraph);
+            Text recorder = CardRow(card, "Recorder", out LineGraph recorderGraph);
+            Text dataRate = CardRow(card, "Writing", out LineGraph dataRateGraph);
+            Set(dataRateGraph, "overColor", Palette.Full);
             Set(dataRateGraph, "markColor", Palette.Half);
             Text backlog = CardRow(card, "Writer behind", out RectTransform backlogSlot);
             // An outlined track, as the controls are, with the backlog as a bar inside.
@@ -546,16 +546,17 @@ namespace Ml2Rec
             Fixed(row, -1, 20);
             Fixed(Label(row, "Name", body, CardNameSize, Palette.Half, name), 96);
             Text value = Label(row, "Value", figures, CardValueSize, Palette.Full, "–");
-            Fixed(value, 104);
+            // Wide enough for the longest value, "10.25 of 0.5 ms", so that the graph gets the rest.
+            Fixed(value, 88);
             slot = Row(row, "Graph", 0);
             Fixed(slot, -1, 20, 1);
             return value;
         }
 
-        static Text CardRow(Transform card, string name, out BarGraph graph)
+        static Text CardRow(Transform card, string name, out LineGraph graph)
         {
             Text value = CardRow(card, name, out RectTransform slot);
-            graph = Node(slot, "Bars").gameObject.AddComponent<BarGraph>();
+            graph = Node(slot, "Line").gameObject.AddComponent<LineGraph>();
             graph.raycastTarget = false;
             Stretch(graph);
             return value;

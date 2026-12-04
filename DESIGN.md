@@ -143,12 +143,12 @@ Two levels of white and three lamp colours, on a background that does not exist.
 - **Tally Red** (tally-red): the REC sign's lit fill, the RECORD button's lamp, the chip's stop button, and red health lamps (a failed stream, a failed write, a full writer backlog, a headset too hot).
 
 ### Secondary
-- **Amber** (amber): orange health lamps (a stream that is dropping, lost or has not started, a failed sync, a hot headset, low storage), warnings and problem messages, the card's recorder value when it is over budget, the dashed budget line and over-budget bars in the card's recorder graph.
+- **Amber** (amber): orange health lamps (a stream that is dropping, lost or has not started, a failed sync, a hot headset, low storage), warnings and problem messages, the card's recorder value when it is over budget, the budget line in the card's recorder graph, and its line above the budget.
 - **Green** (green): healthy lamps: a running stream, the "other streams OK" line.
 
 ### Neutral
-- **Full** (full): what is read or acted on: the brand, the chosen preset, button words and outlines of usable controls, links and their underlines, the clock, stream names, card values, the pointer dot.
-- **Half** (half): context: the panel's and the card's outlines, the READY sign, unchosen presets, facts and messages, stream details, card names, graph bars, the chip's outline, a stream that is waiting.
+- **Full** (full): what is read or acted on: the brand, the chosen preset, button words and outlines of usable controls, links and their underlines, the clock, stream names, card values and graph lines, the pointer dot.
+- **Half** (half): context: the panel's and the card's outlines, the READY sign, unchosen presets, facts and messages, stream details, card names, graph baselines, the chip's outline, a stream that is waiting.
 - **Unlit** (unlit): a lamp that is off. Nothing else.
 
 ### Named Rules
@@ -183,7 +183,7 @@ Two levels of white and three lamp colours, on a background that does not exist.
 Text is drawn at 2 pixels per unit (CanvasScaler dynamicPixelsPerUnit). Sizes are set by angle: text to read is 0.68 degree or more and nothing is below 0.64 degree (16 on the panel, 15 on the card). ML2's docs give no text sizes; Microsoft's guidance for see-through headsets finds 0.6 to 0.8 degree comfortable.
 
 ### Named Rules
-**The Fixed Slot Rule.** Anything that changes while being read keeps a fixed width: the clock is one cell per character (figures 0.5 em, colons 0.28 em), the chip's time slot is 3.06 em by 1.2 em, card values are 104 wide and card rows 20 high.
+**The Fixed Slot Rule.** Anything that changes while being read keeps a fixed width: the clock is one cell per character (figures 0.5 em, colons 0.28 em), the chip's time slot is 3.06 em by 1.2 em, card values are 88 wide and card rows 20 high.
 
 **The Spaced Caps Rule.** Capitals are for signs and button words only, always Condensed Bold and tracked. Everything else is sentence case.
 
@@ -257,8 +257,8 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 - **Stop:** the stop button is a control of its own, on top of the chip and round with the pill's left end: a red disc 30 across with a white square, in a hover light 44 across. A press stops the recording at once, as STOP does; the panel then opens in front with the saved recording.
 
 ### Performance card
-- **Style:** 308 wide, a Half outline, padded 14 by 10. Each row: a Half name (15, 96 wide), a Full value (Condensed 16, 104 wide), and a graph or bar filling the rest. Rows: frame rate, CPU main (the main thread's mean time a frame), recorder (the worst WriteFrame), writing, writer behind, drops in the last minute, C# heap, storage, battery. There is no GPU row: Unity's FrameTiming has no GPU time on ML2. Before a recording, only the frame rate, CPU and heap rows have values; the rest show a dash.
-- **Graphs:** Half bars, newest on the right, a 1-unit Half baseline, a dashed line (3 on, 3 off) at a mark. The frame rate and CPU graphs scale to their highest bar. The recorder graph has a fixed scale of twice the 0.5 ms budget with an amber line and amber bars above it; the writing graph marks the registry's estimate in Half.
+- **Style:** 308 wide, a Half outline, padded 14 by 10. Each row: a Half name (15, 96 wide), a Full value (Condensed 16, 88 wide), and a graph or bar filling the rest, about 80 wide. Rows: frame rate, CPU main (the main thread's mean time a frame), recorder (the worst WriteFrame), writing, writer behind, drops in the last minute, C# heap, storage, battery. There is no GPU row: Unity's FrameTiming has no GPU time on ML2. Before a recording, only the frame rate, CPU and heap rows have values; the rest show a dash.
+- **Graphs:** a 2-unit Full line through the values, newest on the right, on a 1-unit Half baseline, with a solid 1-unit line across at a mark. Lines, not bars: bars as narrow as these graphs need are too thin and dense to read on ML2's display. The frame rate and CPU graphs scale to their highest value. The recorder graph has a fixed scale of twice the 0.5 ms budget, with an amber line at the budget and the line amber above it; the writing graph marks the registry's estimate in Half.
 - **Writer bar:** a Half outlined track 10 high with the backlog as a bar inside, Half, or amber or red with the writer's lamp.
 
 ## Do's and Don'ts

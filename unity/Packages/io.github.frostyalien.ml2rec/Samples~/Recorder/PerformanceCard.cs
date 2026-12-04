@@ -18,16 +18,16 @@ namespace Ml2Rec.Samples
 
         [Tooltip("Unity's frames each half second.")]
         [SerializeField] Text frameRate;
-        [SerializeField] BarGraph frameRateGraph;
+        [SerializeField] LineGraph frameRateGraph;
         [Tooltip("The main thread's time a frame (FrameTiming.cpuMainThreadFrameTime), the mean of each half second.")]
         [SerializeField] Text cpu;
-        [SerializeField] BarGraph cpuGraph;
+        [SerializeField] LineGraph cpuGraph;
         [Tooltip("The worst Recorder.WriteFrame of each half second, under a line at the budget.")]
         [SerializeField] Text recorder;
-        [SerializeField] BarGraph recorderGraph;
+        [SerializeField] LineGraph recorderGraph;
         [Tooltip("The bytes written each 2 s, under a line at the registry's estimate.")]
         [SerializeField] Text dataRate;
-        [SerializeField] BarGraph dataRateGraph;
+        [SerializeField] LineGraph dataRateGraph;
         [SerializeField] Text backlog;
         [Tooltip("A bar whose width, as a share of its parent's, is the writer's backlog against the size from which video is dropped.")]
         [SerializeField] Image backlogBar;
