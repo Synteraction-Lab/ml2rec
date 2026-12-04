@@ -33,6 +33,9 @@ namespace Ml2Rec
         // once stopWanted, the next file does not go on.
         readonly object lifecycle = new object();
         volatile bool running;
+        bool starting;
+        bool startedNative;
+        Task startTask;
         bool paused;
         bool stopWanted;
         Task stopping;
@@ -165,6 +168,34 @@ namespace Ml2Rec
         }
 
         /// <summary>
+        /// Like StartSession, but creates the folder and opens the recording on a background thread so Unity's
+        /// main thread does not stall. Must be called from the main thread.
+        /// </summary>
+        public Task<Status> StartSessionAsync(string root, string label)
+        {
+            if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
+            // Application properties require Unity's main thread; snapshot before moving off-thread.
+            string appId = Application.identifier;
+            string appVersion = Application.version;
+            return RunStartAsync(() =>
+            {
+                var info = new JObject { ["app_id"] = appId, ["app_version"] = appVersion, ["preset"] = preset };
+                SessionFolder created = SessionFolder.Create(root, DateTime.UtcNow, appId, label, info);
+                lock (lifecycle) folder = created;
+                try
+                {
+                    return StartNative(System.IO.Path.Combine(created.Path, SessionFolder.Recording));
+                }
+                catch
+                {
+                    created.Delete();
+                    lock (lifecycle) folder = null;
+                    throw;
+                }
+            });
+        }
+
+        /// <summary>
         /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A
         /// camera opens in the background: check its stream's state for StreamState.Failed.
         /// Throws InvalidOperationException without SetConsent.
@@ -174,16 +205,65 @@ namespace Ml2Rec
         public Status Start(string vrsPath)
         {
             if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
+            lock (lifecycle)
+            {
+                if (running || starting)
+                    throw new InvalidOperationException("start: session is already starting or running");
+                stopWanted = false;
+            }
+            return StartNative(vrsPath);
+        }
+
+        /// <summary>
+        /// Like Start, but opens the file and starts the native streams on a background thread so Unity's main
+        /// thread does not drop frames. StopAsync and Dispose wait for an in-flight start to complete first.
+        /// </summary>
+        public Task<Status> StartAsync(string vrsPath)
+        {
+            if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
+            return RunStartAsync(() => StartNative(vrsPath));
+        }
+
+        Task<Status> RunStartAsync(Func<Status> work)
+        {
+            lock (lifecycle)
+            {
+                if (running || starting || stopWanted || discarded || Volatile.Read(ref calls) < 0)
+                    throw new InvalidOperationException("start: session is already starting, running, or stopped");
+                starting = true;
+                Task<Status> task = Task.Run(() =>
+                {
+                    try
+                    {
+                        return work();
+                    }
+                    catch
+                    {
+                        lock (lifecycle) starting = false;
+                        throw;
+                    }
+                });
+                startTask = task;
+                return task;
+            }
+        }
+
+        Status StartNative(string vrsPath)
+        {
             var status = (Status)native.Start(vrsPath);
             if (status == Status.IO || status == Status.State || status == Status.InvalidArg || status == Status.Internal)
                 throw new InvalidOperationException($"start: {status} {native.LastError()}");
-            firstPath = path = vrsPath;
-            files = 1;
             lock (lifecycle)
             {
-                stopWanted = false;
-                paused = false;
-                running = true;
+                firstPath = path = vrsPath;
+                files = 1;
+                starting = false;
+                startedNative = true;
+                if (!stopWanted)
+                {
+                    paused = false;
+                    running = true;
+                }
             }
             return status;
         }
@@ -324,6 +404,7 @@ namespace Ml2Rec
             {
                 if (!running) return;
                 running = false;
+                startedNative = false;
                 paused = false;
                 stopping = Task.Run(() => HandOver(asleepS));
             }
@@ -388,6 +469,7 @@ namespace Ml2Rec
                 goOn = !stopWanted;
                 paused = false;
                 running = goOn;
+                startedNative = goOn;
             }
             if (goOn) return true;
             int stopped = session.Stop();
@@ -626,9 +708,31 @@ namespace Ml2Rec
             lock (lifecycle)
             {
                 stopWanted = true;
+                if (starting)
+                {
+                    if (stopping != null) return stopping;
+                    Task pendingStart = startTask;
+                    stopping = Task.Run(() =>
+                    {
+                        Finish(pendingStart);
+                        bool needStop;
+                        lock (lifecycle)
+                        {
+                            needStop = startedNative;
+                            startedNative = false;
+                            running = false;
+                        }
+                        if (!needStop) return;
+                        int status = native.Stop();
+                        folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+                        Check(status, "stop");
+                    });
+                    return stopping;
+                }
                 // While a sleep hands over to the next file, its task: the next file then does not go on.
                 if (!running) return stopping ?? Task.CompletedTask;
                 running = false;
+                startedNative = false;
                 stopping = Task.Run(() =>
                 {
                     int status = native.Stop();
@@ -650,15 +754,17 @@ namespace Ml2Rec
         {
             lock (lifecycle)
             {
-                if (discarded || Volatile.Read(ref calls) < 0 || (!running && stopping == null)) return stopping ?? Task.CompletedTask;
+                if (discarded || Volatile.Read(ref calls) < 0 || (!running && !starting && stopping == null))
+                    return stopping ?? Task.CompletedTask;
                 discarded = true;
                 stopWanted = true;
-                Task stop = running ? null : stopping;
+                Task wait = starting ? startTask : (running ? null : stopping);
                 running = false;
+                startedNative = false;
                 stopping = Task.Run(() =>
                 {
-                    // A failed stop is deleted all the same.
-                    if (stop != null) Finish(stop);
+                    // A failed stop or start is cleaned up all the same.
+                    if (wait != null) Finish(wait);
                     foreach (INativeSession before in ended) before.Discard();
                     int status = native.Discard();
                     folder?.Delete();
@@ -671,9 +777,10 @@ namespace Ml2Rec
         // For RecorderDriver at quit: stops whatever records, a sleep's next file too, and waits. Throws only if this stop fails.
         internal void StopForQuit()
         {
-            bool wasRunning = running;
+            bool active;
+            lock (lifecycle) active = running || starting;
             Task stop = StopAsync();
-            if (wasRunning) stop.GetAwaiter().GetResult();
+            if (active) stop.GetAwaiter().GetResult();
             else Finish(stop);
         }
 
@@ -708,7 +815,8 @@ namespace Ml2Rec
             // Native calls are short: a mark copies its payload, a gaze query reads a ring.
             var spin = new SpinWait();
             while (Volatile.Read(ref calls) != Closed) spin.SpinOnce();
-            bool stoppedBefore = !running;
+            bool stoppedBefore;
+            lock (lifecycle) stoppedBefore = !running && !starting;
             try
             {
                 Task stop = StopAsync();

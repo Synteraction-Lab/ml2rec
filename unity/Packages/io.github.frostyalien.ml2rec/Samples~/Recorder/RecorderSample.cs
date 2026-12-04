@@ -206,36 +206,46 @@ namespace Ml2Rec.Samples
                 yield break;
             }
             // The eye tracker starts a moment after its permission is granted.
+            panel.ShowSign("STARTING");
             if (asked)
-            {
-                panel.ShowSign("STARTING");
                 yield return new WaitForSeconds(1);
-            }
-            busy = false;
-            panel.ShowSign("READY");
-            Begin(config, configName, sessionLabel, by);
+            yield return Begin(config, configName, sessionLabel, by);
         }
 
-        void Begin(ResolvedConfig config, string configName, string sessionLabel, string by)
+        IEnumerator Begin(ResolvedConfig config, string configName, string sessionLabel, string by)
         {
             recorder?.Dispose();
             recorder = null;
+            Task<Status> startTask;
             try
             {
                 recorder = new Recorder();
                 recorder.SetConsent(consent, protocolId);
                 recorder.Configure(config);
-                Status status = recorder.StartSession(Path.Combine(Application.persistentDataPath, "recordings"), sessionLabel);
-                Debug.Log("[ml2rec sample] Recording into " + recorder.FolderPath);
-                Say(status == Status.Ok ? "" : $"Recording, but a stream did not start: {status}", status != Status.Ok);
+                startTask = recorder.StartSessionAsync(Path.Combine(Application.persistentDataPath, "recordings"), sessionLabel);
             }
             catch (Exception e)
             {
+                busy = false;
+                panel.ShowSign("READY");
                 Say("Not started: " + e.Message, true);
                 recorder?.Dispose();
                 recorder = null;
-                return;
+                yield break;
             }
+            while (!startTask.IsCompleted) yield return null;
+            busy = false;
+            panel.ShowSign("READY");
+            if (startTask.IsFaulted)
+            {
+                Say("Not started: " + startTask.Exception.GetBaseException().Message, true);
+                recorder?.Dispose();
+                recorder = null;
+                yield break;
+            }
+            Status status = startTask.Result;
+            Debug.Log("[ml2rec sample] Recording into " + recorder.FolderPath);
+            Say(status == Status.Ok ? "" : $"Recording, but a stream did not start: {status}", status != Status.Ok);
             recorder.Mark("recording_started", $"{{\"by\": \"{by}\"}}");
             driver.Recorder = recorder;
             startedAt = lastRecordedAt = Time.realtimeSinceStartupAsDouble;

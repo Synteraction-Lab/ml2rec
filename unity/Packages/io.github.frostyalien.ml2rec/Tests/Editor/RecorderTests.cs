@@ -711,6 +711,49 @@ namespace Ml2Rec.Tests
                 recorder.Dispose();
             }
         }
+
+        [Test]
+        public void StartSessionAsyncRunsOffTheMainThreadAndCreatesTheFolder()
+        {
+            var fake = new FakeSession { StartGate = new ManualResetEventSlim() };
+            var recorder = new Recorder(fake);
+            recorder.SetConsent(Consent.NotRequired, "test");
+            recorder.Configure(new RecordingConfig());
+
+            Task<Status> starting = recorder.StartSessionAsync(root, "async");
+            Assert.IsTrue(fake.StartEntered.Wait(2000));
+            Assert.IsFalse(starting.IsCompleted);
+            Assert.IsFalse(recorder.IsRunning);
+
+            fake.StartGate.Set();
+            Assert.AreEqual(Status.Ok, starting.GetAwaiter().GetResult());
+            Assert.IsTrue(recorder.IsRunning);
+            Assert.IsTrue(Directory.Exists(recorder.FolderPath));
+            recorder.Dispose();
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
+        public void StopAsyncAndDisposeWaitForAnInFlightStartAsync()
+        {
+            var fake = new FakeSession { StartGate = new ManualResetEventSlim() };
+            var recorder = new Recorder(fake);
+            recorder.SetConsent(Consent.NotRequired, "test");
+            recorder.Configure(new RecordingConfig());
+
+            Task<Status> starting = recorder.StartAsync(Path.Combine(root, "async.vrs"));
+            Assert.IsTrue(fake.StartEntered.Wait(2000));
+
+            Task stopping = recorder.StopAsync();
+            Assert.IsFalse(stopping.IsCompleted);
+
+            fake.StartGate.Set();
+            stopping.GetAwaiter().GetResult();
+            starting.GetAwaiter().GetResult();
+            Assert.IsFalse(recorder.IsRunning);
+            recorder.Dispose();
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
+        }
     }
 
     // Records the lifecycle calls; one stream, labelled "imu".
