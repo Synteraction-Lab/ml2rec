@@ -101,8 +101,9 @@ namespace Ml2Rec
             Spacer(readyFoot);
             Button readyDetails = Link(readyFoot, "Details");
 
-            // Recording, opened: the time, Stop, Discard and Details, then what is wrong. The controls come first, so that
-            // problems coming and going do not move them under the ray.
+            // Recording, opened: the time, Stop and Details, then what is wrong. The controls come first, so that problems
+            // coming and going do not move them under the ray. Discard is not here: it deletes, so it waits until the
+            // recording is saved, beside the saved line, away from Stop.
             RectTransform recording = Column(panel, "Recording", Pad(20, 18), 12);
             Fixed(recording, 380);
             RectTransform top = Row(recording, "Top", 12);
@@ -117,10 +118,6 @@ namespace Ml2Rec
             Fixed(stopRow, -1, 48, 1);
             Button stop = Control(stopRow, frame, Palette.Full);
             Caps(stopRow, "Text", 19, Palette.Full, "STOP", 0.12f);
-            RectTransform discardRow = Row(actions, "Discard", 0, TextAnchor.MiddleCenter);
-            Fixed(discardRow, 104, 48);
-            Button recordingDiscard = Control(discardRow, frame, Palette.Half);
-            Caps(discardRow, "Text", 19, Palette.Half, "DISCARD", 0.12f);
             Button recordingDetails = Link(actions, "Details");
             Text sizeAndPreset = Label(recording, "Size", body, BodySize, Palette.Half, "");
             var problemRows = new Object[4];
@@ -280,7 +277,6 @@ namespace Ml2Rec
             Set(view, "okText", okText);
             Set(view, "recordingMessage", recordingMessage);
             Set(view, "stop", stop);
-            Set(view, "recordingDiscard", recordingDiscard);
             Set(view, "recordingDetails", recordingDetails);
             Set(view, "hide", hide);
             Set(view, "streamRow", stream);

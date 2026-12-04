@@ -9,8 +9,8 @@ namespace Ml2Rec.Samples
     /// Draws the recorder: a panel that shows one view at a time (ready, recording, details) and, while recording,
     /// shrinks to a chip that stays at the top left of the wearer's view, opens in front of the wearer again when the
     /// chip is pressed, and stops the recording from the chip's stop button; and the performance card, which the panel
-    /// turns on and off. RecorderSample says what to show and handles the buttons' events; this class only draws, and
-    /// moves between the views.
+    /// turns on and off. RecorderSample says what to show and handles the buttons' events; this class only draws, moves
+    /// between the views, and asks for a second press before Discard.
     /// </summary>
     public sealed class RecorderPanel : MonoBehaviour
     {
@@ -31,7 +31,7 @@ namespace Ml2Rec.Samples
         [SerializeField] Text warnings;
         [SerializeField] Text readyMessage;
         [SerializeField] Button record;
-        [Tooltip("The last recording's line and its Discard.")]
+        [Tooltip("The last recording's line and its Discard, which deletes it on a second press.")]
         [SerializeField] GameObject last;
         [SerializeField] Text lastRecording;
         [SerializeField] Button readyDiscard;
@@ -53,7 +53,6 @@ namespace Ml2Rec.Samples
         [SerializeField] Text okText;
         [SerializeField] Text recordingMessage;
         [SerializeField] Button stop;
-        [SerializeField] Button recordingDiscard;
         [SerializeField] Button recordingDetails;
 
         [Header("Details")]
@@ -76,6 +75,10 @@ namespace Ml2Rec.Samples
 
         enum View { Ready, Recording, Details, Chip }
 
+        // Discard deletes the recording, and nothing brings it back: its first press only asks for a second one, within
+        // this many seconds.
+        const double DiscardSeconds = 3;
+
         public event Action<int> PresetChosen;
         public event Action RecordPressed, StopPressed, DiscardPressed;
 
@@ -84,6 +87,9 @@ namespace Ml2Rec.Samples
         readonly List<GameObject> streamRows = new List<GameObject>();
         (Image lamp, Text text)[] problems;
         Text[] cardToggleTexts;
+        Text discardText;
+        bool discardAsked;
+        double discardAskedAt;
         View view;
         bool isRecording;
 
@@ -95,8 +101,8 @@ namespace Ml2Rec.Samples
             record.onClick.AddListener(() => RecordPressed?.Invoke());
             stop.onClick.AddListener(() => StopPressed?.Invoke());
             chipStop.onClick.AddListener(() => StopPressed?.Invoke());
-            readyDiscard.onClick.AddListener(() => DiscardPressed?.Invoke());
-            recordingDiscard.onClick.AddListener(() => DiscardPressed?.Invoke());
+            discardText = readyDiscard.transform.Find("Text").GetComponent<Text>();
+            readyDiscard.onClick.AddListener(PressDiscard);
             readyDetails.onClick.AddListener(() => Show(View.Details));
             recordingDetails.onClick.AddListener(() => Show(View.Details));
             back.onClick.AddListener(() => Show(isRecording ? View.Recording : View.Ready));
@@ -125,6 +131,29 @@ namespace Ml2Rec.Samples
             Say("", false);
             ShowLastRecording(null);
             ShowStreams(Array.Empty<string>());
+        }
+
+        void Update()
+        {
+            if (discardAsked && Time.realtimeSinceStartupAsDouble - discardAskedAt > DiscardSeconds) AskDiscard(false);
+        }
+
+        void PressDiscard()
+        {
+            if (!discardAsked)
+            {
+                AskDiscard(true);
+                return;
+            }
+            AskDiscard(false);
+            DiscardPressed?.Invoke();
+        }
+
+        void AskDiscard(bool on)
+        {
+            discardAsked = on;
+            discardAskedAt = Time.realtimeSinceStartupAsDouble;
+            discardText.text = on ? "Press again to delete" : "Discard";
         }
 
         void Show(View next)
@@ -209,7 +238,7 @@ namespace Ml2Rec.Samples
             SetInteractable(stop, canStop);
             SetInteractable(chipStop, canStop);
             SetInteractable(readyDiscard, canDiscard);
-            SetInteractable(recordingDiscard, canDiscard);
+            if (!canDiscard && discardAsked) AskDiscard(false);
         }
 
         // A control that cannot be used is dimmed as a whole, its text and outline too.
@@ -268,6 +297,7 @@ namespace Ml2Rec.Samples
         /// <summary>The last recording, under the Record button, with Discard beside it. Null for none.</summary>
         public void ShowLastRecording(string text)
         {
+            if (discardAsked) AskDiscard(false);
             last.SetActive(text != null);
             if (text != null) lastRecording.text = text;
         }

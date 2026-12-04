@@ -79,12 +79,6 @@ components:
     typography: "{typography.button-caps}"
     rounded: "{rounded.corner}"
     height: "48px"
-  button-discard:
-    textColor: "{colors.half}"
-    typography: "{typography.button-caps}"
-    rounded: "{rounded.corner}"
-    width: "104px"
-    height: "48px"
   link:
     textColor: "{colors.full}"
     typography: "{typography.link}"
@@ -175,7 +169,7 @@ Two levels of white and three lamp colours, on a background that does not exist.
 - **Brand / view title** (Condensed Bold, 28): "ml2rec" on Ready, "Streams" on Details.
 - **Clock** (Condensed SemiBold, 34): the running time on the chip and in the recording view.
 - **Record caps** (Condensed Bold, 22, tracked 0.12 em): RECORD.
-- **Button caps** (Condensed Bold, 19, tracked 0.12 em): STOP, DISCARD.
+- **Button caps** (Condensed Bold, 19, tracked 0.12 em): STOP.
 - **Title** (Condensed SemiBold, 19): preset names, the chip's problem count.
 - **Problem** (Barlow Medium, 18): a problem line while recording, wrapping beside its lamp.
 - **Body** (Barlow Medium, 17): facts, warnings, messages, stream rows, the last recording.
@@ -225,12 +219,13 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 ### Buttons
 - **Shape:** an outlined rectangle (corner radius 5), no fill at rest.
 - **RECORD:** full width, 58 high; a red lamp and the word in Full; outline Full.
-- **STOP / DISCARD:** 48 high, side by side; STOP stretches with a Full outline, DISCARD is 104 wide with a Half outline and Half word.
+- **STOP:** 48 high, stretching to the Details link beside it, with a Full outline. The recording view has no Discard: deleting waits until the recording is saved, and sits away from Stop.
 - **Hover / Press:** a white light fills the control at 14% while the ray is on it, 28% when pressed, fading in 0.08 s.
 - **Disabled:** the whole control, word and outline, at 30%.
 
 ### Links
 - **Style:** a Barlow SemiBold word in Full with a 1-unit Full underline, padded 6 by 3: Details, Back, Hide, Discard, Show/Hide performance. Same hover light as buttons.
+- **Discard:** it deletes the saved recording, and nothing brings it back, so its first press only turns its word to "Press again to delete" for 3 s; a second press in that time deletes.
 
 ### Signs
 - **READY:** Half sign caps in a Half outline, padded 10 by 3, beside the brand.
