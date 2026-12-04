@@ -687,6 +687,30 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(144, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TMlworldCameraTxyzM)));
             Assert.AreEqual(240, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TWorldCameraQxyzw)));
         }
+
+        [Test]
+        public void LowMemorySignalRecordsStateAndRaisesEvent()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                int alerts = 0;
+                driver.LowMemory += () => ++alerts;
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, "ml2rec: platform low-memory signal received");
+                driver.OnLowMemory();
+                Assert.AreEqual(1, alerts);
+                CollectionAssert.Contains(fake.States, "low_memory");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+        }
     }
 
     // Records the lifecycle calls; one stream, labelled "imu".
@@ -785,7 +809,12 @@ namespace Ml2Rec.Tests
             ++EndedSpans;
             return Use();
         }
-        public int NoteState(string name) => Use();
+        public readonly List<string> States = new List<string>();
+        public int NoteState(string name)
+        {
+            lock (States) States.Add(name);
+            return Use();
+        }
 
         // What Resume says the device slept.
         public long AsleepNs;

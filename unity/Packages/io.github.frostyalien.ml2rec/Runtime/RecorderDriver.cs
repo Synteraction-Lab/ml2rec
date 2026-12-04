@@ -31,6 +31,9 @@ namespace Ml2Rec
         /// </summary>
         public event Action<SleepEnd> EndedBySleep;
 
+        /// <summary>The platform signalled low memory; the recorder also records a "low_memory" state event.</summary>
+        public event Action LowMemory;
+
         long lastGazeNs;
         double nextCheck;
         StreamState[] states = Array.Empty<StreamState>();
@@ -96,12 +99,21 @@ namespace Ml2Rec
         void OnEnable()
         {
             XrSessionEvents.Changed += OnXrSessionStateChanged;
+            Application.lowMemory += OnLowMemory;
         }
 
         void OnDisable()
         {
             XrSessionEvents.Changed -= OnXrSessionStateChanged;
+            Application.lowMemory -= OnLowMemory;
             KeepAwake(false);
+        }
+
+        internal void OnLowMemory()
+        {
+            Debug.LogWarning("ml2rec: platform low-memory signal received");
+            Recorder?.NoteState("low_memory");
+            LowMemory?.Invoke();
         }
 
         // OpenXR session state changes can precede or occur without OnApplicationPause on ML2
