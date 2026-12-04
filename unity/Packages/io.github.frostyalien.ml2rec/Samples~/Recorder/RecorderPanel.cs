@@ -28,6 +28,8 @@ namespace Ml2Rec.Samples
         [Tooltip("A preset's row, copied for each: a Button with children Name, Description (Text) and Outline.")]
         [SerializeField] RectTransform presetRow;
         [SerializeField] Text facts;
+        [Tooltip("The consent and protocol a recording will carry.")]
+        [SerializeField] Text readyConsent;
         [SerializeField] Text warnings;
         [SerializeField] Text readyMessage;
         [SerializeField] Button record;
@@ -220,6 +222,9 @@ namespace Ml2Rec.Samples
             warnings.gameObject.SetActive(!string.IsNullOrEmpty(warning));
             warnings.text = warning;
         }
+
+        /// <summary>The consent and protocol a recording will carry, under the facts of the chosen configuration.</summary>
+        public void ShowConsent(string text) => readyConsent.text = text;
 
         /// <summary>A message under the controls: what happened last, amber for a problem. Empty for none.</summary>
         public void Say(string message, bool problem)

@@ -61,6 +61,23 @@ namespace Ml2Rec.Samples.Tests
         }
 
         [Test]
+        public void TheFactsSayHowLongTheFreeStorageLasts()
+        {
+            const double megabyte = 1024 * 1024;
+            ResolvedConfig gaze = RecordingConfig.FromPreset("gaze_only").Resolve();
+            StringAssert.IsMatch(@"^about \d+\.\d GB an hour; 52\.0 GB free, 5 h 54 min at this rate\. Asks for eye tracking and pupil size\.$",
+                ConfigChoices.Facts(gaze, ConfigChoices.Room(52L << 30, 2.5 * megabyte, out bool low)));
+            Assert.IsFalse(low);
+            Assert.AreEqual("400 MB free, 2 min at this rate", ConfigChoices.Room(400L << 20, 2.5 * megabyte, out low));
+            Assert.IsTrue(low, "under the low storage mark");
+            ConfigChoices.Room(10L << 30, 20 * megabyte, out low);
+            Assert.IsTrue(low, "under 15 minutes");
+            Assert.AreEqual("10.0 GB free", ConfigChoices.Room(10L << 30, 0, out _));
+            Assert.IsNull(ConfigChoices.Room(-1, 2.5 * megabyte, out low));
+            Assert.IsFalse(low);
+        }
+
+        [Test]
         public void UnknownPermissionsKeepTheirAndroidName()
         {
             Assert.AreEqual("eye tracking", ConfigChoices.PermissionName(Permissions.EyeTracking));

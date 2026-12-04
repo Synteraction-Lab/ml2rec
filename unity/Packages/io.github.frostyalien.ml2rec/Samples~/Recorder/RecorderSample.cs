@@ -81,6 +81,7 @@ namespace Ml2Rec.Samples
             panel.RecordPressed += () => StartRecording(label, "panel");
             panel.StopPressed += StopRecording;
             panel.DiscardPressed += Discard;
+            panel.ShowConsent(ConsentText());
             panel.ShowSession(SessionText());
             Choose(0);
         }
@@ -145,8 +146,13 @@ namespace Ml2Rec.Samples
             try
             {
                 resolved = choices.Config(choice).Resolve();
-                panel.ShowChoice(choice, ConfigChoices.Summary(resolved), ConfigChoices.Rate(resolved), ConfigChoices.Facts(resolved),
-                    string.Join("\n", resolved.Warnings));
+                // How long the free storage lasts at this rate; little of it is a warning.
+                long free = Storage.FreeBytes(Application.persistentDataPath);
+                string room = ConfigChoices.Room(free, resolved.BytesPerSecond, out bool low);
+                string warnings = string.Join("\n", resolved.Warnings);
+                if (low) warnings = warnings.Length == 0 ? $"Only {room}." : $"Only {room}.\n{warnings}";
+                string facts = ConfigChoices.Facts(resolved, low ? null : room);
+                panel.ShowChoice(choice, ConfigChoices.Summary(resolved), ConfigChoices.Rate(resolved), facts, warnings);
             }
             catch (Exception e)
             {
@@ -271,6 +277,8 @@ namespace Ml2Rec.Samples
             {
                 Debug.Log("[ml2rec sample] Saved in " + recorder.FolderPath);
                 ShowSaved();
+                // The storage the recording took.
+                Choose(choice);
                 yield break;
             }
             recorder.Dispose();
@@ -283,6 +291,7 @@ namespace Ml2Rec.Samples
             cardWasShown = false;
             panel.ShowLastRecording(null, null, default);
             panel.ShowSession(SessionText());
+            Choose(choice);
         }
 
         int BytesCounter => 2 * stats.Length;
@@ -398,9 +407,11 @@ namespace Ml2Rec.Samples
             panel.ShowLastRecording(saved, Path.GetFileName(recorder.FolderPath), Problems.Verdict(labels, stats, recorder.FileFailed));
         }
 
+        string ConsentText() => $"Consent {(consent == Consent.Obtained ? "obtained" : "not required")}, protocol {protocolId}";
+
         string SessionText()
         {
-            string text = $"Consent {(consent == Consent.Obtained ? "obtained" : "not required")}, protocol {protocolId}";
+            string text = ConsentText();
             if (recorder?.FolderPath == null) return text;
             // The app's files folder is long, and the same for every recording: tools/device/sample.sh pull finds it.
             string folder = recorder.FolderPath.StartsWith(Application.persistentDataPath)

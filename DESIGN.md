@@ -176,7 +176,7 @@ Two levels of white and three lamp colours, on a background that does not exist.
 - **Body** (Barlow Medium, 17): facts, warnings, messages, stream rows, what was saved and how it went.
 - **Link** (Barlow SemiBold, 17): underlined words that act.
 - **Sign caps** (Condensed Bold, 16, tracked 0.14 em): READY, REC.
-- **Small** (Barlow Medium, 16): the session line in Details.
+- **Small** (Barlow Medium, 16): the consent line on Ready, the session line in Details.
 - **Figure** (Condensed SemiBold, 16, at 1 m): values on the performance card.
 - **Card name** (Barlow Medium, 15, at 1 m): card names.
 
@@ -237,6 +237,7 @@ Every outline is a 1.5-unit line with a 5-unit corner radius, 9-sliced from one 
 
 ### Preset rows
 - **Style:** the name in Condensed SemiBold 19, padded 14 by 9. Unchosen: Half name, no outline. Chosen: Full name, Full outline, and its one-line summary in Half below.
+- **Facts:** under the rows, the chosen configuration's rate in Full, then in Half what it comes to an hour, the free storage and how long it lasts at that rate, and the permissions it asks for. 4 below, in Small Half, the consent and protocol the recording will carry. Free storage under the low-storage marks (512 MB, or 15 minutes at the rate) moves to the amber warnings as "Only 400 MB free, 2 min at this rate."
 
 ### Problem lines
 - **Style:** a 12-unit lamp, as tall as the first line and level with it, then wrapping text in the lamp's colour.

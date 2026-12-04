@@ -66,14 +66,31 @@ namespace Ml2Rec.Samples
         /// <summary>The data rate the registry estimates: "2.5 MB/s".</summary>
         public static string Rate(ResolvedConfig config) => Readout.Rate(config.BytesPerSecond);
 
-        /// <summary>What the rate comes to, and the permissions asked for: "about 8.9 GB an hour. Asks for the camera."</summary>
-        public static string Facts(ResolvedConfig config)
+        /// <summary>
+        /// What the rate comes to, the free storage and how long it lasts (room, from Room, or null), and the permissions
+        /// asked for: "about 8.9 GB an hour; 52.0 GB free, 5 h 54 min at this rate. Asks for the camera."
+        /// </summary>
+        public static string Facts(ResolvedConfig config, string room = null)
         {
-            string facts = Readout.PerHour(config.BytesPerSecond) + ".";
+            string facts = Readout.PerHour(config.BytesPerSecond) + (room != null ? "; " + room + "." : ".");
             if (config.Permissions.Length == 0) return facts;
             var asked = new string[config.Permissions.Length];
             for (int i = 0; i < asked.Length; ++i) asked[i] = PermissionName(config.Permissions[i]);
             return facts + " Asks for " + Readout.List(asked) + ".";
+        }
+
+        /// <summary>
+        /// The free storage and how long it lasts at a rate: "52.0 GB free, 5 h 54 min at this rate"; null when the free
+        /// storage is not known. low says whether it is below the marks from which a recording has a storage problem.
+        /// </summary>
+        public static string Room(long freeBytes, double bytesPerSecond, out bool low)
+        {
+            low = false;
+            if (freeBytes < 0) return null;
+            double seconds = Readout.SecondsLeft(freeBytes, bytesPerSecond);
+            low = freeBytes < Problems.LowStorageBytes || seconds < Problems.LowStorageSeconds;
+            string free = Readout.Size(freeBytes) + " free";
+            return double.IsInfinity(seconds) ? free : free + ", " + Readout.Span(seconds) + " at this rate";
         }
 
         /// <summary>A permission's name for people.</summary>

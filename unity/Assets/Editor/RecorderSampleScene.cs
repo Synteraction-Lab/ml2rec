@@ -81,8 +81,11 @@ namespace Ml2Rec
             Label(preset, "Name", figures, 19, Palette.Half, "");
             Label(preset, "Description", body, BodySize, Palette.Half, "").gameObject.SetActive(false);
             preset.gameObject.SetActive(false);
-            Text facts = Label(ready, "Facts", body, BodySize, Palette.Half, "");
+            // What the chosen configuration costs, then the consent and protocol the recording will carry.
+            RectTransform about = Column(ready, "About", Pad(0, 0), 4);
+            Text facts = Label(about, "Facts", body, BodySize, Palette.Half, "");
             facts.supportRichText = true;
+            Text readyConsent = Label(about, "Consent", body, SmallSize, Palette.Half, "");
             Text warnings = Label(ready, "Warnings", body, BodySize, Palette.Amber, "");
             RectTransform recordRow = Row(ready, "Record", 12, TextAnchor.MiddleCenter);
             Fixed(recordRow, -1, 58);
@@ -264,6 +267,7 @@ namespace Ml2Rec
             Set(view, "place", place);
             Set(view, "presetRow", preset);
             Set(view, "facts", facts);
+            Set(view, "readyConsent", readyConsent);
             Set(view, "warnings", warnings);
             Set(view, "readyMessage", readyMessage);
             Set(view, "record", record);
