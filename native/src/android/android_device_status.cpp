@@ -78,6 +78,10 @@ class Env {
     jstring t = env_->NewStringUTF(s);
     return clear() ? nullptr : t;
   }
+  jobject newLocalRef(jobject global) {
+    jobject ref = env_->NewLocalRef(global);
+    return clear() ? nullptr : ref;
+  }
 
  private:
   jmethodID find(jobject object, const char* method, const char* signature) {
@@ -118,22 +122,37 @@ void setAndroidContext(void* javaVm, void* context) {
 
 DeviceStatus readDeviceStatus() {
   DeviceStatus s;
-  std::lock_guard<std::mutex> lock(gMutex);
-  if (gVm == nullptr || gContext == nullptr) {
+  JavaVM* vm = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(gMutex);
+    vm = gVm;
+  }
+  if (vm == nullptr) {
     return s;
   }
-  Env env(gVm);
+  Env env(vm);
   if (!env) {
     return s;
   }
+  // Snapshot gContext into a local ref under gMutex so gMutex is never held across Binder IPC.
+  jobject context = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (gContext != nullptr) {
+      context = env.newLocalRef(gContext);
+    }
+  }
+  if (context == nullptr) {
+    return s;
+  }
   const auto service = [&](const char* name) {
-    return env.call(gContext, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", env.text(name));
+    return env.call(context, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", env.text(name));
   };
   jobject battery = service("batterymanager");
   s.batteryPercent = scaled(env.callInt(battery, "getIntProperty", "(I)I", kCapacity), 1);
   s.batteryCurrentA = scaled(env.callInt(battery, "getIntProperty", "(I)I", kCurrentNow), 1e-6f);
   // A null receiver: the last broadcast comes back at once.
-  jobject intent = env.call(gContext, "registerReceiver",
+  jobject intent = env.call(context, "registerReceiver",
                             "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)"
                             "Landroid/content/Intent;",
                             nullptr, env.make("android/content/IntentFilter", "android.intent.action.BATTERY_CHANGED"));
@@ -145,7 +164,7 @@ DeviceStatus readDeviceStatus() {
   s.plugged = orUnknown(extra("plugged"));
   s.thermalStatus = orUnknown(env.callInt(service("power"), "getCurrentThermalStatus", "()I"));
   s.dimmerLevel = orUnknown(env.setting(
-      env.call(gContext, "getContentResolver", "()Landroid/content/ContentResolver;"), "global_dimmer_level"));
+      env.call(context, "getContentResolver", "()Landroid/content/ContentResolver;"), "global_dimmer_level"));
   return s;
 }
 
