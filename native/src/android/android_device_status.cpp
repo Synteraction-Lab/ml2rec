@@ -1,5 +1,6 @@
 // The battery, the thermal status and the dimmer, through Java: an app may not read them from /sys.
 #include <jni.h>
+#include <pthread.h>
 
 #include <mutex>
 
@@ -17,14 +18,40 @@ constexpr jint kCurrentNow = 2;  // BatteryManager.BATTERY_PROPERTY_CURRENT_NOW
 constexpr jint kCapacity = 4;    // BatteryManager.BATTERY_PROPERTY_CAPACITY
 constexpr jint kMissing = INT32_MIN;
 
+// Attaches a native core thread to ART once, preserving its pthread name, and detaches on exit.
+class ThreadAttachment {
+ public:
+  JNIEnv* env(JavaVM* vm) {
+    JNIEnv* e = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) == JNI_OK) {
+      return e;
+    }
+    char name[16]{};
+    // Passing nullptr args causes ART to rename the pthread to "Thread-N".
+    JavaVMAttachArgs args{JNI_VERSION_1_6, nullptr, nullptr};
+    if (pthread_getname_np(pthread_self(), name, sizeof(name)) == 0 && name[0] != '\0') {
+      args.name = name;
+    }
+    if (vm->AttachCurrentThread(&e, &args) != JNI_OK) {
+      return nullptr;
+    }
+    vm_ = vm;
+    return e;
+  }
+  ~ThreadAttachment() {
+    if (vm_ != nullptr) vm_->DetachCurrentThread();
+  }
+
+ private:
+  JavaVM* vm_ = nullptr;
+};
+
 // The calling thread, known to the VM, with a frame of local references.
 class Env {
  public:
-  explicit Env(JavaVM* vm) : vm_(vm) {
-    if (vm_->GetEnv(reinterpret_cast<void**>(&env_), JNI_VERSION_1_6) == JNI_EDETACHED) {
-      attached_ = vm_->AttachCurrentThread(&env_, nullptr) == JNI_OK;
-      if (!attached_) env_ = nullptr;
-    }
+  explicit Env(JavaVM* vm) {
+    thread_local ThreadAttachment attachment;
+    env_ = attachment.env(vm);
     if (env_ != nullptr && env_->PushLocalFrame(32) != 0) {
       env_->ExceptionClear();
       env_ = nullptr;
@@ -32,7 +59,6 @@ class Env {
   }
   ~Env() {
     if (env_ != nullptr) env_->PopLocalFrame(nullptr);
-    if (attached_) vm_->DetachCurrentThread();
   }
   explicit operator bool() const { return env_ != nullptr; }
 
@@ -95,9 +121,7 @@ class Env {
     return true;
   }
 
-  JavaVM* vm_;
   JNIEnv* env_ = nullptr;
-  bool attached_ = false;
 };
 
 float scaled(jint value, float scale) {
