@@ -115,6 +115,7 @@ class Session {
   void stopProducers();
   void triggerFaultStop();
   void onDeviceStatus(int32_t thermalStatus, int64_t freeBytes);
+  int frameStatus() const;  // what writeFrame returns: a fault, or ML2REC_OK
   void stopStreams();
   void joinCloseThread();
   void noteSlowSource(const StreamBase& stream);
@@ -159,7 +160,7 @@ class Session {
   std::string path_;
   bool discarded_ = false;  // under stopMutex_
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
-  std::atomic<bool> storageLow_{false};  // free storage fell below kMinRunFreeBytes
+  std::atomic<bool> storageLow_{false};  // free storage fell below kMinRunFreeBytes: the file's end
   bool storageWarned_ = false;           // housekeeping thread only
   int32_t lastAlertedThermal_ = -1;      // housekeeping thread only
   std::atomic<bool> faultStopTriggered_{false};

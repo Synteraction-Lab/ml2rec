@@ -74,6 +74,7 @@ namespace Ml2Rec.Samples
             driver = gameObject.AddComponent<RecorderDriver>();
             driver.StreamChanged += OnStreamChanged;
             driver.EndedBySleep += OnEndedBySleep;
+            driver.Faulted += OnFaulted;
             AdbCommandReceiver.Listen();
             choices = new ConfigChoices(RecordingConfig.Presets, configs);
             var names = new string[choices.Count];
@@ -462,6 +463,14 @@ namespace Ml2Rec.Samples
             Say($"A sleep of {end.AsleepS:F0} s ended the recording; {how}.", false);
             Look();
             if (!end.Resumed) ShowSaved();
+        }
+
+        // Free storage ran out: the recorder has stopped, and the file says why.
+        void OnFaulted(FaultEnd end)
+        {
+            Say(end.Closed ? "Free storage ran out, so the recording ended; it is saved." : "Free storage ran out, and the recording could not be saved whole.", true);
+            Look();
+            if (end.Closed) ShowSaved();
         }
 
         // Stops a recording that still runs, and frees the session. Unity does not call it when Android kills the app.

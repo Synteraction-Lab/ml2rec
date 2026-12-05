@@ -192,6 +192,14 @@ folder as one recording; `ml2rec export`, `export-mp4` and `view`, and `gaze_in_
 One recording at a time. The driver keeps the headset awake while it records (`Screen.sleepTimeout`); a
 sleep forced with the power button still comes.
 
+A recording needs 256 MiB of free storage to start. When less than 128 MiB is left, it ends: capture stops
+at once, the recorder closes the file at the next frame, the file and `session.json` (`ended_by_fault`,
+with `"fault": "storage_low"`) say why, and the driver tells your app:
+
+```csharp
+driver.Faulted += end => Debug.LogWarning($"the recording ended: {end.Reason}");
+```
+
 ## 5. Mark what happens
 
 ```csharp

@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 9
+#define ML2REC_ABI_VERSION 10
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -32,6 +32,8 @@ typedef enum ml2rec_status {
   ML2REC_ERR_DEVICE = -5,
   ML2REC_ERR_INTERNAL = -6,
   ML2REC_ERR_FULL = -7, /* no room: what was offered is dropped and counted in its stream's stats */
+  ML2REC_ERR_NO_SPACE = -8, /* free storage ran out: capture has stopped, and the session is to be
+                             * stopped */
 } ml2rec_status;
 
 typedef struct ml2rec_session ml2rec_session;
@@ -155,7 +157,9 @@ typedef struct ml2rec_frame_input {
 
 /* Writes the Unity frame record. Main thread. ML2REC_ERR_IO once
  * a write to the file has failed (checked once a second): every stream is then FAILED, and nothing
- * more is recorded. */
+ * more is recorded. ML2REC_ERR_NO_SPACE once free storage fell under 128 MiB (read every 5 s with
+ * the device_status stream): capture has stopped, nothing more is recorded, and the caller stops
+ * the session; the file's last stats record says that free storage ended it. */
 ML2REC_API int32_t ml2rec_session_write_frame(ml2rec_session* s, const ml2rec_frame_input* input);
 
 /* ---- Events -------------------------------------------------------------------------------

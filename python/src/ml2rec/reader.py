@@ -56,7 +56,7 @@ class StreamInfo:
 
 
 # Stats' end_reason (docs/format.md).
-END_REASONS = {1: "stop", 2: "sleep"}
+END_REASONS = {1: "stop", 2: "sleep", 3: "storage_low"}
 
 # What a sample's time is, the first that a stream has.
 TIME_COLUMNS = ("capture_timestamp_ns", "tracker_timestamp_ns", "monotonic_timestamp_ns")
@@ -329,7 +329,8 @@ class Recording:
     @cached_property
     def end_reason(self) -> str | None:
         """How the recording ended: `stop` if the app stopped it, `sleep` if a sleep of the
-        device ended it, None if it was cut off (a crash, a kill, a full disk)."""
+        device ended it, `storage_low` if free storage fell under 128 MiB, None if it was cut off
+        (a crash, a kill, a full disk)."""
         if not self.has("stats") or self.count("stats") == 0:
             return None
         reasons = [int(r) for r in self.table("stats").get("end_reason", []) if r]

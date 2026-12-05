@@ -52,9 +52,9 @@ ends the file and the session option `resume_after_sleep` is on, the recording g
 then `recording_3.vrs`, each with the tag `continues_file`. `session.json` (version 2) has the app, the
 preset, the label, `started_utc`, `status` (that of the last file), `files` (every file of the
 recordings) and `recordings`, one entry per file in order: `file`, `continues` (the file before, if any),
-`started_utc`, `stopped_utc`, `status` (`recording`, `complete`, `ended_by_sleep` or `failed`; a file left
-at `recording` was cut off), `asleep_s` after a sleep, `parts`, and `streams` with each stream's final
-counters.
+`started_utc`, `stopped_utc`, `status` (`recording`, `complete`, `ended_by_sleep`, `ended_by_fault` or
+`failed`; a file left at `recording` was cut off), `asleep_s` after a sleep, `fault` after a fault
+(`storage_low`), `parts`, and `streams` with each stream's final counters.
 
 ## The RGB camera's model
 
@@ -355,7 +355,7 @@ As `ImuAccelerometer`.
 | `process_system_cpu_s` | float64 |  |
 | `process_max_rss_kb` | int64 |  |
 | `clean_stop` | bool | True only in the record written when the recording was stopped. A file without one was cut off (a crash, a kill, a full disk) or lost its end. A video whose encoder did not end its stream in time does not change it: the events stream says `video_not_drained`. |
-| `end_reason` | uint8 | 0 in every record but the one written when the recording ended; there 1 if the app stopped it, 2 if a sleep of the device ended it. After a sleep the file is closed without waiting for the cameras. |
+| `end_reason` | uint8 | 0 in every record but the one written when the recording ended; there 1 if the app stopped it, 2 if a sleep of the device ended it, 3 if free storage fell under 128 MiB (capture then stopped at once, and the app's stop closed the file). After a sleep the file is closed without waiting for the cameras. |
 
 ### Event (version 1)
 
@@ -363,7 +363,7 @@ As `ImuAccelerometer`.
 |---|---|---|
 | `capture_timestamp_ns` | int64 | The event's time, as the app gave it: for something drawn, when it was shown. |
 | `write_timestamp_ns` | int64 | When it was written. |
-| `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`; `resume`, after a sleep with the payload `asleep_s`, how long the device slept; `focus_lost`, `focus_gained`), 4 what the recorder did: `camera_still_closing` (payload `stream` and `waited_s`) when a stop waited that long for a camera to close and closed the file without it; `camera_reopened` (payload `stream`) when a resume reopened a camera lost during the pause; `video_not_drained` (payload `stream`) when a stop gave up waiting for that video's encoder to end its stream, so its last frames were lost (and counted) |
+| `kind` | uint8 | 0 a mark, 1 the beginning of a span, 2 its end, 3 what happened to the app (`pause`; `resume`, after a sleep with the payload `asleep_s`, how long the device slept; `focus_lost`, `focus_gained`), 4 what the recorder did: `camera_still_closing` (payload `stream` and `waited_s`) when a stop waited that long for a camera to close and closed the file without it; `camera_reopened` (payload `stream`) when a resume reopened a camera lost during the pause; `video_not_drained` (payload `stream`) when a stop gave up waiting for that video's encoder to end its stream, so its last frames were lost (and counted); `storage_low_warning` (payload `free_bytes`) when free storage fell under 512 MiB; `storage_low` (payload `free_bytes`) when it fell under 128 MiB, which ends the recording |
 | `span_id` | int64 | Of a span, from 1 in each file; 0 for the others. A span without an end was open when the recording stopped, or when a sleep ended its file. |
 | `name` | string | The end of a span has its span's name. |
 | `payload_json` | string | What the app passed: valid JSON (the core refuses anything else), or empty. |

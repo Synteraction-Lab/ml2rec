@@ -203,6 +203,46 @@ namespace Ml2Rec.Tests
             CollectionAssert.AreEqual(new[] { "start", "pause", "resume", "stop_after_sleep", "destroy" }, fake.Lifecycle);
         }
 
+        [Test]
+        public void RunningOutOfStorageEndsTheRecordingAndSaysSo()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                var faults = new List<FaultEnd>();
+                driver.Faulted += faults.Add;
+                Call(driver, "Update");
+                Assert.IsTrue(recorder.IsRunning);
+                fake.WriteFrameStatus = (int)Status.NoSpace;
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, "ml2rec: free storage ran out; the recording ends");
+                Call(driver, "Update");
+                Assert.IsFalse(recorder.IsRunning);
+                Assert.IsFalse(recorder.FileFailed);
+                Assert.IsTrue(recorder.Stopping.Wait(5000));
+                Call(driver, "Update");
+                Call(driver, "Update");
+                Assert.AreEqual(1, faults.Count);
+                Assert.AreEqual("storage_low", faults[0].Reason);
+                Assert.IsTrue(faults[0].Closed);
+                JObject info = Sidecar(recorder.FolderPath);
+                Assert.AreEqual("ended_by_fault", (string)info["status"]);
+                Assert.AreEqual("storage_low", (string)info["recordings"][0]["fault"]);
+                // The app's own stop afterwards is the same stop.
+                Assert.DoesNotThrow(() => recorder.Stop());
+                CollectionAssert.AreEqual(new[] { "start", "stop" }, fake.Lifecycle);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
+        }
+
         // A recorder of two files, the second after a sleep, whose sessions are first and second.
         Recorder SleptAndWentOn(FakeSession first, FakeSession second, RecorderDriver driver, List<SleepEnd> ends)
         {
@@ -824,11 +864,14 @@ namespace Ml2Rec.Tests
         public int WriteFrameSleepMs;
         public float RecordedCaptureMs;
 
+        // What WriteFrame returns.
+        public int WriteFrameStatus;
+
         public int WriteFrame(FrameInput* input)
         {
             RecordedCaptureMs = input->MainThreadCaptureMs;
             if (WriteFrameSleepMs > 0) Thread.Sleep(WriteFrameSleepMs);
-            return 0;
+            return WriteFrameStatus;
         }
 
         public int Mark(string name, string payloadJson, long tNs)

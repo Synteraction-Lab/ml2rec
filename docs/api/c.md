@@ -11,9 +11,11 @@ together.
   exception escape. `ml2rec_last_error()` holds the message of the last error on the calling thread.
 - `ML2REC_ERR_FULL` means there was no room: what was offered is dropped and counted in its stream's
   stats.
+- `ML2REC_ERR_NO_SPACE`, from `ml2rec_session_write_frame`, means free storage fell under 128 MiB:
+  capture has stopped, and the caller stops the session. The file's end reason says so.
 - Times are `int64_t` nanoseconds on CLOCK_MONOTONIC unless a name says otherwise.
 - Poses, positions and directions are in OpenXR's axes: x right, y up, z backwards.
-- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 9) and
+- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 10) and
   `ml2rec_struct_size(id)` let a mirror check its layout at start-up.
 - The library exports only `ml2rec_*` functions.
 
@@ -55,7 +57,7 @@ ml2rec_session_destroy(s);
 | OpenXR | `ml2rec_xr_hook_get_instance_proc_addr`, `ml2rec_xr_set_handles`, `ml2rec_xr_predicted_display_time`, `ml2rec_xr_world_from_app` | The C# OpenXR feature hands the runtime over, so the core reads the eye tracker and head pose itself. `ml2rec_xr_world_from_app` gives `T_world_app`, the app's space in `world`. |
 | Android | `ml2rec_android_set_context` | The Java VM and a Context, for the device status. Once. |
 | Session | `ml2rec_session_create`, `_destroy`, `_set_tag`, `_configure`, `_start`, `_stop`, `_stop_after_sleep`, `_discard` | As above. `_stop_after_sleep` does not wait for the cameras and marks the file as ended by a sleep. |
-| Per frame | `ml2rec_session_write_frame` | One call per app frame, on the main thread, with `ml2rec_frame_input`. `ERR_IO` once a write to the file has failed. |
+| Per frame | `ml2rec_session_write_frame` | One call per app frame, on the main thread, with `ml2rec_frame_input`. `ERR_IO` once a write to the file has failed; `ERR_NO_SPACE` once free storage fell under 128 MiB (read every 5 s): stop the session then. |
 | Events | `ml2rec_session_mark`, `_begin_span`, `_end_span`, `_note_state` | Any thread. A name of at most 256 bytes, a JSON payload of at most 65536 bytes, a time within a second of now and not before the start (0 for now). `ERR_FULL` when 64 MiB of events wait for the storage, or a span begins while 4096 are open. |
 | Pauses | `ml2rec_session_pause`, `_resume` | From the app's pause and resume. `_resume` gives how long the device slept, 0 without a sleep. |
 | Video input (host tests and custom sources) | `ml2rec_video_submit_frame`, `ml2rec_video_write_encoded` | For callers that bring their own frames: a video stream configured with `"source": "buffer"` or `"encoded"`. The Unity package does not use them; the core's host tests and its synthetic test recording do. |

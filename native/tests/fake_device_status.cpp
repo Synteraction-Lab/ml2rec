@@ -12,6 +12,8 @@ namespace fake_device_status {
 std::atomic<int> reads{0};
 std::atomic<int32_t> thermalStatus{1};
 std::atomic<int64_t> freeStorageOverride{kUseRealFreeStorage};
+std::atomic<int> overrideFromRead{0};
+std::atomic<int> freeStorageReads{0};
 
 }  // namespace fake_device_status
 
@@ -42,7 +44,9 @@ DeviceStatus readDeviceStatus() {
 
 int64_t freeStorageBytes(const char* path) {
   const int64_t forced = fake_device_status::freeStorageOverride.load();
-  if (forced != fake_device_status::kUseRealFreeStorage) return forced;
+  const bool overridden =
+      fake_device_status::freeStorageReads++ >= fake_device_status::overrideFromRead;
+  if (forced != fake_device_status::kUseRealFreeStorage && overridden) return forced;
   if (path == nullptr || path[0] == '\0') return -1;
   const int64_t direct = statvfsFreeBytes(path);
   if (direct >= 0) return direct;

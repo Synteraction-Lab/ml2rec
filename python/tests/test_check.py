@@ -1076,6 +1076,22 @@ def test_a_recording_that_a_sleep_ended_warns_and_is_whole(synthetic, monkeypatc
     assert not any(m.startswith("FAIL") for m in found.messages)
 
 
+def test_a_recording_that_storage_ended_warns_and_is_whole(synthetic, monkeypatch):
+    def ran_out(t):
+        reasons = np.asarray(t["end_reason"]).copy()
+        reasons[-1] = 3
+        return {**t, "end_reason": reasons}
+
+    with_table(monkeypatch, "stats", ran_out)
+    end = Recording(synthetic).span_ns[1]
+    with_events(monkeypatch, [(end, 4, "storage_low", '{"free_bytes": 67108864}')])
+    found = check(synthetic)  # the added event alone makes the counts disagree, so no status here
+    assert Recording(synthetic).end_reason == "storage_low"
+    assert "WARN: ended because free storage ran out (64 MiB left); the file is whole" in (
+        found.messages
+    )
+
+
 @pytest.mark.parametrize("in_the_pause", [True, False])
 def test_imu_samples_missing_in_a_pause_are_an_expected_gap(synthetic, monkeypatch, in_the_pause):
     """The IMU's gaps are measured in MLTime, here 8 s ahead of the recording's clock, which the

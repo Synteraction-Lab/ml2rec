@@ -52,8 +52,9 @@ namespace Ml2Rec
         int leases;
         bool destroyWhenReturned;
         SleepEnd? sleepEnd;  // under leaseLock
+        FaultEnd? faultEnd;  // under leaseLock
 
-        /// <summary>True from Start until a stop, a discard, or a sleep that ends the file.</summary>
+        /// <summary>True from Start until a stop, a discard, or a sleep or a fault that ends the file.</summary>
         public bool IsRunning => running;
 
         /// <summary>
@@ -287,8 +288,31 @@ namespace Ml2Rec
             input.GcAllocatedBytes = HeapBytes();
             // Last, so that it is as close as possible to the core's CLOCK_MONOTONIC read.
             input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
-            if (native.WriteFrame(&input) == (int)Status.IO) FileFailed = true;
+            int status = native.WriteFrame(&input);
+            if (status == (int)Status.IO) FileFailed = true;
+            else if (status == (int)Status.NoSpace) EndByFault("storage_low");
             lastCaptureTicks = Stopwatch.GetTimestamp() - start;
+        }
+
+        // The core has stopped capture: the file is closed here, as by a stop, and session.json says why it ended.
+        void EndByFault(string fault)
+        {
+            lock (lifecycle)
+            {
+                if (!running) return;
+                running = false;
+                startedNative = false;
+                paused = false;
+                UnityEngine.Debug.LogWarning("ml2rec: free storage ran out; the recording ends");
+                stopping = Task.Run(() =>
+                {
+                    int status = native.Stop();
+                    bool closed = status == (int)Status.Ok && !FileFailed;
+                    folder?.Write(closed ? "ended_by_fault" : "failed", StreamsInfo(), fault: fault);
+                    lock (leaseLock) faultEnd = new FaultEnd(fault, closed);
+                    Check(status, "stop after a fault");
+                });
+            }
         }
 
         /// <summary>
@@ -490,6 +514,18 @@ namespace Ml2Rec
                 end = sleepEnd ?? default;
                 bool taken = sleepEnd.HasValue;
                 sleepEnd = null;
+                return taken;
+            }
+        }
+
+        /// <summary>How a fault ended the recording, once its file is closed; once. RecorderDriver raises Faulted with it.</summary>
+        internal bool TakeFaultEnd(out FaultEnd end)
+        {
+            lock (leaseLock)
+            {
+                end = faultEnd ?? default;
+                bool taken = faultEnd.HasValue;
+                faultEnd = null;
                 return taken;
             }
         }
@@ -866,6 +902,21 @@ namespace Ml2Rec
             AsleepS = asleepS;
             Closed = closed;
             Resumed = resumed;
+        }
+    }
+
+    /// <summary>How a fault ended a recording.</summary>
+    public readonly struct FaultEnd
+    {
+        /// <summary>What ended it: "storage_low", free storage under 128 MiB. The events stream says the same.</summary>
+        public string Reason { get; }
+        /// <summary>Whether the file was closed cleanly. It says what ended it, and so does session.json.</summary>
+        public bool Closed { get; }
+
+        internal FaultEnd(string reason, bool closed)
+        {
+            Reason = reason;
+            Closed = closed;
         }
     }
 }

@@ -36,4 +36,4 @@ TEST(Abi, LiveFrameOffsets) {
   EXPECT_EQ(offsetof(ml2rec_live_frame, t_world_camera_qxyzw), 240u);
 }
 
-TEST(Abi, VersionIsNine) { EXPECT_EQ(ml2rec_abi_version(), 9u); }
+TEST(Abi, VersionIsTen) { EXPECT_EQ(ml2rec_abi_version(), 10u); }

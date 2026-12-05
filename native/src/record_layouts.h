@@ -262,7 +262,7 @@ struct StatsConfig : public vrs::AutoDataLayout {
 };
 
 // Why a recording ended, in its last stats record.
-enum class EndReason : uint8_t { kNone = 0, kStopped = 1, kSleep = 2 };
+enum class EndReason : uint8_t { kNone = 0, kStopped = 1, kSleep = 2, kStorageLow = 3 };
 
 struct Stats : public vrs::AutoDataLayout {
   static constexpr uint32_t kVersion = 3;

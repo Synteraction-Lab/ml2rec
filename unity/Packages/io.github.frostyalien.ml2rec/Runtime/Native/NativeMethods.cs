@@ -58,7 +58,7 @@ namespace Ml2Rec.Native
         /// <summary>Compares every mirrored struct's size with the native library's. Returns the first mismatch, or null.</summary>
         public static string CheckAbi()
         {
-            if (ml2rec_abi_version() != 9) return $"ABI version {ml2rec_abi_version()}, expected 9";
+            if (ml2rec_abi_version() != 10) return $"ABI version {ml2rec_abi_version()}, expected 10";
             (uint id, int size, string name)[] checks =
             {
                 (4, sizeof(FrameInput), nameof(FrameInput)),

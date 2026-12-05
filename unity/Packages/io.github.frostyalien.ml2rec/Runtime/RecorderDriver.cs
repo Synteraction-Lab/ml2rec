@@ -31,6 +31,12 @@ namespace Ml2Rec
         /// </summary>
         public event Action<SleepEnd> EndedBySleep;
 
+        /// <summary>
+        /// A fault ended the recording: free storage fell under 128 MiB. The core stopped capture at once; the
+        /// recorder has stopped, its file is closed, and session.json says "ended_by_fault". On the main thread.
+        /// </summary>
+        public event Action<FaultEnd> Faulted;
+
         /// <summary>The platform signalled low memory; the recorder also records a "low_memory" state event.</summary>
         public event Action LowMemory;
 
@@ -54,6 +60,7 @@ namespace Ml2Rec
                 nextCheck = 0;
             }
             if (Recorder.TakeSleepEnd(out SleepEnd end)) EndedBySleep?.Invoke(end);
+            if (Recorder.TakeFaultEnd(out FaultEnd fault)) Faulted?.Invoke(fault);
             Recorder.WriteFrame();
             if (GazeArrived != null && Recorder.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
             {

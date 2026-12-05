@@ -645,6 +645,11 @@ def check(
         after = f" after {slept[-1]:.1f} s asleep" if slept else ""
         messages.append(f"WARN: ended by a sleep of the device{after}; the file is whole")
         status = max(status, "WARN", key=LEVELS.index)
+    elif rec.end_reason == "storage_low":
+        low = [e.payload["free_bytes"] for e in recorder_events(rec) if e.name == "storage_low"]
+        left = f" ({low[-1] / 2**20:.0f} MiB left)" if low else ""
+        messages.append(f"WARN: ended because free storage ran out{left}; the file is whole")
+        status = max(status, "WARN", key=LEVELS.index)
     for what, said in (("pause", "paused"), ("focus_lost", "out of focus")):
         gaps = [g for g in app_gaps(rec) if g.what == what]
         if gaps:

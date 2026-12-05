@@ -24,6 +24,8 @@ namespace Ml2Rec
         Internal = -6,
         /// <summary>No room: what was offered is dropped and counted in its stream's stats.</summary>
         Full = -7,
+        /// <summary>Free storage ran out: capture has stopped, and the recording ends.</summary>
+        NoSpace = -8,
     }
 
     /// <summary>Where a stream is, in StreamStats.State.</summary>

@@ -36,6 +36,16 @@ struct Rows : vrs::RecordFormatStreamPlayer {
   }
 };
 
+struct EndReasons : vrs::RecordFormatStreamPlayer {
+  std::vector<int> all;
+  bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+    if (r.recordType == vrs::Record::Type::DATA) {
+      all.push_back(dl.findDataPieceValue<uint8_t>("end_reason")->get());
+    }
+    return true;
+  }
+};
+
 class DeviceStatusTest : public XrRecording {};
 
 TEST_F(DeviceStatusTest, IsReadAtTheStartAndEveryFiveSeconds) {
@@ -150,7 +160,7 @@ TEST_F(DeviceStatusTest, ThermalStatusIsJournalledAndNeverStopsCapture) {
   EXPECT_EQ(fake_video::violations(), 0);
 }
 
-TEST_F(DeviceStatusTest, LowStorageWarnsAndStopsProducersBeforeDiskFills) {
+TEST_F(DeviceStatusTest, LowStorageWarnsThenEndsTheRecordingBeforeTheDiskFills) {
   const fake_device_status::Reset reset;
   create(test_config::Config().stream("device_status").stream("events").xr(test_config::kHeadPose));
   ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
@@ -164,11 +174,12 @@ TEST_F(DeviceStatusTest, LowStorageWarnsAndStopsProducersBeforeDiskFills) {
   ml2rec_frame_input in{};
   EXPECT_EQ(ml2rec_session_write_frame(s_, &in), ML2REC_OK);
 
-  // 64 MiB (< 128 MiB stop): alerts, stops producers, writeFrame returns ERR_IO.
+  // 64 MiB (< 128 MiB stop): alerts, stops producers, and writeFrame tells the app to stop. The
+  // streams did not fail: the recording ended.
   fake_device_status::freeStorageOverride = 64LL << 20;
   clock_.advanceMs(5000);
-  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_FAILED);
-  EXPECT_EQ(ml2rec_session_write_frame(s_, &in), ML2REC_ERR_IO);
+  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_RUNNING);
+  EXPECT_EQ(ml2rec_session_write_frame(s_, &in), ML2REC_ERR_NO_SPACE);
   // Let fault stop thread finish stopping sampler before checking silence.
   for (int i = 0; i < 100; ++i) {
     const uint64_t a = stats("head_pose").frames_in;
@@ -180,12 +191,45 @@ TEST_F(DeviceStatusTest, LowStorageWarnsAndStopsProducersBeforeDiskFills) {
   clock_.advanceMs(500);
   EXPECT_EQ(stats("head_pose").frames_in, headBefore);
 
-  // File still closes cleanly because producers stopped before ENOSPC.
+  // File still closes cleanly because producers stopped before ENOSPC, and says why it ended.
   stop();
   const RecorderEvents events = read<RecorderEvents>("events");
   ASSERT_EQ(events.all.size(), 2u);
   EXPECT_EQ(events.all[0].first, "storage_low_warning");
   EXPECT_EQ(events.all[1].first, "storage_low");
+  const EndReasons ends = read<EndReasons>("stats");
+  ASSERT_FALSE(ends.all.empty());
+  EXPECT_EQ(ends.all.back(), 3);  // storage ran low, not the app's stop
+}
+
+TEST_F(DeviceStatusTest, TooLittleStorageAtTheFirstReadEndsTheRecordingWithItsProducersStopped) {
+  const fake_device_status::Reset reset;
+  create(test_config::Config().stream("device_status").xr(test_config::kHeadPose));
+  // The start's own check passes; the first read, at the start, finds 64 MiB.
+  fake_device_status::freeStorageReads = 0;
+  fake_device_status::overrideFromRead = 1;
+  fake_device_status::freeStorageOverride = 64LL << 20;
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  ml2rec_frame_input in{};  // the first tick comes without the clock: no thread waits for it
+  for (int i = 0; i < 1000 && ml2rec_session_write_frame(s_, &in) != ML2REC_ERR_NO_SPACE; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  ASSERT_EQ(ml2rec_session_write_frame(s_, &in), ML2REC_ERR_NO_SPACE);
+  // The producers stopped after they started, not before: none runs on.
+  for (int i = 0; i < 100; ++i) {
+    const uint64_t a = stats("head_pose").frames_in;
+    clock_.advanceMs(50);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (stats("head_pose").frames_in == a) break;
+  }
+  const uint64_t before = stats("head_pose").frames_in;
+  clock_.advanceMs(1000);
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  EXPECT_EQ(stats("head_pose").frames_in, before);
+  stop();
+  const EndReasons ends = read<EndReasons>("stats");
+  ASSERT_FALSE(ends.all.empty());
+  EXPECT_EQ(ends.all.back(), 3);
 }
 
 }  // namespace

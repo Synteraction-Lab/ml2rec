@@ -41,7 +41,7 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `Task DiscardAsync()` | Stops and deletes the recording, with its folder; after a stop, waits for it, then deletes. |
 | `void Dispose()` | Stops, waits for calls on other threads, and frees the session, or lets the last live frame returned free it. |
 
-`Status` (`Ok`, `InvalidArg`, `State`, `IO`, `Unsupported`, `Device`, `Internal`, `Full`) mirrors the
+`Status` (`Ok`, `InvalidArg`, `State`, `IO`, `Unsupported`, `Device`, `Internal`, `Full`, `NoSpace`) mirrors the
 C ABI's status codes ([C ABI](c.md)).
 
 ## RecorderDriver
@@ -54,13 +54,14 @@ still puts it to sleep), and stops the recording when the app quits: `Stop` in i
 
 `Recorder` may be set to the next recording's recorder, or to null, at any time. A stopped or disposed
 recorder left in it is safe: the driver does nothing with it. Destroying the driver does not stop the
-recording. All three events come on the main thread, from the driver's `Update`.
+recording. Its events come on the main thread, from the driver's `Update`.
 
 | Event | When |
 |---|---|
 | `GazeArrived(GazeSample)` | A new gaze sample, at most once per frame: the newest. |
 | `StreamChanged(string label, StreamState before, StreamState now)` | A stream's state changed. Checked once a second. |
 | `EndedBySleep(SleepEnd)` | A sleep of the headset ended the file, after the resume. `SleepEnd` has `AsleepS`, `Closed` (the file closed cleanly) and `Resumed` (the recording goes on in the next file). Without `Resumed` the recorder has stopped: dispose it. With it, span ids start again in the next file, so spans begun before cannot be ended there. |
+| `Faulted(FaultEnd)` | Free storage fell under 128 MiB, so the recording ended. The core stopped capture at once; the recorder stopped at the next frame and closed the file. `FaultEnd` has `Reason` (`storage_low`) and `Closed` (the file closed cleanly). `session.json` says `ended_by_fault`. Dispose the recorder. |
 
 ## Configuration
 

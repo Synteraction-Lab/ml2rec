@@ -246,6 +246,12 @@ int Session::startStreams(const std::string& path) {
       },
       autoWriteDelayS_);
   state_ = State::kRunning;
+  sampler_.start();
+  sensors_.start();
+  gate_.open();
+  inputGate_.open();
+  // Last: its first tick reads the device status, and a fault stop then must find the producers
+  // started.
   housekeeping_ = std::thread([this] {
     guardThread("housekeeping", [this] { housekeeping(); },
                 [this] {
@@ -256,10 +262,6 @@ int Session::startStreams(const std::string& path) {
                   }
                 });
   });
-  sampler_.start();
-  sensors_.start();
-  gate_.open();
-  inputGate_.open();
   return result;
 }
 
@@ -338,9 +340,8 @@ void Session::onDeviceStatus(int32_t thermalStatus, int64_t freeBytes) {
                       static_cast<long long>(freeBytes));
         events_->recorder("storage_low", payload);
       }
-      for (auto& s : streams_) {
-        s->fail();
-      }
+      // The recording ends here: capture stops now, and the stop that the app makes next closes the
+      // file, whose end reason says why. The streams did not fail.
       triggerFaultStop();
     }
   } else if (freeBytes >= 0 && freeBytes < kLowStorageWarnBytes) {
@@ -423,8 +424,11 @@ int Session::end(layout::EndReason reason) {
 
   // After a sleep the file is closed at once: ML2's mixed reality camera then took 7.9 s to close.
   closeBoundNs_ = reason == layout::EndReason::kSleep ? 0 : kCameraCloseBoundNs;
-  if (stats_ != nullptr) stats_->setEndReason(reason);
   stopStreams();
+  // Housekeeping has ended: a storage fault, which ended the recording before this stop, is known.
+  if (stats_ != nullptr) {
+    stats_->setEndReason(storageLow_ ? layout::EndReason::kStorageLow : reason);
+  }
   tick(Ticked::When::kEnd);
   finishStreams();
 
@@ -581,7 +585,7 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
   }
   const CallGate::Pass inputPass(inputGate_);
   if (!inputPass) {
-    return fileFailed_ || storageLow_ ? ML2REC_ERR_IO : ML2REC_OK;
+    return frameStatus();
   }
   int64_t displayXr = 0, displayTNs = 0;
   XrReader::get().predictedDisplayTime(&displayXr, &displayTNs);
@@ -591,7 +595,11 @@ int Session::writeFrame(const ml2rec_frame_input& in) {
     f->onFrame(frame);
   }
   lastWriteFrameMs_ = static_cast<float>(monotonicNs() - start) * 1e-6f;
-  return fileFailed_ || storageLow_ ? ML2REC_ERR_IO : ML2REC_OK;
+  return frameStatus();
+}
+
+int Session::frameStatus() const {
+  return storageLow_ ? ML2REC_ERR_NO_SPACE : fileFailed_ ? ML2REC_ERR_IO : ML2REC_OK;
 }
 
 template <typename Write>
