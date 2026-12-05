@@ -132,9 +132,9 @@ namespace Ml2Rec.Samples
 
         /// <summary>
         /// How a finished recording went, from its streams' counters at its end: red when the file could not be written to
-        /// its end or a stream failed; orange when a stream never started (Late or Waiting) or dropped more than now and
-        /// then over the whole recording (Dropping); else green, with how many samples were dropped in all. Names the
-        /// worst, and how many more had problems.
+        /// its end or a stream failed; orange when a stream never started (Late or Waiting with no frames written) or dropped
+        /// more than now and then over the whole recording (Dropping); else green, with how many samples were dropped in all.
+        /// Names the worst, and how many more had problems.
         /// </summary>
         public static Problem Verdict(IReadOnlyList<string> labels, IReadOnlyList<StreamStats> stats, bool fileFailed)
         {
@@ -151,7 +151,7 @@ namespace Ml2Rec.Samples
                 {
                     if (failed++ == 0) worstFailed = i;
                 }
-                else if (s.State == StreamState.Late || s.State == StreamState.Waiting)
+                else if ((s.State == StreamState.Late || s.State == StreamState.Waiting) && s.FramesWritten == 0)
                 {
                     if (unstarted++ == 0) worstUnstarted = i;
                 }

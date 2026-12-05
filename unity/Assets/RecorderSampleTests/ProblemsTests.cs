@@ -220,5 +220,17 @@ namespace Ml2Rec.Samples.Tests
             Assert.AreEqual(Lamp.Red, withFail.Lamp);
             Assert.AreEqual("rgb_mr failed, and 1 more stream had problems", withFail.Text);
         }
+
+        [Test]
+        public void AReopenedStreamWaitingWithWrittenFramesIsNotCalledUnstarted()
+        {
+            Problem ok = Problems.Verdict(Labels, new[] { Ended(1800, 0, StreamState.Waiting), Ended(1800), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Green, ok.Lamp);
+            Assert.AreEqual("3 streams OK, none dropped", ok.Text);
+
+            Problem dropping = Problems.Verdict(Labels, new[] { Ended(1746, 54, StreamState.Waiting), Ended(1800), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Orange, dropping.Lamp);
+            Assert.AreEqual("rgb_mr dropped 3% of its samples", dropping.Text);
+        }
     }
 }
