@@ -120,11 +120,12 @@ ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, co
  * frames, ml2rec_video_submit_frame) or "encoded" (encoded frames, ml2rec_video_write_encoded). */
 ML2REC_API int32_t ml2rec_session_configure(ml2rec_session* s, const char* json);
 
-/* Opens the file and starts the streams. One recording at a time: ERR_STATE, with no file, until
- * ml2rec_session_stop of another session has returned; the call may then be made again. ERR_UNSUPPORTED
- * (the session keeps running) if the device lacks what a stream needs. Cameras open in the background: one
- * that cannot be opened, like a sensor that cannot be started or breaks later, shows as
- * ML2REC_STREAM_FAILED in its stats, not in the return value. */
+/* Opens the file and starts the streams. ERR_INVALID_ARG, with no file, without the tags
+ * `consent` (obtained or not_required) and `protocol_id`. One recording at a time: ERR_STATE, with
+ * no file, until ml2rec_session_stop of another session has returned; the call may then be made
+ * again. ERR_UNSUPPORTED (the session keeps running) if the device lacks what a stream needs.
+ * Cameras open in the background: one that cannot be opened, like a sensor that cannot be started
+ * or breaks later, shows as ML2REC_STREAM_FAILED in its stats, not in the return value. */
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path);
 /* Stops the streams and closes the file. Takes most of a second with cameras, and waits at most 2 s
  * for them to close: a camera still closing then goes on closing in the background, the events

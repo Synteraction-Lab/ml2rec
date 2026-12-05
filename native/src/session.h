@@ -63,6 +63,10 @@ class Session {
   ~Session();
 
   int setTag(const std::string& key, const std::string& value);
+  // Throws std::invalid_argument unless the tags say whether the people recorded agreed
+  // (`consent`: obtained or not_required) and under which protocol (`protocol_id`): the C API's
+  // start needs them.
+  void requireConsent();
   // Makes the streams. Throws std::invalid_argument, and may then be called again.
   int configure(const char* json);
   // Throws AlreadyRecording, and may then be called again later.

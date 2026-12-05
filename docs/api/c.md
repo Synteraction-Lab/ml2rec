@@ -26,7 +26,8 @@ together.
 ```c
 ml2rec_session* s;
 ml2rec_session_create(&s);
-ml2rec_session_set_tag(s, "protocol_id", "p01");          /* any tags, before start */
+ml2rec_session_set_tag(s, "consent", "obtained");          /* or "not_required": needed */
+ml2rec_session_set_tag(s, "protocol_id", "p01");          /* needed; any other tags too */
 ml2rec_session_configure(s, resolved_config_json);         /* once */
 ml2rec_session_start(s, "/path/recording.vrs");
 /* once per app frame, on the main thread: */
@@ -36,6 +37,8 @@ ml2rec_session_stop(s);                                    /* or ml2rec_session_
 ml2rec_session_destroy(s);
 ```
 
+- A start needs the tags `consent` (`obtained` or `not_required`) and `protocol_id`: without them it
+  is `ERR_INVALID_ARG`. The library never assumes consent.
 - A session records one file. One recording runs at a time: a second start gives `ERR_STATE` until
   the first one's file is closed, when its stop has returned, or after `ERR_CLOSING`, when its close
   has ended.

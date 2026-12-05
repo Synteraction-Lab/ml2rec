@@ -85,6 +85,21 @@ Session::EndRecording::~EndRecording() {
   }
 }
 
+void Session::requireConsent() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (state_ != State::kConfigured) return;  // the start says ERR_STATE
+  const auto consent = tags_.find("consent");
+  const auto protocol = tags_.find("protocol_id");
+  if (consent == tags_.end() ||
+      (consent->second != "obtained" && consent->second != "not_required")) {
+    throw std::invalid_argument(
+        "the tag consent is needed, obtained or not_required: the library never assumes consent");
+  }
+  if (protocol == tags_.end() || protocol->second.empty()) {
+    throw std::invalid_argument("the tag protocol_id is needed");
+  }
+}
+
 int Session::setTag(const std::string& key, const std::string& value) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (state_ != State::kNew && state_ != State::kConfigured) {

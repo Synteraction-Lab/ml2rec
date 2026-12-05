@@ -189,7 +189,10 @@ ML2REC_API int32_t ml2rec_session_configure(ml2rec_session* s, const char* json)
 
 ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* path) {
   if (s == nullptr || path == nullptr) return ML2REC_ERR_INVALID_ARG;
-  return guarded("session_start", s, [&] { return s->impl.start(path); });
+  return guarded("session_start", s, [&] {
+    s->impl.requireConsent();
+    return s->impl.start(path);
+  });
 }
 
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s) {

@@ -57,7 +57,14 @@ class Config {
                                                std::to_string(liveInterval)));
   }
   std::string json() const { return "{\"version\": 1, \"streams\": {" + streams_ + "}}"; }
-  int32_t apply(ml2rec_session* s) const { return ml2rec_session_configure(s, json().c_str()); }
+  // Also tags the session with the consent that every start needs.
+  int32_t apply(ml2rec_session* s) const {
+    if (ml2rec_session_set_tag(s, "consent", "not_required") != ML2REC_OK ||
+        ml2rec_session_set_tag(s, "protocol_id", "test") != ML2REC_OK) {
+      return ML2REC_ERR_STATE;
+    }
+    return ml2rec_session_configure(s, json().c_str());
+  }
 
  private:
   std::string streams_ =
