@@ -201,8 +201,8 @@ ML2REC_API int32_t ml2rec_session_pause(ml2rec_session* s);
 /* The app resumed. *out_asleep_ns is how long the device slept since the pause, from the jump of
  * CLOCK_BOOTTIME against CLOCK_MONOTONIC, or 0 if it did not (a jump under 0.1 s). The event
  * `resume` (with the payload {"asleep_s": ...} after a sleep) and a time pair of every clock but
- * Unity's are written, and every video asks its encoder for a keyframe. Without a sleep, a camera
- * lost during the pause is reopened in the background, and its stream waits for frames again.
+ * Unity's are written. Without a sleep, every video asks its encoder for a keyframe, and a camera
+ * lost during the pause is reopened in the background, with its stream waiting for frames again.
  * Nothing happens without a pause before. ERR_STATE when not recording. */
 ML2REC_API int32_t ml2rec_session_resume(ml2rec_session* s, int64_t* out_asleep_ns);
 
@@ -269,8 +269,8 @@ typedef enum ml2rec_stream_state {
                                  a camera lost during a pause, which the resume reopens */
   ML2REC_STREAM_LOST = 3,     /* gave samples, but none for about 2 s or more; may come back */
   ML2REC_STREAM_WAITING = 4,  /* started, no sample yet */
-  ML2REC_STREAM_LATE = 5,     /* started, and still no sample 5 s after the start for a camera, 2 s
-                                 for the rest, as without a permission or with a device in use:
+  ML2REC_STREAM_LATE = 5,     /* started, and still no sample 5 s after the start for a video stream,
+                                 2 s for the rest, as without a permission or with a device in use:
                                  the events stream says first_sample_late; may still come */
 } ml2rec_stream_state;
 

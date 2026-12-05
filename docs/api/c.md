@@ -17,7 +17,7 @@ together.
   the close goes on in the background, and `ml2rec_session_wait_closed` waits for its result.
 - Times are `int64_t` nanoseconds on CLOCK_MONOTONIC unless a name says otherwise.
 - Poses, positions and directions are in OpenXR's axes: x right, y up, z backwards.
-- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 11) and
+- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 12) and
   `ml2rec_struct_size(id)` let a mirror check its layout at start-up.
 - The library exports only `ml2rec_*` functions.
 
@@ -49,7 +49,9 @@ ml2rec_session_destroy(s);
   session keeps running. Cameras open in the background, so a camera that fails shows as
   `ML2REC_STREAM_FAILED` in its stats, not in the return value.
 - `ml2rec_session_stop` takes most of a second with cameras, and waits at most 2 s for them. It may
-  run on any thread. `ERR_IO` if a write or a sync of the file failed.
+  run on any thread. It waits at most 10 s for the file to close, returning `ERR_CLOSING` if still
+  closing (`ml2rec_session_wait_closed` waits for the close's result), or `ERR_IO` if a write or a
+  sync of the file failed.
 - `ml2rec_session_discard` deletes every part of the file, also after a stop.
 - `ml2rec_session_destroy` stops first if needed. No other call on the session may run during it or
   after it.
@@ -79,7 +81,7 @@ ml2rec_session_destroy(s);
 |---|---|
 | `ML2REC_STREAM_IDLE` | not started, or stopped without a problem |
 | `ML2REC_STREAM_WAITING` | started, no sample yet |
-| `ML2REC_STREAM_LATE` | started, and still no sample 5 s after the start for a camera, 2 s for the rest, as with a device in use; the events stream says `first_sample_late`, and the first sample may still come. Streams the app or the recorder writes itself are never late |
+| `ML2REC_STREAM_LATE` | started, and still no sample 5 s after the start for a video stream (including caller-fed `buffer` and `encoded`), 2 s for the rest, as with a device in use; the events stream says `first_sample_late`, and the first sample may still come. Streams the recorder writes itself (`events`, `stats`, `device_status`, `calibration`, `world_space`, `time_*`) and `unity_frame` are never late |
 | `ML2REC_STREAM_RUNNING` | giving samples |
 | `ML2REC_STREAM_LOST` | gave samples, but none for about 2 s or more; may come back |
 | `ML2REC_STREAM_FAILED` | did not start, or its camera or encoder failed; stays so, but for a camera lost during a pause, which the resume reopens |

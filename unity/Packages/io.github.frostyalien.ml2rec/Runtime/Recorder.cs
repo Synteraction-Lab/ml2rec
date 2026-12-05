@@ -1005,7 +1005,7 @@ namespace Ml2Rec
         }
 
         // For RecorderDriver at quit: stops whatever records, a sleep's next file too, and waits, but not for a file still
-        // closing past the core's bound: session.json then stays at "closing". Throws only if this stop fails.
+        // closing past the core's bound: session.json may then stay at "recording" or "closing". Throws only if this stop fails.
         internal void StopForQuit()
         {
             bool active;

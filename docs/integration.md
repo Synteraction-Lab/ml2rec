@@ -159,12 +159,12 @@ The recorder runs on the headset only: in the Editor `new Recorder()` throws
 driver can stay: set its `Recorder` field to the next recorder, or to null. A stopped or disposed
 recorder is safe to leave in it, as the driver then does nothing with it. Destroying the driver does
 not stop the recording, but the app's frames, pauses and sleeps then go unseen: stop first. When one driver serves
-several recordings, `StreamChanged`'s first `before` for a new recording is the last state the driver
-saw in the one before.
+several recordings, it resets its per-stream state for the new recorder, so `StreamChanged` begins
+from `Idle`.
 
 **Quit.** In `OnApplicationQuit` the driver calls `Stop`, which blocks for most of a second when cameras
 run; it does not dispose the recorder. On a stalled disk it waits at most 10 s for the file to close, and
-`session.json` then stays at `closing`. Unity does not order `OnApplicationQuit` across components, so to
+`session.json` can then stay at `recording` or `closing`. Unity does not order `OnApplicationQuit` across components, so to
 end your spans first, end them and stop the recorder in your own `OnApplicationQuit`: the driver then
 finds it stopped. A span still open at the stop stays open in the file (`ml2rec.events.spans` gives it no
 end). Disposing the recorder afterwards, in `OnDestroy` for example, is fine. When Android kills the
@@ -316,8 +316,8 @@ for (int i = 0; i < recorder.StreamCount; ++i) {
 recorder.TryGetHealth(out Health health);  // how far the file's writer is behind
 ```
 
-A stream is `Waiting` until its first sample, `Late` if it has none 5 s after the start (a camera) or
-2 s (the rest), `Lost` if samples stop for about 2 s, and `Failed` if it cannot come back in this
+A stream is `Waiting` until its first sample, `Late` if it has none 5 s after the start (a video stream) or
+2 s (the rest; streams the recorder writes itself and `unity_frame` are never late), `Lost` if samples stop for about 2 s, and `Failed` if it cannot come back in this
 recording. `RecorderDriver.StreamChanged` tells each change.
 
 The driver also tells when the headset is hot and when Android is low on memory. Neither stops the

@@ -52,7 +52,7 @@ The versions in use are Unity 6000.0.37f1, Magic Leap SDK 2.6.0 (the last releas
 | Scene mesh with per-vertex confidence | `MagicLeapMeshingFeature` | incremental | none | SPATIAL_MAPPING |
 | Markers (ArUco, AprilTag, QR) with 6DoF pose | `MagicLeapMarkerUnderstandingFeature` | 30 fps | XrTime | MARKER_TRACKING |
 | Localization map, spatial anchors | `MagicLeapLocalizationMapFeature`, `MagicLeapSpatialAnchorsFeature` | events | XrTime | SPACE_MANAGER, SPATIAL_ANCHOR |
-| Device status: battery, temperature, free storage, dimmer value | `MLPowerManager`, Android, `XR_ML_global_dimmer` | 1 Hz and on change | MONOTONIC | — |
+| Device status: battery, temperature, free storage, dimmer value | `MLPowerManager`, Android, `XR_ML_global_dimmer` | every 5 s | MONOTONIC | — |
 | App state: Unity frame timing, pause, focus, headset removal | Unity, OpenXR session state | per frame and events | MONOTONIC | — |
 
 **ML2 cannot give:**
@@ -126,7 +126,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
    - Which fields are measured, derived, constant or not produced is in the measured table for SDK 2.6.0 (`docs/measurements/device-feasibility.md`), not in the file; a `units_unverified` stream tag lists the fields whose units the SDK does not document.
    - Thresholds are applied offline, never at capture.
 9. **Fail loudly.**
-   - Each stream reports its state: waiting for its first sample, running, lost (no sample for 2 s) or failed. A start check that refuses to start without a permission or a first sample is not built; `ml2rec check` fails a stream that recorded nothing.
+   - Each stream reports its state: waiting for its first sample, late (5 s for video, 2 s for the rest, with a `first_sample_late` event; streams the recorder writes itself and `unity_frame` are exempt), running, lost (no sample for 2 s) or failed. Start refuses missing consent, missing permissions, under 256 MiB of free storage, or a configuration over the encoder budget; `ml2rec check` fails a stream that recorded nothing.
    - Live counters (rate, gaps, drops, the writer's backlog) are exposed to the app and written to the `stats` stream; duplicates are counted offline by `ml2rec check`. The sample app shows them as a green, orange or red light per stream (Aria Studio does the same).
    - A stream that goes silent raises a warning; it is never quietly empty.
    - The offline health check is part of the core (section 4.4).
@@ -134,7 +134,7 @@ ml2rec is a refactor and expansion of earlier internal ML2 capture code, moved i
    - VRS's background writer flushes records older than a cutoff about 2 s behind now, so late camera frames still land in order. Writes use a 128 KiB stdio buffer flushed at least once a second so a process kill (`SIGKILL`) loses at most about 3 s (the 2 s cutoff plus up to 1 s buffered), while `fsync` runs every 10 s (followed by `POSIX_FADV_DONTNEED` to keep page cache bounded) and on part rollover and stop, leaving at most about a 12 s sudden power-loss window.
    - File tags are written at start, and a JSON sidecar is finalised at stop.
    - A pause or a loss of focus is a gap in the same file, not the end of the session: the time pairs are written at both ends, every video starts again with a keyframe, and a camera lost meanwhile is reopened. Taking the headset off while it stays awake is no gap: every stream goes on, and the calibration stream records the fit. A sleep of the headset ends the file, at once and without waiting for the cameras, and the file and `session.json` say so; with the session option `resume_after_sleep` the recording goes on in the next file of the folder (decision 16).
-   - A stop waits at most 2 s for the cameras to close: after a sleep the mixed reality camera took 7.9 s. They close one after the other, CV first: closed side by side, the mixed reality camera took 2 s or more, against 0.25 s after CV. One still closing is noted in the events stream, and the next camera to open waits for it.
+   - A stop waits at most 2 s for the cameras to close: after a sleep the mixed reality camera took 7.9 s. They close one after the other, CV first: closed side by side, the mixed reality camera took 2 s or more, against 0.25 s after CV. One still closing is noted in the events stream, and the next camera to open waits for it. File close waits at most 10 s on a stalled disk (`ML2REC_ERR_CLOSING`, `session.json` set to `closing` if writable), while the close finishes in the background.
    - After a crash, VRS rebuilds the missing index by scanning and reports a truncated last record. VRS's auto-chunking splits files every N GB.
    - `DiscardAsync()` deletes the recording, in progress or stopped. It is the counterpart of Aria's privacy switch.
 
@@ -145,7 +145,7 @@ As built, in the namespace `Ml2Rec` (`docs/api/csharp.md`):
 | Component | Job |
 |---|---|
 | `Recorder` | One recording: consent, tags, configuration, start (into a session folder or a path), stop, discard; events; live gaze and frames; stream stats and the writer's health. After a sleep with `resume_after_sleep`, the next file of the folder |
-| `RecorderDriver` | The `MonoBehaviour` that calls `Recorder.WriteFrame` once per frame, passes on pauses, resumes and focus changes, keeps the headset awake while recording, and stops at quit; raises `GazeArrived`, `StreamChanged` and `EndedBySleep` |
+| `RecorderDriver` | The `MonoBehaviour` that calls `Recorder.WriteFrame` once per frame, passes on pauses, resumes and focus changes, keeps the headset awake while recording, and stops at quit; raises `GazeArrived`, `StreamChanged`, `EndedBySleep`, `Faulted`, `ThermalAlert` and `LowMemory` |
 | `RecordingConfig`, `ResolvedConfig`, `RecordingConfigAsset`, resolver | Presets, the builder, JSON and the Inspector asset; what a config records, checked against the registry (section 4.6) |
 | `Ml2RecFeature` | The OpenXR feature that hands the runtime to the native core and asks for the extensions it needs |
 | `Clock`, `WorldSpace`, `Coordinates`, `Permissions` | The recording's clock and the predicted display time; Unity positions into `world`; Unity and OpenXR axes; runtime permissions |
@@ -154,7 +154,7 @@ As built, in the namespace `Ml2Rec` (`docs/api/csharp.md`):
 | Live access | `TryGetLatestGaze` (a struct copy with no allocation), the `GazeArrived` event, and `TryGetGazeAt(t_ns)`, which interpolates a short gaze ring to any time, such as a video frame's capture time. Video: CPU frame leases for RGB CV when MR is not recorded; the app may own Main instead, and then the library records CV only (decision 7) |
 | Recorder sample | A recorder on a world-space panel: pick a preset or a config asset, start, stop, discard, see what is wrong while it records and a light per stream; also driven over adb (`Samples~/Recorder`) |
 
-Not built: `RegisterStream(schema)` for app-defined tables; a calibration block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size), which only sensors with a fixed calibration need, since RGB intrinsics and pose go per frame; start checks and a budget check that refuse a start; the optional modules (gaze validation tasks, section 5; a remote console; an LSL link), each its own decision; stream modules for the rest of the section 2 table.
+Not built: `RegisterStream(schema)` for app-defined tables; a calibration block per sensor in one shape (label, serial, model name and parameters, `T_head_sensor`, time offset, valid radius, size), which only sensors with a fixed calibration need, since RGB intrinsics and pose go per frame; the optional modules (gaze validation tasks, section 5; a remote console; an LSL link), each its own decision; stream modules for the rest of the section 2 table.
 
 ### 4.3 Session: one VRS file plus derived folders
 
@@ -294,7 +294,7 @@ This is the Aria pilot dataset's pattern: one raw recording, then one folder per
    - `ASensorManager` for the IMU and the other Android sensors.
 6. **Never block a sensor callback.** Each stream has a bounded queue; when it is full, the frame is dropped and counted, and the count feeds the health check.
 7. **Every preset is measured on the device.**
-   - Measured: CPU per core, main-thread time, app frame rate, temperature over 30 min, write MB/s, queue depth, drops. No preset is measured yet.
+   - Measured: CPU per core, main-thread time, app frame rate, temperature over 30 min, write MB/s, queue depth, drops. No preset is measured yet (desk component runs are in `docs/measurements/desk-2026-12-03.md`).
    - Before a release, the default preset (`cv_mr`, the heaviest in v0.1) is run for 30 min. The target is its full frame rate with no recorder drops; it is a target, not a gate: the release says what the run measured. The other presets ship on their shorter runs. Each preset file says what was measured, and for how long (decision 19).
 
 **Background recording** (direction agreed 2026-11-30, built, decision 20). Each step's details are settled when it is built. The recorder runs behind the main app, so it aims for few wakeups, few copies and no runtime calls on the main thread, without lowering its own quality.
@@ -388,7 +388,7 @@ Open: whether a Unity frame's recorded display time is one frame early; whether 
 
 It passed for CV on the headset on 2026-11-29 and again on 2026-12-03 (`tools/device/frame_accuracy_check.py`; `docs/measurements/`). MR frames have no raw copy to compare with.
 
-**The session budget.** Sessions, not pixels, are the scarce resource, and ML2's own MR capture or Device Stream may take one. The resolved configuration counts its sessions (`ResolvedConfig.EncoderSessions`); nothing refuses a start over the budget yet. Only sessions 1 and 4 below are built. A 30 fps layout that fits 4 × 1080p + 1 × 4K:
+**The session budget.** Sessions, not pixels, are the scarce resource, and ML2's own MR capture or Device Stream may take one. The resolved configuration counts its sessions (`ResolvedConfig.EncoderSessions`), and both resolvers refuse configurations over the 5-session budget. Only sessions 1 and 4 below are built. A 30 fps layout that fits 4 × 1080p + 1 × 4K:
 
 | Session | Content | Pixels |
 |---|---|---|

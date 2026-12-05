@@ -47,9 +47,9 @@ namespace Ml2Rec
         /// <summary>Started, no sample yet.</summary>
         Waiting = 4,
         /// <summary>
-        /// Started, and still no sample 5 s after the start for a camera, 2 s for the rest, as with a device in use. The
-        /// events stream says "first_sample_late". The first sample may still come, and then it runs. Streams that the app
-        /// or the recorder writes itself are never late.
+        /// Started, and still no sample 5 s after the start for a video stream, 2 s for the rest, as with a device in use.
+        /// The events stream says "first_sample_late". The first sample may still come, and then it runs. Streams the
+        /// recorder writes itself and unity_frame are never late.
         /// </summary>
         Late = 5,
     }

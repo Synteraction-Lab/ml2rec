@@ -24,7 +24,7 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, without consent, when a permission a configured stream needs is not granted (naming each with its streams, before any folder or file is made), with under 256 MiB of free storage (`IO`, with no file), and while another recording runs. A camera opens in the background: watch its state. |
 | `Task<Status> StartAsync(string vrsPath)` | `Start` on a background thread, as `StartSessionAsync`. |
 | `string FolderPath` | The session folder, or null after `Start`. |
-| `bool IsRunning` | From `Start` until a stop, a discard, or a sleep that ends the file. |
+| `bool IsRunning` | From `Start` until a stop, a discard, or a sleep or a fault that ends the file. |
 | `bool FileFailed` | True once a write to the file failed, as on a full disk; nothing more is recorded. Known about a second later. |
 | `void WriteFrame()` | Records the Unity frame. Once per frame, main thread, no allocation. `RecorderDriver` calls it. |
 | `double LastWriteFrameMs` | How long the last `WriteFrame` took on the main thread, in milliseconds; 0 before the first. The next frame records it as `main_thread_capture_ms`. |
@@ -53,8 +53,8 @@ field. Every frame it calls `WriteFrame`; it records the app's pauses, resumes a
 each OpenXR session state, in the events stream, keeps the headset awake while recording
 (`Screen.sleepTimeout`; the power button still puts it to sleep), and stops the recording when the app
 quits: `Stop` in its `OnApplicationQuit`, without `Dispose`. A pause begins at the app's pause or at
-OpenXR's `stopping`, `loss_pending` or `exiting`; one that OpenXR began ends at the first of
-`synchronized`, `visible` and `focused`, and either ends at the app's resume.
+OpenXR's `stopping`, `loss_pending` or `exiting`; the two are tracked separately, an OpenXR pause
+ends at `synchronized`, `visible` or `focused`, and the recording resumes once both have ended.
 
 `Recorder` may be set to the next recording's recorder, or to null, at any time. A stopped or disposed
 recorder left in it is safe: the driver does nothing with it. Destroying the driver does not stop the
@@ -100,7 +100,7 @@ All are plain structs that mirror the C ABI's, read with no allocation.
 
 | Type | Fields |
 |---|---|
-| `StreamState` | `Idle` (not started, or stopped cleanly), `Waiting` (started, no sample yet), `Late` (still no sample 5 s after the start for a camera, 2 s for the rest; may still come; never for a stream the app writes), `Running`, `Lost` (no sample for about 2 s; may come back), `Failed` (stays so, but for a camera lost during a pause, which the resume reopens). |
+| `StreamState` | `Idle` (not started, or stopped cleanly), `Waiting` (started, no sample yet), `Late` (still no sample 5 s after the start for a video stream, 2 s for the rest; may still come; never for streams the recorder writes itself or `unity_frame`), `Running`, `Lost` (no sample for about 2 s; may come back), `Failed` (stays so, but for a camera lost during a pause, which the resume reopens). |
 | `StreamStats` | `FramesIn`, `FramesWritten`, `FramesDropped` (samples, not records), `BytesWritten`, `LastTNs`, `Gaps` (samples much later than the rate says), `RateHz` (over the last second), `State`, `FramesWithoutPoses` (a video's frames written before their poses were looked up). |
 | `Health` | `WriterBacklogBytes`, `WriterLimitBytes` (video is dropped from there on), and the bools `FileFailed` and `SyncFailed` (a power cut may lose data). |
 | `DeviceStatus` | `TNs` (when it was read), `FreeStorageBytes` (where the file is), `BatteryPercent`, `BatteryTemperatureDegC`, `Plugged` (Android's: 0 no, 1 charger, 2 USB), `ThermalStatus` (Android's `PowerManager`: 0 none to 6 shutdown). NaN or -1 where the device did not say. |
