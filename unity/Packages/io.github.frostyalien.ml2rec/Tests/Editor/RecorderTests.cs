@@ -894,6 +894,48 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void DiscardAfterStartCompletesDoesNotStealStartedNativeFromPendingStop()
+        {
+            var fake = new FakeSession
+            {
+                StartGate = new ManualResetEventSlim(),
+                StopStatus = (int)Status.Closing,
+                CloseGate = new ManualResetEventSlim(),
+            };
+            var recorder = new Recorder(fake);
+            recorder.SetConsent(Consent.NotRequired, "test");
+            recorder.Configure(new RecordingConfig());
+            Task<Status> starting = recorder.StartSessionAsync(root, "race_closing");
+            Assert.IsTrue(fake.StartEntered.Wait(2000));
+
+            // Hold StopAsync's background task right before it reads startedNative while StartNative finishes.
+            var holdStop = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            typeof(Recorder).GetField("startTask", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(recorder, holdStop.Task);
+            Task stop = recorder.StopAsync();
+
+            fake.StartGate.Set();
+            Assert.IsTrue(starting.Wait(5000));
+            Task discard = recorder.DiscardAsync();
+            UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning,
+                "ml2rec: the file is still closing after 10 s; the stop waits for it");
+            holdStop.SetResult(true);
+
+            Task dispose = Task.Run(() => recorder.Dispose());
+            Assert.IsTrue(dispose.Wait(5000));
+            Assert.IsNull(dispose.Exception);
+            Assert.IsTrue(fake.WaitClosedEntered.Wait(5000));
+            Assert.IsFalse(fake.Destroyed);
+            Assert.IsFalse(discard.IsCompleted);
+
+            fake.CloseGate.Set();
+            Assert.IsTrue(stop.Wait(5000));
+            Assert.IsTrue(discard.Wait(5000));
+            Assert.IsTrue(fake.Destroyed);
+            Assert.IsFalse(Directory.Exists(recorder.FolderPath));
+            CollectionAssert.AreEqual(new[] { "start", "stop", "wait_closed", "discard", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
         public void DisposeWaitsForACallUnderWay()
         {
             var fake = new FakeSession { MarkGate = new ManualResetEventSlim() };

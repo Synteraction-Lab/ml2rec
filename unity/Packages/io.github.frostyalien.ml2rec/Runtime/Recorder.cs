@@ -360,7 +360,7 @@ namespace Ml2Rec
                 {
                     int status = AfterClose(native, native.Stop(), late);
                     bool closed = status == (int)Status.Ok && !FileFailed;
-                    TryWriteFolder(closed ? "ended_by_fault" : "failed", StreamsInfo(), fault: fault);
+                    TryWriteFolder(closed ? "ended_by_fault" : "failed", withStreams: true, fault: fault);
                     lock (leaseLock) faultEnd = new FaultEnd(fault, closed);
                     Check(status, "stop after a fault");
                 });
@@ -493,7 +493,7 @@ namespace Ml2Rec
             INativeSession slept = native;
             int status = AfterClose(slept, slept.StopAfterSleep(), late);
             bool closed = status == (int)Status.Ok && !FileFailed;
-            TryWriteFolder(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
+            TryWriteFolder(closed ? "ended_by_sleep" : "failed", withStreams: true, asleepS: asleepS);
             bool resumed = resumeAfterSleep && GoOn(late);
             lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
             if (!resumed && status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
@@ -549,7 +549,7 @@ namespace Ml2Rec
             }
             if (goOn) return true;
             int stopped = AfterClose(session, session.Stop(), late);
-            TryWriteFolder(stopped == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+            TryWriteFolder(stopped == (int)Status.Ok && !FileFailed ? "complete" : "failed", withStreams: true);
             return false;
         }
 
@@ -873,7 +873,7 @@ namespace Ml2Rec
         void Ended(TaskCompletionSource<bool> late)
         {
             int status = AfterClose(native, native.Stop(), late);
-            TryWriteFolder(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+            TryWriteFolder(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", withStreams: true);
             Check(status, "stop");
         }
 
@@ -908,12 +908,12 @@ namespace Ml2Rec
         }
 
         // Sidecar updates may fail on a full or stalled disk; log and carry on so WaitClosed and end events still run.
-        void TryWriteFolder(string status, JArray streams = null, double? asleepS = null, string fault = null)
+        void TryWriteFolder(string status, bool withStreams = false, double? asleepS = null, string fault = null)
         {
             if (folder == null) return;
             try
             {
-                folder.Write(status, streams, asleepS, fault);
+                folder.Write(status, withStreams ? StreamsInfo() : null, asleepS, fault);
             }
             catch (Exception e)
             {
@@ -929,7 +929,7 @@ namespace Ml2Rec
             if (status != (int)Status.Closing) return status;
             UnityEngine.Debug.LogWarning("ml2rec: the file is still closing after 10 s; the stop waits for it");
             late.TrySetResult(true);
-            if (writeClosing) TryWriteFolder("closing", StreamsInfo());
+            if (writeClosing) TryWriteFolder("closing", withStreams: true);
             return session.WaitClosed();
         }
 
@@ -954,7 +954,7 @@ namespace Ml2Rec
                 bool waitWasStart = stopping == null && starting;
                 bool wasRunning = running;
                 running = false;
-                startedNative = false;
+                if (wasRunning) startedNative = false;
                 return RunStop(late =>
                 {
                     // A failed stop or start is cleaned up all the same.
@@ -968,7 +968,7 @@ namespace Ml2Rec
                         Finish(wait);
                     }
                     bool needStop = wasRunning;
-                    if (!needStop)
+                    if (waitWasStart)
                     {
                         lock (lifecycle)
                         {
