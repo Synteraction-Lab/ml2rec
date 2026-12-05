@@ -193,9 +193,10 @@ namespace Ml2Rec.Tests
             }
         }
 
+        [TestCase(3)]  // synchronized
         [TestCase(4)]  // visible
         [TestCase(5)]  // focused
-        public void APauseThatOpenXrBeganEndsOnceVisibleOrFocused(int visibleState)
+        public void APauseThatOpenXrBeganEndsAtTheFirstStateThatRuns(int runningState)
         {
             var fake = new FakeSession();
             Recorder recorder = Started(fake, root);
@@ -207,11 +208,10 @@ namespace Ml2Rec.Tests
                 Call(driver, "OnXrSessionStateChanged", 5, 6);  // stopping
                 Call(driver, "OnXrSessionStateChanged", 6, 1);  // idle
                 Call(driver, "OnXrSessionStateChanged", 1, 2);  // ready
-                Call(driver, "OnXrSessionStateChanged", 2, 3);  // synchronized: still invisible
                 CollectionAssert.AreEqual(new[] { "start", "pause" }, fake.Lifecycle);
-                Call(driver, "OnXrSessionStateChanged", 3, visibleState);
+                Call(driver, "OnXrSessionStateChanged", 2, runningState);
                 CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake.Lifecycle);
-                Assert.AreEqual(5, fake.States.Count);
+                Assert.AreEqual(4, fake.States.Count);
             }
             finally
             {
@@ -223,7 +223,7 @@ namespace Ml2Rec.Tests
         [Test]
         public void AppPauseAndOpenXrPauseMustBothEndBeforeResume()
         {
-            // Order 1: OpenXR becomes visible while Android is still paused.
+            // Order 1: OpenXR reaches synchronized/visible while Android is still paused.
             var fake1 = new FakeSession();
             Recorder rec1 = Started(fake1, root);
             var go = new UnityEngine.GameObject("driver");
@@ -233,12 +233,13 @@ namespace Ml2Rec.Tests
                 driver.Recorder = rec1;
                 Call(driver, "OnXrSessionStateChanged", 5, 6);  // stopping
                 Call(driver, "OnApplicationPause", true);
+                Call(driver, "OnXrSessionStateChanged", 2, 3);  // synchronized while appPaused is still true
                 Call(driver, "OnXrSessionStateChanged", 3, 4);  // visible while appPaused is still true
                 CollectionAssert.AreEqual(new[] { "start", "pause" }, fake1.Lifecycle);
                 Call(driver, "OnApplicationPause", false);
                 CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake1.Lifecycle);
 
-                // Order 2: Android resumes before OpenXR leaves synchronized.
+                // Order 2: Android resumes while OpenXR is still stopped/ready.
                 var fake2 = new FakeSession();
                 Recorder rec2 = Started(fake2, root);
                 try
@@ -248,9 +249,9 @@ namespace Ml2Rec.Tests
                     Call(driver, "OnXrSessionStateChanged", 5, 6);  // stopping
                     Call(driver, "OnApplicationPause", true);
                     Call(driver, "OnApplicationPause", false);
-                    Call(driver, "OnXrSessionStateChanged", 2, 3);  // synchronized
+                    Call(driver, "OnXrSessionStateChanged", 1, 2);  // ready: still xrPaused
                     CollectionAssert.AreEqual(new[] { "start", "pause" }, fake2.Lifecycle);
-                    Call(driver, "OnXrSessionStateChanged", 3, 4);  // visible
+                    Call(driver, "OnXrSessionStateChanged", 2, 3);  // synchronized
                     CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake2.Lifecycle);
                 }
                 finally
