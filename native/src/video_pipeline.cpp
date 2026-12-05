@@ -91,7 +91,7 @@ int VideoPipeline::start() {
   return ML2REC_OK;
 }
 
-void VideoPipeline::openCamera() {
+void VideoPipeline::openCamera(bool requestSyncOnOpen) {
   CameraListener& self = *this;
   auto rig = std::make_shared<CameraRig>(self, live_ != nullptr ? &live_->imageListener() : nullptr,
                                          cfg_, encoder_->inputSurface());
@@ -101,7 +101,11 @@ void VideoPipeline::openCamera() {
     rig_ = rig;
   }
   VideoStream& stream = stream_;
-  rig->open([&stream] { stream.fail(); });
+  std::function<void()> opened;
+  if (requestSyncOnOpen) {
+    opened = [this] { requestSync(); };
+  }
+  rig->open([&stream] { stream.fail(); }, std::move(opened));
 }
 
 void VideoPipeline::closeEvictedCamera() {
@@ -142,16 +146,21 @@ bool VideoPipeline::reopenLostCamera() {
     oldRig = std::move(rig_);
   }
   stream_.revive();
+  // Gate post-reopen P-frames until a keyframe arrives; only when the recording camera itself
+  // reopened, so normal pauses (or live-reader-only reopens) do not drop frames in flight.
+  stream_.restartAtKeyframe();
   if (oldRig) {
     oldRig->closeGates();
     // Closes on its own serialized thread; the camera that opens next waits for it.
     const ClosingCamera closing([rig = std::move(oldRig)] { rig->close(); }, /*serialize=*/true);
   }
-  openCamera();
+  openCamera(/*requestSyncOnOpen=*/true);
   return true;
 }
 
-void VideoPipeline::requestSync() { encoder_->requestSync(); }
+void VideoPipeline::requestSync() {
+  if (!encoderFailed_) encoder_->requestSync();
+}
 
 void VideoPipeline::stopInput() {
   std::shared_ptr<CameraRig> rig;

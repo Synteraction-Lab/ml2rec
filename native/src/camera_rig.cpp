@@ -65,16 +65,17 @@ CameraRig::~CameraRig() {
   if (surface_ != nullptr) releaseSurface(surface_);
 }
 
-void CameraRig::open(std::function<void()> failed) {
+void CameraRig::open(std::function<void()> failed, std::function<void()> opened) {
   opening_ = true;
-  thread_ = std::thread([this, failed = std::move(failed)] {
+  thread_ = std::thread([this, failed = std::move(failed), opened = std::move(opened)] {
     nameThread("ml2rec-camera");
-    guardThread("camera", [&] { openCamera(failed); }, [&] { listener_.call(failed); });
+    guardThread("camera", [&] { openCamera(failed, opened); }, [&] { listener_.call(failed); });
     opening_ = false;
   });
 }
 
-void CameraRig::openCamera(const std::function<void()>& failed) {
+void CameraRig::openCamera(const std::function<void()>& failed,
+                           const std::function<void()>& opened) {
   if (!waitForClosingCameras(cancel_)) return;
   camera_ = createCamera(listener_, cfg_);
   if (camera_ == nullptr || camera_->start(surface_) != ML2REC_OK) {
@@ -83,6 +84,7 @@ void CameraRig::openCamera(const std::function<void()>& failed) {
     camera_.reset();
     return;
   }
+  if (opened) listener_.call(opened);
   if (readerListener_ == nullptr || cancelled_) return;
   // Without it the recording goes on, and the app gets no frames.
   reader_ = createFrameReader(*readerListener_, cfg_);

@@ -82,8 +82,9 @@ class CameraRig {
   CameraRig(const CameraRig&) = delete;
   CameraRig& operator=(const CameraRig&) = delete;
 
-  // Starts opening. `failed` runs, through the camera's gate, if the camera does not open.
-  void open(std::function<void()> failed);
+  // Starts opening. `failed` runs, through the camera's gate, if the camera does not open;
+  // `opened` (optional) runs, through the same gate, once the camera has started streaming.
+  void open(std::function<void()> failed, std::function<void()> opened = {});
   // Reopens only the live-frame reader on its own thread without disturbing the recording camera.
   bool reopenReader();
   // True while it opens.
@@ -97,7 +98,7 @@ class CameraRig {
   void close();
 
  private:
-  void openCamera(const std::function<void()>& failed);
+  void openCamera(const std::function<void()>& failed, const std::function<void()>& opened);
 
   const VideoConfig cfg_;
   void* const surface_;

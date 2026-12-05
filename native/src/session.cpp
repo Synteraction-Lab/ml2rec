@@ -709,15 +709,17 @@ int Session::resume(int64_t* outAsleepNs) {
     }
     events_->state("resume", payload);
   }
-  // No frame after the gap may depend on one before it.
-  if (const CallGate::Pass inputPass(inputGate_); inputPass) {
-    for (int32_t i = 0; i < streamCount(); ++i) {
-      VideoStream* v = video(i);
-      if (v == nullptr) continue;
-      if (*outAsleepNs == 0 && v->reopenLostCamera() && events_ != nullptr) {
-        events_->recorder("camera_reopened", "{\"stream\": \"" + v->label() + "\"}");
+  // After a sleep the file is about to close: do not reopen cameras or request a keyframe.
+  if (*outAsleepNs == 0) {
+    if (const CallGate::Pass inputPass(inputGate_); inputPass) {
+      for (int32_t i = 0; i < streamCount(); ++i) {
+        VideoStream* v = video(i);
+        if (v == nullptr) continue;
+        if (v->reopenLostCamera() && events_ != nullptr) {
+          events_->recorder("camera_reopened", "{\"stream\": \"" + v->label() + "\"}");
+        }
+        v->requestSync();
       }
-      v->restartAtKeyframe();
     }
   }
   return ML2REC_OK;

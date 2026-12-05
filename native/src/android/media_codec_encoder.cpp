@@ -128,7 +128,10 @@ int MediaCodecEncoder::start(const VideoConfig& config, bool surfaceInput) {
 void MediaCodecEncoder::requestSync() {
   AMediaFormat* p = AMediaFormat_new();
   AMediaFormat_setInt32(p, "request-sync", 0);
-  AMediaCodec_setParameters(codec_, p);
+  const media_status_t st = AMediaCodec_setParameters(codec_, p);
+  if (st != AMEDIA_OK) {
+    LOGW("%s request-sync failed: %d", name_.c_str(), static_cast<int>(st));
+  }
   AMediaFormat_delete(p);
 }
 

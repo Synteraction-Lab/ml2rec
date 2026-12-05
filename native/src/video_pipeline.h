@@ -49,7 +49,7 @@ class VideoPipeline : private CameraListener {
   // On the drain thread.
   void addPoses(int64_t ptsUs, FrameMeta* meta);
   // On a thread of its own; reaches the pipeline only through the rig's gates.
-  void openCamera();
+  void openCamera(bool requestSyncOnOpen = false);
   // Closes an evicted camera off the Camera2 callback thread so HAL resources are freed promptly.
   void closeEvictedCamera();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);

@@ -315,30 +315,36 @@ TEST_F(VideoPipeline, AResumeStartsEveryVideoWithAKeyframe) {
   }
 }
 
-// An encoder that does not give the keyframe asked for: nothing is written after the resume until
-// its next keyframe comes on its own.
-TEST_F(VideoPipeline, AfterAResumeNothingIsWrittenBeforeAKeyframe) {
+// After a camera reopen with an encoder that ignores sync requests, nothing is written until the
+// encoder's next keyframe arrives on its own.
+TEST_F(VideoPipeline, AfterACameraReopenNothingIsWrittenBeforeAKeyframe) {
   fake_video::Options options;
+  options.cameraFailsAfterNs = 500000000;
+  options.failingCameras = 1;
   options.syncRequestIgnored = true;
   fake_video::Install fakes(options);
   ml2rec::ManualClock clock;
   create(1);
   start();
   clock.waitForSleepers(kHousekeeping + kPerVideo);
-  clock.advanceMs(400);
+  clock.advanceMs(1000);
+  ASSERT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
   ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
   clock.advanceMs(200);
   int64_t asleep = 0;
   ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
   const int64_t resumedAt = ml2rec_clock_monotonic_ns();
-  clock.advanceMs(1500);  // longer than the fake encoder's 30 frames between keyframes
+  for (int i = 0; i < 150; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
   stopWhileTimeGoesOn(clock);
   destroy();
   struct Frames : vrs::RecordFormatStreamPlayer {
-    std::vector<std::pair<int64_t, uint32_t>> written;  // write time, index since the keyframe
+    std::vector<std::pair<int64_t, uint32_t>> written;  // capture time, index since the keyframe
     bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
       if (r.recordType == vrs::Record::Type::DATA) {
-        written.emplace_back(dl.findDataPieceValue<int64_t>("write_timestamp_ns")->get(),
+        written.emplace_back(dl.findDataPieceValue<int64_t>("capture_timestamp_ns")->get(),
                              dl.findDataPieceValue<uint32_t>("image_key_frame_index")->get());
       }
       return true;
@@ -354,7 +360,28 @@ TEST_F(VideoPipeline, AfterAResumeNothingIsWrittenBeforeAKeyframe) {
   const auto first = std::find_if(frames.written.begin(), frames.written.end(),
                                   [&](const auto& f) { return f.first > resumedAt; });
   ASSERT_NE(first, frames.written.end());
-  EXPECT_EQ(first->second, 0u) << "the first frame written after the resume is not a keyframe";
+  EXPECT_EQ(first->second, 0u) << "the first frame written after reopen is not a keyframe";
+}
+
+// A camera that kept running through a pause must not drop its in-flight frames at resume even if
+// the encoder ignores request-sync.
+TEST_F(VideoPipeline, ANormalResumeDoesNotDropFramesWhenSyncIsIgnored) {
+  fake_video::Options options;
+  options.syncRequestIgnored = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(400);
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock.advanceMs(200);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  clock.advanceMs(600);
+  stopWhileTimeGoesOn(clock);
+  EXPECT_EQ(stats(0).frames_dropped, 0u);
+  EXPECT_GE(stats(0).frames_written, 30u);
 }
 
 // Closed side by side, ML2's mixed reality camera took 2 s or more to close, against 0.25 s after

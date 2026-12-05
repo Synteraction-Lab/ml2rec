@@ -54,9 +54,12 @@ class VideoStream : public StreamBase {
   void drain() override;
 
   VideoSource source() const { return cfg_.source; }
-  // After a gap: no frame may depend on one from before it, so nothing more is written (the frames
-  // are dropped and counted) until a keyframe, which is asked for. Only for a stream with its own
-  // encoder, which can be asked. Any thread; never during drain().
+  // Asks the encoder for a keyframe without dropping frames already in flight. Any thread; never
+  // during drain().
+  void requestSync();
+  // After a camera reopen: no frame may depend on one from before the gap, so nothing more is
+  // written (dropped and counted) until a keyframe, which is asked for. Any thread; never during
+  // drain().
   void restartAtKeyframe();
   // Reopens its camera if it was lost; whether it did. Never waits. Not during a stop.
   bool reopenLostCamera();
