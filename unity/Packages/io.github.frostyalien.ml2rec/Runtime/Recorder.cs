@@ -42,7 +42,7 @@ namespace Ml2Rec
         Task stopping;
         // The stop's, once the core's stop has returned: the file closed, or still closing past the core's 10 s bound.
         Task stopBounded = Task.CompletedTask;
-        bool discarded;
+        volatile bool discarded;
         bool consentGiven;
         string preset = "";
         SessionFolder folder;
@@ -340,7 +340,7 @@ namespace Ml2Rec
                 {
                     int status = AfterClose(native, native.Stop(), late);
                     bool closed = status == (int)Status.Ok && !FileFailed;
-                    folder?.Write(closed ? "ended_by_fault" : "failed", StreamsInfo(), fault: fault);
+                    TryWriteFolder(closed ? "ended_by_fault" : "failed", StreamsInfo(), fault: fault);
                     lock (leaseLock) faultEnd = new FaultEnd(fault, closed);
                     Check(status, "stop after a fault");
                 });
@@ -473,7 +473,7 @@ namespace Ml2Rec
             INativeSession slept = native;
             int status = AfterClose(slept, slept.StopAfterSleep(), late);
             bool closed = status == (int)Status.Ok && !FileFailed;
-            folder?.Write(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
+            TryWriteFolder(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
             bool resumed = resumeAfterSleep && GoOn(late);
             lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
             if (!resumed && status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
@@ -507,7 +507,7 @@ namespace Ml2Rec
             catch (Exception e)
             {
                 UnityEngine.Debug.LogWarning("ml2rec: the recording does not go on after the sleep: " + e.Message);
-                if (folder != null && folder.Current == System.IO.Path.GetFileName(next)) folder.Write("failed");
+                if (folder != null && folder.Current == System.IO.Path.GetFileName(next)) TryWriteFolder("failed");
                 session?.Destroy();
                 return false;
             }
@@ -529,7 +529,7 @@ namespace Ml2Rec
             }
             if (goOn) return true;
             int stopped = AfterClose(session, session.Stop(), late);
-            folder?.Write(stopped == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+            TryWriteFolder(stopped == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
             return false;
         }
 
@@ -544,7 +544,7 @@ namespace Ml2Rec
             lock (leaseLock)
             {
                 end = sleepEnd ?? default;
-                bool taken = sleepEnd.HasValue;
+                bool taken = sleepEnd.HasValue && !discarded;
                 sleepEnd = null;
                 return taken;
             }
@@ -556,7 +556,7 @@ namespace Ml2Rec
             lock (leaseLock)
             {
                 end = faultEnd ?? default;
-                bool taken = faultEnd.HasValue;
+                bool taken = faultEnd.HasValue && !discarded;
                 faultEnd = null;
                 return taken;
             }
@@ -818,7 +818,7 @@ namespace Ml2Rec
         void Ended(TaskCompletionSource<bool> late)
         {
             int status = AfterClose(native, native.Stop(), late);
-            folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+            TryWriteFolder(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
             Check(status, "stop");
         }
 
@@ -852,14 +852,29 @@ namespace Ml2Rec
             return stopping;
         }
 
-        // What a stop of the core came to. Past its 10 s bound on the file's close, session.json says "closing", `late`
-        // completes, and this waits on for the close's own result.
-        int AfterClose(INativeSession session, int status, TaskCompletionSource<bool> late)
+        // Sidecar updates may fail on a full or stalled disk; log and carry on so WaitClosed and end events still run.
+        void TryWriteFolder(string status, JArray streams = null, double? asleepS = null, string fault = null)
+        {
+            if (folder == null) return;
+            try
+            {
+                folder.Write(status, streams, asleepS, fault);
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("ml2rec: could not update session.json: " + e.Message);
+            }
+        }
+
+        // What a stop of the core came to. Past its 10 s bound on the file's close, `late` completes first (so quit
+        // and Dispose never block on a stalled disk), session.json says "closing" if writable, and this always waits
+        // on for the close's own result.
+        int AfterClose(INativeSession session, int status, TaskCompletionSource<bool> late, bool writeClosing = true)
         {
             if (status != (int)Status.Closing) return status;
             UnityEngine.Debug.LogWarning("ml2rec: the file is still closing after 10 s; the stop waits for it");
-            folder?.Write("closing", StreamsInfo());
             late.TrySetResult(true);
+            if (writeClosing) TryWriteFolder("closing", StreamsInfo());
             return session.WaitClosed();
         }
 
@@ -878,13 +893,36 @@ namespace Ml2Rec
                     return stopping ?? Task.CompletedTask;
                 discarded = true;
                 stopWanted = true;
-                Task wait = starting ? startTask : (running ? null : stopping);
+                // Wait for an in-flight stop (even if started during starting) before deleting the folder.
+                Task wait = stopping ?? (starting ? startTask : null);
+                Task waitBounded = stopping != null ? stopBounded : null;
+                bool waitWasStart = stopping == null && starting;
+                bool wasRunning = running;
                 running = false;
                 startedNative = false;
-                return RunStop(_ =>
+                return RunStop(late =>
                 {
                     // A failed stop or start is cleaned up all the same.
-                    if (wait != null) Finish(wait);
+                    if (wait != null)
+                    {
+                        if (waitBounded != null)
+                        {
+                            Finish(waitBounded);
+                            if (!wait.IsCompleted) late.TrySetResult(true);
+                        }
+                        Finish(wait);
+                    }
+                    bool needStop = wasRunning;
+                    if (!needStop)
+                    {
+                        lock (lifecycle)
+                        {
+                            needStop = startedNative;
+                            startedNative = false;
+                        }
+                    }
+                    if (needStop) AfterClose(native, native.Stop(), late, writeClosing: false);
+                    if (waitWasStart && !needStop) return;
                     foreach (INativeSession before in ended) before.Discard();
                     int status = native.Discard();
                     folder?.Delete();

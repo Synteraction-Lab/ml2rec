@@ -673,6 +673,7 @@ namespace Ml2Rec.Tests
             Task dispose = Task.Run(() => recorder.Dispose());
             Assert.IsTrue(dispose.Wait(5000));
             Assert.IsNull(dispose.Exception);
+            Assert.IsTrue(fake.WaitClosedEntered.Wait(5000));
             Assert.IsFalse(fake.Destroyed);
             Assert.AreEqual("closing", (string)Sidecar(recorder.FolderPath)["status"]);
             // The stop's task frees the session once the file is closed.
@@ -695,6 +696,7 @@ namespace Ml2Rec.Tests
                 Task quit = Task.Run(() => Call(driver, "OnApplicationQuit"));
                 Assert.IsTrue(quit.Wait(5000));
                 Assert.IsNull(quit.Exception);
+                Assert.IsTrue(fake.WaitClosedEntered.Wait(5000));
                 Assert.AreEqual("closing", (string)Sidecar(recorder.FolderPath)["status"]);
                 Assert.IsFalse(recorder.Stopping.IsCompleted);
             }
@@ -706,6 +708,102 @@ namespace Ml2Rec.Tests
                 recorder.Dispose();
             }
             Assert.AreEqual("complete", (string)Sidecar(recorder.FolderPath)["status"]);
+        }
+
+        [Test]
+        public void AFailingSidecarWriteStillWaitsForCloseAndPublishesFaultAndSleepEnds()
+        {
+            // Closing past bound with an unwritable sidecar still calls WaitClosed and keeps Dispose bounded.
+            var closingFake = new FakeSession { StopStatus = (int)Status.Closing, CloseGate = new ManualResetEventSlim() };
+            Recorder closingRec = Started(closingFake, root);
+            Directory.CreateDirectory(Path.Combine(closingRec.FolderPath, "session.json.new"));
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                Task stop = closingRec.StopAsync();
+                Task dispose = Task.Run(() => closingRec.Dispose());
+                Assert.IsTrue(dispose.Wait(5000));
+                Assert.IsTrue(closingFake.WaitClosedEntered.Wait(5000));
+                Assert.IsFalse(closingFake.Destroyed);
+                closingFake.CloseGate.Set();
+                Assert.IsTrue(stop.Wait(5000));
+                Assert.IsTrue(closingFake.Destroyed);
+                CollectionAssert.AreEqual(new[] { "start", "stop", "wait_closed", "destroy" }, closingFake.Lifecycle);
+
+                // Storage fault with an unwritable sidecar still publishes Faulted.
+                var faultFake = new FakeSession { WriteFrameStatus = (int)Status.NoSpace };
+                Recorder faultRec = Started(faultFake, root);
+                Directory.CreateDirectory(Path.Combine(faultRec.FolderPath, "session.json.new"));
+                faultRec.WriteFrame();
+                Assert.IsTrue(faultRec.Stopping.Wait(5000));
+                Assert.IsTrue(faultRec.TakeFaultEnd(out FaultEnd fault));
+                Assert.AreEqual("storage_low", fault.Reason);
+                Assert.IsTrue(fault.Closed);
+                faultRec.Dispose();
+
+                // Sleep end with an unwritable sidecar still publishes EndedBySleep.
+                var sleepFake = new FakeSession { AsleepNs = 5_000_000_000 };
+                Recorder sleepRec = Started(sleepFake, root);
+                Directory.CreateDirectory(Path.Combine(sleepRec.FolderPath, "session.json.new"));
+                sleepRec.Pause();
+                sleepRec.Resume();
+                Assert.IsTrue(sleepRec.Stopping.Wait(5000));
+                Assert.IsTrue(sleepRec.TakeSleepEnd(out SleepEnd slept));
+                Assert.AreEqual(5.0, slept.AsleepS, 1e-9);
+                Assert.IsTrue(slept.Closed);
+                sleepRec.Dispose();
+            }
+            finally
+            {
+                UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DisposeDoesNotWaitForADiscardStillClosing(bool stopFirst)
+        {
+            var fake = new FakeSession { StopStatus = (int)Status.Closing, CloseGate = new ManualResetEventSlim() };
+            Recorder recorder = Started(fake, root);
+            if (stopFirst)
+            {
+                recorder.StopAsync();
+                Assert.IsTrue(fake.WaitClosedEntered.Wait(5000));
+            }
+            Task discard = recorder.DiscardAsync();
+            Task dispose = Task.Run(() => recorder.Dispose());
+            Assert.IsTrue(dispose.Wait(5000));
+            Assert.IsNull(dispose.Exception);
+            Assert.IsTrue(fake.WaitClosedEntered.Wait(5000));
+            Assert.IsFalse(fake.Destroyed);
+            Assert.IsFalse(discard.IsCompleted);
+            fake.CloseGate.Set();
+            Assert.IsTrue(discard.Wait(5000));
+            Assert.IsTrue(fake.Destroyed);
+            Assert.IsFalse(Directory.Exists(recorder.FolderPath));
+            CollectionAssert.AreEqual(new[] { "start", "stop", "wait_closed", "discard", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
+        public void DiscardDuringStartWaitsForAnEarlierStopAsync()
+        {
+            var fake = new FakeSession { StartGate = new ManualResetEventSlim(), StopGate = new ManualResetEventSlim() };
+            var recorder = new Recorder(fake);
+            recorder.SetConsent(Consent.NotRequired, "test");
+            recorder.Configure(new RecordingConfig());
+            Task<Status> starting = recorder.StartSessionAsync(root, "race");
+            Assert.IsTrue(fake.StartEntered.Wait(2000));
+            Task stop = recorder.StopAsync();
+            Task discard = recorder.DiscardAsync();
+            fake.StartGate.Set();
+            Assert.IsTrue(starting.Wait(5000));
+            Assert.IsFalse(discard.Wait(100));
+            fake.StopGate.Set();
+            Assert.IsTrue(stop.Wait(5000));
+            Assert.IsTrue(discard.Wait(5000));
+            Assert.IsFalse(Directory.Exists(recorder.FolderPath));
+            CollectionAssert.AreEqual(new[] { "start", "stop", "discard" }, fake.Lifecycle);
+            recorder.Dispose();
         }
 
         [Test]
