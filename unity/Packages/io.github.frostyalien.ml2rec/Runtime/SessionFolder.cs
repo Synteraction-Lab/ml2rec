@@ -51,19 +51,39 @@ namespace Ml2Rec
             return sb.ToString();
         }
 
+        static readonly object CreateLock = new object();
+
         /// <summary>A new folder under root, with a number after its name if one of that name is there.</summary>
         public static SessionFolder Create(string root, DateTime utc, string app, string label, JObject info)
         {
-            string name = System.IO.Path.Combine(root, Name(utc, app, label)), path = name;
-            for (int i = 2; Directory.Exists(path); ++i) path = name + "_" + i.ToString(CultureInfo.InvariantCulture);
-            Directory.CreateDirectory(path);
-            info["version"] = 2;
-            info["label"] = label ?? "";
-            info["started_utc"] = utc.ToString("o", CultureInfo.InvariantCulture);
-            info["recordings"] = new JArray();
-            var folder = new SessionFolder(path, info);
-            folder.Begin(Recording, null);
-            return folder;
+            string baseName = System.IO.Path.Combine(root, Name(utc, app, label));
+            lock (CreateLock)
+            {
+                for (int i = 1; ; ++i)
+                {
+                    string path = i == 1 ? baseName : baseName + "_" + i.ToString(CultureInfo.InvariantCulture);
+                    if (Directory.Exists(path)) continue;
+                    Directory.CreateDirectory(path);
+                    // Claim session.json exclusively so another process racing on the same UTC second cannot share the folder.
+                    string sidecar = System.IO.Path.Combine(path, Sidecar);
+                    try
+                    {
+                        using (new FileStream(sidecar, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+                    }
+                    catch (IOException)
+                    {
+                        if (File.Exists(sidecar)) continue;
+                        throw;
+                    }
+                    info["version"] = 2;
+                    info["label"] = label ?? "";
+                    info["started_utc"] = utc.ToString("o", CultureInfo.InvariantCulture);
+                    info["recordings"] = new JArray();
+                    var folder = new SessionFolder(path, info);
+                    folder.Begin(Recording, null);
+                    return folder;
+                }
+            }
         }
 
         /// <summary>The name of the file being recorded.</summary>

@@ -185,16 +185,28 @@ namespace Ml2Rec
         public Status StartSession(string root, string label)
         {
             CheckCanStart();
-            var info = new JObject { ["app_id"] = Application.identifier, ["app_version"] = Application.version, ["preset"] = preset };
-            folder = SessionFolder.Create(root, DateTime.UtcNow, Application.identifier, label, info);
+            lock (lifecycle)
+            {
+                if (running || starting || stopWanted || discarded || Volatile.Read(ref calls) < 0)
+                    throw new InvalidOperationException("start: session is already starting, running, or stopped");
+                starting = true;
+            }
+            SessionFolder created = null;
             try
             {
-                return Start(System.IO.Path.Combine(folder.Path, SessionFolder.Recording));
+                var info = new JObject { ["app_id"] = Application.identifier, ["app_version"] = Application.version, ["preset"] = preset };
+                created = SessionFolder.Create(root, DateTime.UtcNow, Application.identifier, label, info);
+                lock (lifecycle) folder = created;
+                return StartNative(System.IO.Path.Combine(created.Path, SessionFolder.Recording));
             }
             catch
             {
-                folder.Delete();
-                folder = null;
+                created?.Delete();
+                lock (lifecycle)
+                {
+                    if (ReferenceEquals(folder, created)) folder = null;
+                    starting = false;
+                }
                 throw;
             }
         }
@@ -240,11 +252,19 @@ namespace Ml2Rec
             CheckCanStart();
             lock (lifecycle)
             {
-                if (running || starting)
-                    throw new InvalidOperationException("start: session is already starting or running");
-                stopWanted = false;
+                if (running || starting || stopWanted || discarded || Volatile.Read(ref calls) < 0)
+                    throw new InvalidOperationException("start: session is already starting, running, or stopped");
+                starting = true;
             }
-            return StartNative(vrsPath);
+            try
+            {
+                return StartNative(vrsPath);
+            }
+            catch
+            {
+                lock (lifecycle) starting = false;
+                throw;
+            }
         }
 
         /// <summary>

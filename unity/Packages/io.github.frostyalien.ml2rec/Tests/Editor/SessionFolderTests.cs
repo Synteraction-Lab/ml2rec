@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 
@@ -37,6 +39,21 @@ namespace Ml2Rec.Tests
             SessionFolder a = SessionFolder.Create(root, Time, "app", "x", new JObject());
             SessionFolder b = SessionFolder.Create(root, Time, "app", "x", new JObject());
             Assert.AreEqual(a.Path + "_2", b.Path);
+        }
+
+        [Test]
+        public void ConcurrentCreatesInTheSameSecondMakeDistinctFolders()
+        {
+            var tasks = new Task<SessionFolder>[8];
+            for (int i = 0; i < tasks.Length; ++i)
+                tasks[i] = Task.Run(() => SessionFolder.Create(root, Time, "app", "x", new JObject()));
+            Task.WaitAll(tasks);
+            var paths = new HashSet<string>();
+            foreach (Task<SessionFolder> t in tasks)
+            {
+                Assert.IsTrue(paths.Add(t.Result.Path), "duplicate folder " + t.Result.Path);
+                Assert.IsTrue(File.Exists(Path.Combine(t.Result.Path, "session.json")));
+            }
         }
 
         [Test]

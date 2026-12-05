@@ -57,6 +57,20 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void StartSessionOnRunningRecorderPreservesActiveFolder()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            string active = recorder.FolderPath;
+            Assert.Throws<InvalidOperationException>(() => recorder.StartSession(root, "second"));
+            Assert.AreEqual(active, recorder.FolderPath);
+            CollectionAssert.AreEqual(new[] { active }, Directory.GetDirectories(root));
+            recorder.Stop();
+            Assert.AreEqual("complete", (string)Sidecar(active)["status"]);
+            recorder.Dispose();
+        }
+
+        [Test]
         public void TheLastFrameCostIsWhatTheNextFrameRecords()
         {
             var fake = new FakeSession { WriteFrameSleepMs = 20 };
