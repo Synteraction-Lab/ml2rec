@@ -55,6 +55,7 @@ namespace Ml2Rec
         long lastGazeNs;
         double nextCheck;
         int alertedThermal = -1;
+        bool appPaused;
         bool xrPaused;  // the pause began at an OpenXR state that stops the session
         StreamState[] states = Array.Empty<StreamState>();
         Recorder statesOf;  // the recorder that states and lastGazeNs are of
@@ -74,6 +75,7 @@ namespace Ml2Rec
                 lastGazeNs = 0;
                 nextCheck = 0;
                 alertedThermal = -1;
+                xrPaused = false;
             }
             if (r.TakeSleepEnd(out SleepEnd end))
             {
@@ -156,6 +158,8 @@ namespace Ml2Rec
         {
             XrSessionEvents.Changed -= OnXrSessionStateChanged;
             Application.lowMemory -= OnLowMemory;
+            appPaused = false;
+            xrPaused = false;
             KeepAwake(false);
         }
 
@@ -174,10 +178,9 @@ namespace Ml2Rec
             state >= 0 && state < XrStateNames.Length ? XrStateNames[state] : state.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         // Every OpenXR session state is journalled. On ML2 they can come before OnApplicationPause or without it,
-        // for system menus for example. A pause that OpenXR began, at stopping, loss_pending or exiting, ends at the
-        // first state that runs again: synchronized, visible or focused. One that the app's pause began ends at the
-        // app's resume only, so that an overlay (visible without focus) does not end it. Pause and Resume are
-        // idempotent.
+        // for system menus for example. App pause and OpenXR stop are tracked separately so neither ends the other:
+        // a pause that OpenXR began (stopping, loss_pending or exiting) ends only at visible or focused (not
+        // synchronized, where the app is still invisible), and the recorder resumes once both pauses have ended.
         void OnXrSessionStateChanged(int oldState, int newState)
         {
             Recorder?.NoteState("xr_session_state",
@@ -189,23 +192,22 @@ namespace Ml2Rec
                 xrPaused = true;
                 Recorder?.Pause();
             }
-            else if (xrPaused && (state == XrSessionState.Synchronized || state == XrSessionState.Visible ||
-                                  state == XrSessionState.Focused))
+            else if (xrPaused && (state == XrSessionState.Visible || state == XrSessionState.Focused))
             {
                 xrPaused = false;
-                Recorder?.Resume();
+                if (!appPaused) Recorder?.Resume();
             }
         }
 
         void OnApplicationPause(bool paused)
         {
+            appPaused = paused;
             if (paused)
             {
                 Recorder?.Pause();
             }
-            else
+            else if (!xrPaused)
             {
-                xrPaused = false;
                 Recorder?.Resume();
             }
         }
