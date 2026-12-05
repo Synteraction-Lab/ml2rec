@@ -9,6 +9,7 @@ namespace Ml2Rec.Samples.Tests
         [TestCase(StreamState.Running, false, Lamp.Green)]
         [TestCase(StreamState.Running, true, Lamp.Orange)]
         [TestCase(StreamState.Lost, false, Lamp.Orange)]
+        [TestCase(StreamState.Late, false, Lamp.Orange)]
         [TestCase(StreamState.Failed, false, Lamp.Red)]
         [TestCase(StreamState.Failed, true, Lamp.Red)]
         public void AStreamsLampFollowsItsStateAndWhetherItIsDropping(StreamState state, bool dropping, Lamp expected)
@@ -31,6 +32,7 @@ namespace Ml2Rec.Samples.Tests
             stats.State = StreamState.Idle;
             Assert.AreEqual("1200 written, 4 dropped", Lamps.StreamText(stats));
             Assert.AreEqual("waiting for its first sample", Lamps.StreamText(new StreamStats { State = StreamState.Waiting }));
+            Assert.AreEqual("late: no sample yet", Lamps.StreamText(new StreamStats { State = StreamState.Late }));
         }
 
         const ulong Megabyte = 1024 * 1024;

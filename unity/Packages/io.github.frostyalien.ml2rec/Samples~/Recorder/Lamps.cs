@@ -21,7 +21,7 @@ namespace Ml2Rec.Samples
 
         /// <summary>
         /// A stream's light: green while it runs, even when it drops a sample now and then; orange while it is dropping
-        /// (Problems.Dropping) or has lost its samples; red once it has failed.
+        /// (Problems.Dropping), has lost its samples or is late for its first; red once it has failed.
         /// </summary>
         public static Lamp ForStream(StreamState state, bool dropping)
         {
@@ -29,7 +29,8 @@ namespace Ml2Rec.Samples
             {
                 case StreamState.Waiting: return Lamp.Waiting;
                 case StreamState.Running: return dropping ? Lamp.Orange : Lamp.Green;
-                case StreamState.Lost: return Lamp.Orange;
+                case StreamState.Lost:
+                case StreamState.Late: return Lamp.Orange;
                 case StreamState.Failed: return Lamp.Red;
                 default: return Lamp.Off;
             }
@@ -47,6 +48,7 @@ namespace Ml2Rec.Samples
             switch (stats.State)
             {
                 case StreamState.Waiting: return "waiting for its first sample";
+                case StreamState.Late: return "late: no sample yet";
                 case StreamState.Running:
                     string rate = FormattableString.Invariant($"{stats.RateHz:F0} Hz, ");
                     return dropping ? rate + "dropping, " + counts : rate + counts;

@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 11
+#define ML2REC_ABI_VERSION 12
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -268,6 +268,9 @@ typedef enum ml2rec_stream_state {
                                  a camera lost during a pause, which the resume reopens */
   ML2REC_STREAM_LOST = 3,     /* gave samples, but none for about 2 s or more; may come back */
   ML2REC_STREAM_WAITING = 4,  /* started, no sample yet */
+  ML2REC_STREAM_LATE = 5,     /* started, and still no sample 5 s after the start for a camera, 2 s
+                                 for the rest, as without a permission or with a device in use:
+                                 the events stream says first_sample_late; may still come */
 } ml2rec_stream_state;
 
 typedef struct ml2rec_stream_stats {

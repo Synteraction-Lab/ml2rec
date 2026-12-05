@@ -225,7 +225,7 @@ TEST_F(Imu, AThreadThatCannotWaitFailsItsStreams) {
   }
 }
 
-TEST_F(Imu, ASilentSensorKeepsWaitingAndOneThatStopsIsLost) {
+TEST_F(Imu, ASilentSensorIsLateAndOneThatStopsIsLost) {
   const int64_t t0 = ml2rec_clock_monotonic_ns();
   fake_sensors::Options o;
   o.gives = [t0](const std::string& name, int64_t tNs) {
@@ -239,7 +239,7 @@ TEST_F(Imu, ASilentSensorKeepsWaitingAndOneThatStopsIsLost) {
   clock_.advanceMs(1500);
   EXPECT_EQ(stats("imu_right_gyroscope").state, ML2REC_STREAM_RUNNING);
   clock_.advanceMs(4000 - 1500 + 900);
-  EXPECT_EQ(stats("imu_left_gyroscope").state, ML2REC_STREAM_WAITING);
+  EXPECT_EQ(stats("imu_left_gyroscope").state, ML2REC_STREAM_LATE);  // nothing 2 s after the start
   EXPECT_EQ(stats("imu_left_accelerometer").state, ML2REC_STREAM_RUNNING);
   clock_.advanceMs(2000);
   EXPECT_EQ(stats("imu_left_gyroscope").state, ML2REC_STREAM_RUNNING);

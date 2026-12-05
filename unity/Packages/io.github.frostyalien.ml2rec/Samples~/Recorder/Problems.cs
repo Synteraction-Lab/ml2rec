@@ -38,7 +38,10 @@ namespace Ml2Rec.Samples
 
         public const double DroppingLeast = 5;
 
-        /// <summary>A stream still waiting for its first sample this long after the start has not started.</summary>
+        /// <summary>
+        /// A stream still waiting for its first sample this long after the start has not started. The recorder calls the
+        /// streams it reads itself late sooner (StreamState.Late); this catches the ones the app writes.
+        /// </summary>
         public const double StartSeconds = 10;
 
         /// <summary>Free storage that is low: the recorder warns below 512 MB and stops below 128 MB.</summary>
@@ -85,6 +88,9 @@ namespace Ml2Rec.Samples
                     case StreamState.Waiting:
                         if (recordedSeconds >= StartSeconds) Add(Lamp.Orange, labels[i] + " has not started");
                         else ++starting;
+                        break;
+                    case StreamState.Late:
+                        Add(Lamp.Orange, labels[i] + " has not started");
                         break;
                     case StreamState.Running:
                         double dropped = droppedLastMinute[i], share = dropped / (dropped + writtenLastMinute[i]);

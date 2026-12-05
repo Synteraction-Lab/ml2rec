@@ -127,6 +127,8 @@ class Session {
   void joinCloseThread();
   int closeResult() const;  // under closeMutex_, once closeFinished_
   void noteSlowSource(const StreamBase& stream);
+  // A stream with no sample yet, past its time after the start.
+  void noteLate(const StreamBase& stream);
   // A video whose encoder did not end its stream in time: its last frames are lost.
   void noteNotDrained(const StreamBase& stream);
   void finishStreams();

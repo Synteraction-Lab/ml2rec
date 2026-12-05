@@ -268,11 +268,12 @@ TEST_F(StalledDisk, EventsAreWrittenPastTheSecondLimit) {
   EXPECT_EQ(session_->mark("a", nullptr, 0), ML2REC_OK);
   int64_t span = 0;
   EXPECT_EQ(session_->beginSpan("b", nullptr, 0, &span), ML2REC_OK);
-  EXPECT_EQ(stats("events").frames_written, 2u);
+  // And the recorder's: rgb_cv got no frame, and was late 5 s after the start, in the stall.
+  EXPECT_EQ(stats("events").frames_written, 3u);
   EXPECT_EQ(stats("events").frames_dropped, 0u);
   fake_file::resume();
   ASSERT_EQ(session_->stop(), ML2REC_OK);
-  EXPECT_EQ(readBack().times.at("events").size(), 2u);
+  EXPECT_EQ(readBack().times.at("events").size(), 3u);
 }
 
 // An app that marks without end cannot take all the memory while the storage stalls.

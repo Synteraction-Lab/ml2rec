@@ -21,7 +21,10 @@ namespace Ml2Rec
         /// <summary>A new gaze sample, at most once per frame: the newest.</summary>
         public event Action<GazeSample> GazeArrived;
 
-        /// <summary>A stream's state changed: its label, the state before and the state now. Checked once a second.</summary>
+        /// <summary>
+        /// A stream's state changed: its label, the state before and the state now. Checked once a second. A stream with no
+        /// sample long after the start goes from Waiting to Late.
+        /// </summary>
         public event Action<string, StreamState, StreamState> StreamChanged;
 
         /// <summary>

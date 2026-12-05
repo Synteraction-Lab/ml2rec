@@ -312,8 +312,9 @@ for (int i = 0; i < recorder.StreamCount; ++i) {
 recorder.TryGetHealth(out Health health);  // how far the file's writer is behind
 ```
 
-A stream is `Waiting` until its first sample, `Lost` if samples stop for about 2 s, and `Failed` if it
-cannot come back in this recording.
+A stream is `Waiting` until its first sample, `Late` if it has none 5 s after the start (a camera) or
+2 s (the rest), `Lost` if samples stop for about 2 s, and `Failed` if it cannot come back in this
+recording. `RecorderDriver.StreamChanged` tells each change.
 
 ## 9. Read the recording
 

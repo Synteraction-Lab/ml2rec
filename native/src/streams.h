@@ -126,6 +126,7 @@ class WorldSpaceStream : public StreamBase, public Sampled {
   int start() override;
   void stopSource() override { update(monotonicNs()); }
   void updateHealth(int64_t) override {}  // it has as many records as there are changes
+  int64_t firstSampleTimeoutNs() const override { return 0; }
   int64_t sample(const SampleTime& now) override;
   void sampleFailed() override { fail(); }
 
@@ -182,6 +183,7 @@ class UnityTimeStream : public TimeSyncStream, public FrameDriven {
   UnityTimeStream() : TimeSyncStream("UNITY_REALTIME") {}
   void join(StreamHost& host) override { host.frameDriven.push_back(this); }
   void onFrame(const UnityFrame& frame) override;
+  int64_t firstSampleTimeoutNs() const override { return 0; }  // the app's frames write it
 
  private:
   int64_t nextNs_ = 0;
@@ -192,6 +194,7 @@ class UnityFrameStream : public StreamBase, public FrameDriven {
   UnityFrameStream();
   void join(StreamHost& host) override { host.frameDriven.push_back(this); }
   void onFrame(const UnityFrame& frame) override;
+  int64_t firstSampleTimeoutNs() const override { return 0; }  // the app's frames write it
 
  private:
   layout::UnityFrame data_;
@@ -204,6 +207,7 @@ class CalibrationStream : public StreamBase, public Ticked {
   void join(StreamHost& host) override { host.ticked.push_back(this); }
   int start() override;
   void updateHealth(int64_t) override {}  // it has as many samples as there are changes
+  int64_t firstSampleTimeoutNs() const override { return 0; }
   void tick(When when) override;
   void tickFailed() override { fail(); }
 
@@ -223,6 +227,7 @@ class DeviceStatusStream : public StreamBase, public Ticked {
   DeviceStatusStream();
   void join(StreamHost& host) override;
   void updateHealth(int64_t) override {}  // slower than what it looks for
+  int64_t firstSampleTimeoutNs() const override { return 0; }
   void tick(When when) override;
   void tickFailed() override { fail(); }
   // Any thread. False before the first read.
@@ -255,6 +260,7 @@ class EventStream : public StreamBase {
   // It waits for nothing, and is never lost: the app may have nothing to say.
   int start() override { counters_.state = ML2REC_STREAM_RUNNING; return ML2REC_OK; }
   void updateHealth(int64_t) override {}
+  int64_t firstSampleTimeoutNs() const override { return 0; }
 
   // Any thread. `payload` is JSON, or null or empty; `tNs` 0 for now. ML2REC_ERR_INVALID_ARG for
   // what is out of limits, ML2REC_ERR_FULL (dropped and counted) for what finds no room.

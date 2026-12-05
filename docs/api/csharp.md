@@ -97,7 +97,7 @@ All are plain structs that mirror the C ABI's, read with no allocation.
 
 | Type | Fields |
 |---|---|
-| `StreamState` | `Idle` (not started, or stopped cleanly), `Waiting` (started, no sample yet), `Running`, `Lost` (no sample for about 2 s; may come back), `Failed` (stays so, but for a camera lost during a pause, which the resume reopens). |
+| `StreamState` | `Idle` (not started, or stopped cleanly), `Waiting` (started, no sample yet), `Late` (still no sample 5 s after the start for a camera, 2 s for the rest; may still come; never for a stream the app writes), `Running`, `Lost` (no sample for about 2 s; may come back), `Failed` (stays so, but for a camera lost during a pause, which the resume reopens). |
 | `StreamStats` | `FramesIn`, `FramesWritten`, `FramesDropped` (samples, not records), `BytesWritten`, `LastTNs`, `Gaps` (samples much later than the rate says), `RateHz` (over the last second), `State`, `FramesWithoutPoses` (a video's frames written before their poses were looked up). |
 | `Health` | `WriterBacklogBytes`, `WriterLimitBytes` (video is dropped from there on), and the bools `FileFailed` and `SyncFailed` (a power cut may lose data). |
 | `DeviceStatus` | `TNs` (when it was read), `FreeStorageBytes` (where the file is), `BatteryPercent`, `BatteryTemperatureDegC`, `Plugged` (Android's: 0 no, 1 charger, 2 USB), `ThermalStatus` (Android's `PowerManager`: 0 none to 6 shutdown). NaN or -1 where the device did not say. |

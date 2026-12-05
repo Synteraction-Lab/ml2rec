@@ -923,6 +923,14 @@ def test_tells_a_camera_that_the_file_did_not_wait_for(synthetic, monkeypatch):
     assert "PASS: the file did not wait for rgb_mr's camera to close (2 s)" in found.messages
 
 
+def test_a_stream_late_for_its_first_sample_warns(synthetic, monkeypatch):
+    begin = Recording(synthetic).span_ns[0]
+    payload = '{"stream": "rgb_cv", "waited_s": 5.000}'
+    with_events(monkeypatch, [(begin + 5_000_000_000, 4, "first_sample_late", payload)])
+    found = check(synthetic)  # the added event alone makes the counts disagree, so no status here
+    assert "WARN: rgb_cv gave no sample in its first 5 s" in found.messages
+
+
 @pytest.mark.parametrize(
     ("statuses", "said"),
     [

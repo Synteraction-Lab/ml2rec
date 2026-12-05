@@ -665,6 +665,10 @@ def check(
             messages.append(
                 f"PASS: the file did not wait for {stream}'s camera to close ({waited:g} s)"
             )
+        elif event.name == "first_sample_late":
+            stream, waited = event.payload["stream"], event.payload["waited_s"]
+            messages.append(f"WARN: {stream} gave no sample in its first {waited:g} s")
+            status = max(status, "WARN", key=LEVELS.index)
         elif event.name in ("thermal_alert", "thermal_emergency"):
             hottest = max(hottest, int((event.payload or {}).get("thermal_status", -1)))
         elif event.name == "video_not_drained":

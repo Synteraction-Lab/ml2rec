@@ -79,6 +79,7 @@ ml2rec_session_destroy(s);
 |---|---|
 | `ML2REC_STREAM_IDLE` | not started, or stopped without a problem |
 | `ML2REC_STREAM_WAITING` | started, no sample yet |
+| `ML2REC_STREAM_LATE` | started, and still no sample 5 s after the start for a camera, 2 s for the rest, as with a device in use; the events stream says `first_sample_late`, and the first sample may still come. Streams the app or the recorder writes itself are never late |
 | `ML2REC_STREAM_RUNNING` | giving samples |
 | `ML2REC_STREAM_LOST` | gave samples, but none for about 2 s or more; may come back |
 | `ML2REC_STREAM_FAILED` | did not start, or its camera or encoder failed; stays so, but for a camera lost during a pause, which the resume reopens |

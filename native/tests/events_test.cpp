@@ -33,6 +33,41 @@ class EventsTest : public XrRecording {
   }
 };
 
+// A stream with no sample long after the start is late, and the events say so once: a camera after
+// 5 s, the rest after 2 s. Its first sample makes it run.
+TEST_F(EventsTest, AVideoWithNoFrameIsLateAfterFiveSecondsAndSaysSoOnce) {
+  create(test_config::Config().stream("events").video(test_config::kCv, "encoded"));
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(1);
+  clock_.advanceMs(4500);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_WAITING);
+  clock_.advanceMs(1000);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_LATE);
+  clock_.advanceMs(3000);
+  int32_t video = -1;
+  for (int32_t i = 0; i < ml2rec_session_stream_count(s_); ++i) {
+    char name[64];
+    ml2rec_session_stream_label(s_, i, name, sizeof(name));
+    if (std::string(name) == "rgb_cv") video = i;
+  }
+  std::vector<uint8_t> key(200, 0);
+  key[3] = 1;
+  key[4] = 32 << 1;  // a VPS: H.265's keyframe begins with one
+  ml2rec_encoded_frame f{};
+  f.capture_t_ns = ml2rec_clock_monotonic_ns();
+  f.data = key.data();
+  f.size = static_cast<uint32_t>(key.size());
+  f.is_keyframe = 1;
+  ASSERT_EQ(ml2rec_video_write_encoded(s_, video, &f), ML2REC_OK);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
+  stop();
+  std::vector<std::string> late;
+  for (const auto& e : read<Events>("events").all) {
+    if (e.name == "first_sample_late") late.push_back(e.payload);
+  }
+  EXPECT_EQ(late, std::vector<std::string>{"{\"stream\": \"rgb_cv\", \"waited_s\": 5.000}"});
+}
+
 TEST_F(EventsTest, RecordsMarksSpansAndStates) {
   start();
   const int64_t now = ml2rec_clock_monotonic_ns();

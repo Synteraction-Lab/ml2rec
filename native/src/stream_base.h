@@ -48,6 +48,9 @@ struct StreamCounters {
 
 // A stream that has written and then writes nothing for this long is lost.
 constexpr int64_t kLostNs = 2000000000LL;
+// A stream that has written nothing this long after the start is late; a camera, after the longer.
+constexpr int64_t kFirstSampleNs = 2000000000LL;
+constexpr int64_t kCameraFirstSampleNs = 5000000000LL;
 
 class StreamBase : public vrs::Recordable {
  public:
@@ -113,6 +116,22 @@ class StreamBase : public vrs::Recordable {
     }
   }
 
+  // How long after the start its first sample may take; 0 for a stream that may have none for long.
+  virtual int64_t firstSampleTimeoutNs() const {
+    return slowToStop() ? kCameraFirstSampleNs : kFirstSampleNs;
+  }
+  // About once a second while recording, by one thread. True once: when the stream has written
+  // nothing for its time since the start. It is LATE from then until its first sample.
+  bool firstSampleLate(int64_t nowNs) {
+    const int64_t timeoutNs = firstSampleTimeoutNs();
+    if (timeoutNs <= 0 || nowNs - configTNs_ < timeoutNs || counters_.framesWritten.load() != 0 ||
+        counters_.state.load() != ML2REC_STREAM_WAITING) {
+      return false;
+    }
+    uint32_t waiting = ML2REC_STREAM_WAITING;
+    return counters_.state.compare_exchange_strong(waiting, ML2REC_STREAM_LATE);
+  }
+
   // Before start(). Every stream needs one.
   void setBacklog(WriterBacklog* backlog) { backlog_ = backlog; }
 
@@ -171,6 +190,7 @@ class StreamBase : public vrs::Recordable {
     }
     counters_.framesWritten += samples;  // before the state: see updateHealth()
     changeState(ML2REC_STREAM_WAITING, ML2REC_STREAM_RUNNING);
+    changeState(ML2REC_STREAM_LATE, ML2REC_STREAM_RUNNING);
     changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
     counters_.bytesWritten += source.getDataSize();
     counters_.lastTNs = tNs;

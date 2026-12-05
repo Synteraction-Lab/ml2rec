@@ -291,7 +291,7 @@ TEST(Session, ReportsAStreamThatGivesNoSample) {
   run(500);
   EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_WAITING);
   run(3500);
-  EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_WAITING);
+  EXPECT_EQ(state("eye_gaze"), ML2REC_STREAM_LATE);  // nothing 2 s after the start
   EXPECT_EQ(state("head_pose"), ML2REC_STREAM_RUNNING);
   ml2rec_stream_stats headStats{};
   ml2rec_session_get_stats(s, index["head_pose"], &headStats);

@@ -398,6 +398,16 @@ void Session::noteSlowSource(const StreamBase& stream) {
   events_->recorder("camera_still_closing", payload);
 }
 
+void Session::noteLate(const StreamBase& stream) {
+  LOGW("%s: no sample %.0f s after the start", stream.label().c_str(),
+       nsToSeconds(stream.firstSampleTimeoutNs()));
+  if (events_ == nullptr) return;
+  char payload[128];
+  std::snprintf(payload, sizeof(payload), "{\"stream\": \"%s\", \"waited_s\": %.3f}",
+                stream.label().c_str(), nsToSeconds(stream.firstSampleTimeoutNs()));
+  events_->recorder("first_sample_late", payload);
+}
+
 void Session::noteNotDrained(const StreamBase& stream) {
   if (events_ == nullptr) return;
   events_->recorder("video_not_drained", "{\"stream\": \"" + stream.label() + "\"}");
@@ -583,6 +593,7 @@ void Session::housekeeping() {
       for (auto& s : streams_) {
         s->updateRate(monotonicNs());
         s->updateHealth(monotonicNs());
+        if (s->firstSampleLate(monotonicNs())) noteLate(*s);
       }
     }
     backlog_.update();

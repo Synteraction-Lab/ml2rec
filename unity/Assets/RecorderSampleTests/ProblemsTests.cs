@@ -99,6 +99,16 @@ namespace Ml2Rec.Samples.Tests
         }
 
         [Test]
+        public void AStreamTheRecorderCallsLateHasNotStarted()
+        {
+            StreamStats[] stats = Running();
+            stats[1].State = StreamState.Late;
+            Assert.AreEqual(2, Find(stats, recordedSeconds: 3));
+            Assert.AreEqual(Lamp.Orange, found[0].Lamp);
+            Assert.AreEqual("eye_gaze has not started", found[0].Text);
+        }
+
+        [Test]
         public void TheWriterIsAProblemOnlyOnceVideoIsDropped()
         {
             Find(Running(), health: new Health { WriterBacklogBytes = 130 * Megabyte, WriterLimitBytes = 256 * Megabyte });
