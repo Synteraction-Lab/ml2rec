@@ -105,7 +105,7 @@ namespace Ml2Rec.Samples
                 {
                     bool tooHot = d.ThermalStatus >= TooHot;
                     string hot = (tooHot ? "The headset is too hot (" : "The headset is hot (") + Readout.Thermal(d.ThermalStatus) + ")";
-                    Add(tooHot ? Lamp.Red : Lamp.Orange, hot + "; the recording stops itself at emergency");
+                    Add(tooHot ? Lamp.Red : Lamp.Orange, hot + "; the recording goes on");
                 }
                 double left = Readout.SecondsLeft(d.FreeStorageBytes, bytesPerSecond);
                 if (d.FreeStorageBytes >= 0 && d.FreeStorageBytes < LowStorageBytes)

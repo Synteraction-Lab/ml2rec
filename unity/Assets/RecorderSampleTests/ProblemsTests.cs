@@ -124,7 +124,7 @@ namespace Ml2Rec.Samples.Tests
             }
             Assert.AreEqual(expected, found[0].Lamp);
             StringAssert.Contains("(" + Readout.Thermal(thermal) + ")", found[0].Text);
-            StringAssert.EndsWith("the recording stops itself at emergency", found[0].Text);
+            StringAssert.EndsWith("; the recording goes on", found[0].Text);
         }
 
         [Test]
