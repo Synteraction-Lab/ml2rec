@@ -13,9 +13,11 @@ together.
   stats.
 - `ML2REC_ERR_NO_SPACE`, from `ml2rec_session_write_frame`, means free storage fell under 128 MiB:
   capture has stopped, and the caller stops the session. The file's end reason says so.
+- `ML2REC_ERR_CLOSING`, from a stop, means the file did not close within 10 s, as on a stalled disk:
+  the close goes on in the background, and `ml2rec_session_wait_closed` waits for its result.
 - Times are `int64_t` nanoseconds on CLOCK_MONOTONIC unless a name says otherwise.
 - Poses, positions and directions are in OpenXR's axes: x right, y up, z backwards.
-- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 10) and
+- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 11) and
   `ml2rec_struct_size(id)` let a mirror check its layout at start-up.
 - The library exports only `ml2rec_*` functions.
 
@@ -35,7 +37,8 @@ ml2rec_session_destroy(s);
 ```
 
 - A session records one file. One recording runs at a time: a second start gives `ERR_STATE` until
-  the first one's stop has returned.
+  the first one's file is closed, when its stop has returned, or after `ERR_CLOSING`, when its close
+  has ended.
 - `ml2rec_session_configure` takes the resolved configuration as JSON
   ([configuration reference](../configuration.md)). A mistake is `ERR_INVALID_ARG`, with the path of
   the key in the error message.
@@ -56,7 +59,7 @@ ml2rec_session_destroy(s);
 | Clocks | `ml2rec_clock_monotonic_ns`, `ml2rec_clock_boottime_ns`, `ml2rec_clock_realtime_ns` | Now on each clock. |
 | OpenXR | `ml2rec_xr_hook_get_instance_proc_addr`, `ml2rec_xr_set_handles`, `ml2rec_xr_predicted_display_time`, `ml2rec_xr_world_from_app` | The C# OpenXR feature hands the runtime over, so the core reads the eye tracker and head pose itself. `ml2rec_xr_world_from_app` gives `T_world_app`, the app's space in `world`. |
 | Android | `ml2rec_android_set_context` | The Java VM and a Context, for the device status. Once. |
-| Session | `ml2rec_session_create`, `_destroy`, `_set_tag`, `_configure`, `_start`, `_stop`, `_stop_after_sleep`, `_discard` | As above. `_stop_after_sleep` does not wait for the cameras and marks the file as ended by a sleep. |
+| Session | `ml2rec_session_create`, `_destroy`, `_set_tag`, `_configure`, `_start`, `_stop`, `_stop_after_sleep`, `_wait_closed`, `_discard` | As above. `_stop_after_sleep` does not wait for the cameras and marks the file as ended by a sleep. A stop waits at most 10 s for the file to close; `ERR_CLOSING` then, and `_wait_closed` gives the close's result. `_destroy` waits for a file still closing. |
 | Per frame | `ml2rec_session_write_frame` | One call per app frame, on the main thread, with `ml2rec_frame_input`. `ERR_IO` once a write to the file has failed; `ERR_NO_SPACE` once free storage fell under 128 MiB (read every 5 s): stop the session then. |
 | Events | `ml2rec_session_mark`, `_begin_span`, `_end_span`, `_note_state` | Any thread. A name of at most 256 bytes, a JSON payload of at most 65536 bytes, a time within a second of now and not before the start (0 for now). `ERR_FULL` when 64 MiB of events wait for the storage, or a span begins while 4096 are open. |
 | Pauses | `ml2rec_session_pause`, `_resume` | From the app's pause and resume. `_resume` gives how long the device slept, 0 without a sleep. |

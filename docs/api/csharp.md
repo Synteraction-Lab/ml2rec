@@ -36,12 +36,12 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `bool TryGetGazeAt(long tNs, out GazeSample sample)` | The gaze at a time in the last two seconds, between the samples around it. False if one is missing, not valid or too far: nothing is guessed. So it is false for a time newer than the newest sample, such as `Clock.NowNs`. Any thread. |
 | `bool TryAcquireLatestFrame(out LiveFrame frame)` | Leases the newest live frame of the RGB camera (`rgb_cv` option `live_frame_interval_frames`). Until a newer frame arrives, it leases the same frame again; dispose each lease. Any thread; copies no pixels. False when not recording, before the first frame and without live frames. |
 | `bool TryGetLiveFrameStats(out LiveFrameStats stats)` | What became of the live frames. Any thread. |
-| `void Stop()` | Stops and closes the file, blocking for most of a second when cameras run. |
-| `Task StopAsync()` | The same on a background thread; the task completes when the file is closed. |
+| `void Stop()` | Stops and closes the file, blocking for most of a second when cameras run, and on a stalled disk until the file is closed. |
+| `Task StopAsync()` | The same on a background thread; the task completes when the file is closed. If it has not closed 10 s after the cameras, `session.json` says `closing` meanwhile, then `complete` or `failed`. |
 | `Task DiscardAsync()` | Stops and deletes the recording, with its folder; after a stop, waits for it, then deletes. |
-| `void Dispose()` | Stops, waits for calls on other threads, and frees the session, or lets the last live frame returned free it. |
+| `void Dispose()` | Stops, waits for calls on other threads, and frees the session, or lets the last live frame returned free it. It does not wait for a file still closing after the 10 s: the stop frees the session once the file is closed. |
 
-`Status` (`Ok`, `InvalidArg`, `State`, `IO`, `Unsupported`, `Device`, `Internal`, `Full`, `NoSpace`) mirrors the
+`Status` (`Ok`, `InvalidArg`, `State`, `IO`, `Unsupported`, `Device`, `Internal`, `Full`, `NoSpace`, `Closing`) mirrors the
 C ABI's status codes ([C ABI](c.md)).
 
 ## RecorderDriver

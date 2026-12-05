@@ -583,6 +583,73 @@ namespace Ml2Rec.Tests
             Assert.IsTrue(fake.Destroyed);
         }
 
+        [TestCase((int)Status.Ok, "complete")]
+        [TestCase((int)Status.IO, "failed")]
+        public void AStopPastTheCloseBoundSaysClosingThenTheRealEnd(int closed, string said)
+        {
+            var fake = new FakeSession { StopStatus = (int)Status.Closing, CloseGate = new ManualResetEventSlim(), ClosedStatus = closed };
+            Recorder recorder = Started(fake, root);
+            Task stop = recorder.StopAsync();
+            Assert.IsTrue(fake.WaitClosedEntered.Wait(5000));
+            Assert.AreEqual("closing", (string)Sidecar(recorder.FolderPath)["status"]);
+            Assert.IsFalse(stop.Wait(100));
+            fake.CloseGate.Set();
+            if (closed == (int)Status.Ok) Assert.IsTrue(stop.Wait(5000));
+            else Assert.Throws<AggregateException>(() => stop.Wait(5000));
+            Assert.AreEqual(said, (string)Sidecar(recorder.FolderPath)["status"]);
+            recorder.Dispose();
+            CollectionAssert.AreEqual(new[] { "start", "stop", "wait_closed", "destroy" }, fake.Lifecycle);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DisposeDoesNotWaitForAFileStillClosing(bool stoppedBefore)
+        {
+            var fake = new FakeSession { StopStatus = (int)Status.Closing, CloseGate = new ManualResetEventSlim() };
+            Recorder recorder = Started(fake, root);
+            if (stoppedBefore)
+            {
+                recorder.StopAsync();
+                Assert.IsTrue(fake.WaitClosedEntered.Wait(5000));
+            }
+            Task dispose = Task.Run(() => recorder.Dispose());
+            Assert.IsTrue(dispose.Wait(5000));
+            Assert.IsNull(dispose.Exception);
+            Assert.IsFalse(fake.Destroyed);
+            Assert.AreEqual("closing", (string)Sidecar(recorder.FolderPath)["status"]);
+            // The stop's task frees the session once the file is closed.
+            fake.CloseGate.Set();
+            Assert.IsTrue(recorder.Stopping.Wait(5000));
+            Assert.IsTrue(fake.Destroyed);
+            Assert.AreEqual("complete", (string)Sidecar(recorder.FolderPath)["status"]);
+        }
+
+        [Test]
+        public void TheStopAtQuitLeavesAFileStillClosingAtClosing()
+        {
+            var fake = new FakeSession { StopStatus = (int)Status.Closing, CloseGate = new ManualResetEventSlim() };
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                Task quit = Task.Run(() => Call(driver, "OnApplicationQuit"));
+                Assert.IsTrue(quit.Wait(5000));
+                Assert.IsNull(quit.Exception);
+                Assert.AreEqual("closing", (string)Sidecar(recorder.FolderPath)["status"]);
+                Assert.IsFalse(recorder.Stopping.IsCompleted);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                fake.CloseGate.Set();
+                Assert.IsTrue(recorder.Stopping.Wait(5000));  // it writes session.json until then
+                recorder.Dispose();
+            }
+            Assert.AreEqual("complete", (string)Sidecar(recorder.FolderPath)["status"]);
+        }
+
         [Test]
         public void DisposeWaitsForACallUnderWay()
         {
@@ -890,6 +957,19 @@ namespace Ml2Rec.Tests
         {
             Note("discard");
             return 0;
+        }
+
+        // WaitClosed sets the first and waits for the second, if it is set; then returns ClosedStatus.
+        public readonly ManualResetEventSlim WaitClosedEntered = new ManualResetEventSlim();
+        public ManualResetEventSlim CloseGate;
+        public int ClosedStatus;
+
+        public int WaitClosed()
+        {
+            WaitClosedEntered.Set();
+            CloseGate?.Wait();
+            Note("wait_closed");
+            return ClosedStatus;
         }
 
         // WriteFrame takes this long, and keeps what the frame says the one before took.

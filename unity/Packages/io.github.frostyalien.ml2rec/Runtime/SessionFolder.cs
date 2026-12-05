@@ -79,8 +79,9 @@ namespace Ml2Rec
         }
 
         /// <summary>
-        /// The state of the file being recorded, which the session's status repeats: "recording", "complete",
-        /// "ended_by_sleep", "ended_by_fault" or "failed". One left at "recording" was cut off. `asleepS`: after a
+        /// The state of the file being recorded, which the session's status repeats: "recording", "closing" (stopped,
+        /// the file not closed yet), "complete", "ended_by_sleep", "ended_by_fault" or "failed". One left at
+        /// "recording" was cut off. `asleepS`: after a
         /// sleep, how long it lasted. `fault`: what ended it, such as "storage_low".
         /// </summary>
         public void Write(string status, JArray streams = null, double? asleepS = null, string fault = null)

@@ -39,6 +39,8 @@ namespace Ml2Rec
         bool paused;
         bool stopWanted;
         Task stopping;
+        // The stop's, once the core's stop has returned: the file closed, or still closing past the core's 10 s bound.
+        Task stopBounded = Task.CompletedTask;
         bool discarded;
         bool consentGiven;
         string preset = "";
@@ -51,6 +53,9 @@ namespace Ml2Rec
         readonly object leaseLock = new object();
         int leases;
         bool destroyWhenReturned;
+        // Stops whose file may still be closing; Dispose leaves freeing the sessions to the last one's end.
+        int stopsRunning;
+        bool destroyWhenStopped;
         SleepEnd? sleepEnd;  // under leaseLock
         FaultEnd? faultEnd;  // under leaseLock
 
@@ -304,9 +309,9 @@ namespace Ml2Rec
                 startedNative = false;
                 paused = false;
                 UnityEngine.Debug.LogWarning("ml2rec: free storage ran out; the recording ends");
-                stopping = Task.Run(() =>
+                RunStop(late =>
                 {
-                    int status = native.Stop();
+                    int status = AfterClose(native, native.Stop(), late);
                     bool closed = status == (int)Status.Ok && !FileFailed;
                     folder?.Write(closed ? "ended_by_fault" : "failed", StreamsInfo(), fault: fault);
                     lock (leaseLock) faultEnd = new FaultEnd(fault, closed);
@@ -430,26 +435,26 @@ namespace Ml2Rec
                 running = false;
                 startedNative = false;
                 paused = false;
-                stopping = Task.Run(() => HandOver(asleepS));
+                RunStop(late => HandOver(asleepS, late));
             }
         }
 
         // The sleep's file closes; with ResumeAfterSleep and no stop wanted, the next one starts. Its task is the stop
         // that a Stop in this window returns: it ends when nothing records.
-        void HandOver(double asleepS)
+        void HandOver(double asleepS, TaskCompletionSource<bool> late)
         {
             INativeSession slept = native;
-            int status = slept.StopAfterSleep();
+            int status = AfterClose(slept, slept.StopAfterSleep(), late);
             bool closed = status == (int)Status.Ok && !FileFailed;
             folder?.Write(closed ? "ended_by_sleep" : "failed", StreamsInfo(), asleepS);
-            bool resumed = resumeAfterSleep && GoOn();
+            bool resumed = resumeAfterSleep && GoOn(late);
             lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
             if (!resumed && status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
         }
 
         // Starts the next file, configured and tagged as the first, and tagged as going on from the one before. False if
         // it does not start, or if a stop came meanwhile; a file started before the stop came is stopped at once.
-        bool GoOn()
+        bool GoOn(TaskCompletionSource<bool> late)
         {
             lock (lifecycle)
             {
@@ -496,7 +501,7 @@ namespace Ml2Rec
                 startedNative = goOn;
             }
             if (goOn) return true;
-            int stopped = session.Stop();
+            int stopped = AfterClose(session, session.Stop(), late);
             folder?.Write(stopped == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
             return false;
         }
@@ -727,7 +732,8 @@ namespace Ml2Rec
         }
 
         /// <summary>
-        /// Stops capture and closes the file, blocking for most of a second when cameras run.
+        /// Stops capture and closes the file, blocking for most of a second when cameras run, and on a stalled disk
+        /// until the file is closed: see StopAsync.
         /// </summary>
         public void Stop()
         {
@@ -737,46 +743,97 @@ namespace Ml2Rec
         /// <summary>
         /// Like Stop, but on a background thread. The task completes when the file is closed. GetStats and
         /// GetLabel stay usable; WriteFrame does nothing from here on. While a sleep's file closes, it ends the
-        /// recording there: with ResumeAfterSleep the next file does not go on.
+        /// recording there: with ResumeAfterSleep the next file does not go on. If the file has not closed 10 s
+        /// after the cameras, as on a stalled disk, session.json says "closing", and the task waits on for the
+        /// close, then says "complete" or "failed".
         /// </summary>
-        public Task StopAsync()
+        public Task StopAsync() => StopAsync(out _);
+
+        // `bounded`: the stop's, once the core's stop has returned, the file closed or still closing.
+        Task StopAsync(out Task bounded)
         {
             lock (lifecycle)
             {
-                stopWanted = true;
-                if (starting)
-                {
-                    if (stopping != null) return stopping;
-                    Task pendingStart = startTask;
-                    stopping = Task.Run(() =>
-                    {
-                        Finish(pendingStart);
-                        bool needStop;
-                        lock (lifecycle)
-                        {
-                            needStop = startedNative;
-                            startedNative = false;
-                            running = false;
-                        }
-                        if (!needStop) return;
-                        int status = native.Stop();
-                        folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
-                        Check(status, "stop");
-                    });
-                    return stopping;
-                }
-                // While a sleep hands over to the next file, its task: the next file then does not go on.
-                if (!running) return stopping ?? Task.CompletedTask;
-                running = false;
-                startedNative = false;
-                stopping = Task.Run(() =>
-                {
-                    int status = native.Stop();
-                    folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
-                    Check(status, "stop");
-                });
-                return stopping;
+                Task stop = BeginStop();
+                bounded = ReferenceEquals(stop, stopping) ? stopBounded : stop;
+                return stop;
             }
+        }
+
+        // Under lifecycle.
+        Task BeginStop()
+        {
+            stopWanted = true;
+            if (starting)
+            {
+                if (stopping != null) return stopping;
+                Task pendingStart = startTask;
+                return RunStop(late =>
+                {
+                    Finish(pendingStart);
+                    bool needStop;
+                    lock (lifecycle)
+                    {
+                        needStop = startedNative;
+                        startedNative = false;
+                        running = false;
+                    }
+                    if (needStop) Ended(late);
+                });
+            }
+            // While a sleep hands over to the next file, its task: the next file then does not go on.
+            if (!running) return stopping ?? Task.CompletedTask;
+            running = false;
+            startedNative = false;
+            return RunStop(Ended);
+        }
+
+        void Ended(TaskCompletionSource<bool> late)
+        {
+            int status = AfterClose(native, native.Stop(), late);
+            folder?.Write(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", StreamsInfo());
+            Check(status, "stop");
+        }
+
+        // Runs a stop on a background thread; under lifecycle. Its body completes `late` if the file is still closing
+        // past the core's bound: the stop at quit and Dispose wait no longer than that, and a Dispose made meanwhile
+        // leaves freeing the sessions to the stop's end.
+        Task RunStop(Action<TaskCompletionSource<bool>> body)
+        {
+            var late = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (leaseLock) ++stopsRunning;
+            stopping = Task.Run(() =>
+            {
+                try
+                {
+                    body(late);
+                }
+                finally
+                {
+                    lock (leaseLock)
+                    {
+                        if (--stopsRunning == 0 && destroyWhenStopped)
+                        {
+                            destroyWhenStopped = false;
+                            if (leases > 0) destroyWhenReturned = true;
+                            else DestroySessions();
+                        }
+                    }
+                }
+            });
+            stopBounded = Task.WhenAny(stopping, late.Task);
+            return stopping;
+        }
+
+        // What a stop of the core came to. Past its 10 s bound on the file's close, session.json says "closing", `late`
+        // completes, and this waits on for the close's own result.
+        int AfterClose(INativeSession session, int status, TaskCompletionSource<bool> late)
+        {
+            if (status != (int)Status.Closing) return status;
+            UnityEngine.Debug.LogWarning("ml2rec: the file is still closing after 10 s; the stop waits for it");
+            folder?.Write("closing", StreamsInfo());
+            late.TrySetResult(true);
+            return session.WaitClosed();
         }
 
         // The sleep's hand-over, for tests.
@@ -797,7 +854,7 @@ namespace Ml2Rec
                 Task wait = starting ? startTask : (running ? null : stopping);
                 running = false;
                 startedNative = false;
-                stopping = Task.Run(() =>
+                return RunStop(_ =>
                 {
                     // A failed stop or start is cleaned up all the same.
                     if (wait != null) Finish(wait);
@@ -806,18 +863,18 @@ namespace Ml2Rec
                     folder?.Delete();
                     Check(status, "discard");
                 });
-                return stopping;
             }
         }
 
-        // For RecorderDriver at quit: stops whatever records, a sleep's next file too, and waits. Throws only if this stop fails.
+        // For RecorderDriver at quit: stops whatever records, a sleep's next file too, and waits, but not for a file still
+        // closing past the core's bound: session.json then stays at "closing". Throws only if this stop fails.
         internal void StopForQuit()
         {
             bool active;
             lock (lifecycle) active = running || starting;
-            Task stop = StopAsync();
-            if (active) stop.GetAwaiter().GetResult();
-            else Finish(stop);
+            Task stop = StopAsync(out Task bounded);
+            bounded.Wait();
+            if (active && stop.IsCompleted) stop.GetAwaiter().GetResult();
         }
 
         JArray StreamsInfo()
@@ -838,7 +895,8 @@ namespace Ml2Rec
         /// <summary>
         /// Stops, waits for the calls under way on other threads, and frees the session, or, while the app holds live
         /// frames, has the last one returned free it. Throws if the stop it makes fails, but not again for a stop
-        /// made before, which has told its failure.
+        /// made before, which has told its failure. It does not wait for a file still closing past the stop's 10 s
+        /// bound: the stop's task frees the session once the file is closed.
         /// </summary>
         public void Dispose()
         {
@@ -855,15 +913,17 @@ namespace Ml2Rec
             lock (lifecycle) stoppedBefore = !running && !starting;
             try
             {
-                Task stop = StopAsync();
-                if (stoppedBefore) Finish(stop);
-                else stop.GetAwaiter().GetResult();
+                Task stop = StopAsync(out Task bounded);
+                bounded.Wait();
+                // A file still closing tells its end in the stop's task, not here.
+                if (!stoppedBefore && stop.IsCompleted) stop.GetAwaiter().GetResult();
             }
             finally
             {
                 lock (leaseLock)
                 {
-                    if (leases > 0) destroyWhenReturned = true;
+                    if (stopsRunning > 0) destroyWhenStopped = true;
+                    else if (leases > 0) destroyWhenReturned = true;
                     else DestroySessions();
                 }
             }

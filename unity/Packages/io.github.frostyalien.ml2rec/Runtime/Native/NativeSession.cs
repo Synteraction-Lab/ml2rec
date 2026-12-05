@@ -10,6 +10,7 @@ namespace Ml2Rec.Native
         int Start(string vrsPath);
         int Stop();
         int StopAfterSleep();
+        int WaitClosed();
         int Discard();
         int WriteFrame(FrameInput* input);
         int Mark(string name, string payloadJson, long tNs);
@@ -50,6 +51,7 @@ namespace Ml2Rec.Native
         public int Start(string vrsPath) => NativeMethods.ml2rec_session_start(s, vrsPath);
         public int Stop() => NativeMethods.ml2rec_session_stop(s);
         public int StopAfterSleep() => NativeMethods.ml2rec_session_stop_after_sleep(s);
+        public int WaitClosed() => NativeMethods.ml2rec_session_wait_closed(s);
         public int Discard() => NativeMethods.ml2rec_session_discard(s);
         public int WriteFrame(FrameInput* input) => NativeMethods.ml2rec_session_write_frame(s, input);
         public int Mark(string name, string payloadJson, long tNs) => NativeMethods.ml2rec_session_mark(s, name, payloadJson, tNs);

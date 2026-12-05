@@ -26,6 +26,8 @@ namespace Ml2Rec
         Full = -7,
         /// <summary>Free storage ran out: capture has stopped, and the recording ends.</summary>
         NoSpace = -8,
+        /// <summary>A stop's 10 s bound on the file's close passed: the file is still closing.</summary>
+        Closing = -9,
     }
 
     /// <summary>Where a stream is, in StreamStats.State.</summary>

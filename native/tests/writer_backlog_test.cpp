@@ -385,7 +385,7 @@ TEST_F(StalledDisk, PermanentWriteFailureStopsCamerasAndProducersPromptly) {
   EXPECT_EQ(fake_video::violations(), 0);
 }
 
-TEST_F(StalledDisk, StopBoundsSlowDiskWaitWithoutAbandoningIo) {
+TEST_F(StalledDisk, StopBoundsSlowDiskWaitAndWaitClosedGivesTheRealEnd) {
   waitFrame_ = fake_xr::install();
   path_ = ::testing::TempDir() + "ml2rec_bounded_stop" + std::to_string(getpid()) + ".vrs";
   const auto config = test_config::Config().xr(test_config::kHeadPose).video("rgb_cv", "encoded");
@@ -393,15 +393,17 @@ TEST_F(StalledDisk, StopBoundsSlowDiskWaitWithoutAbandoningIo) {
                                        Session::kMaxPartMb, DiskSyncThread::kDefaultIntervalNs, 0.5,
                                        /*fileCloseBoundNs=*/200000000LL);
   ASSERT_EQ(session_->configure(config.json().c_str()), ML2REC_OK);
+  EXPECT_EQ(session_->waitClosed(), ML2REC_ERR_STATE);  // no stop yet
   ASSERT_EQ(session_->start(path_), ML2REC_OK);
   clock_.waitForSleepers(2);
   record(90);
   stallOnceTheWriterHasCaughtUp(true);
   record(30);
 
-  // Stop returns ML2REC_ERR_IO after the 200 ms bound rather than hanging on kernel I/O.
+  // Stop says the file is still closing after the 200 ms bound rather than hanging on kernel I/O,
+  // and rather than calling the recording failed.
   const auto t0 = std::chrono::steady_clock::now();
-  EXPECT_EQ(session_->stop(), ML2REC_ERR_IO);
+  EXPECT_EQ(session_->stop(), ML2REC_ERR_CLOSING);
   const auto waited = std::chrono::steady_clock::now() - t0;
   EXPECT_GE(waited, std::chrono::milliseconds(180));
   EXPECT_LT(waited, std::chrono::milliseconds(1500));
@@ -412,17 +414,21 @@ TEST_F(StalledDisk, StopBoundsSlowDiskWaitWithoutAbandoningIo) {
   ASSERT_EQ(second.configure(test_config::Config().json().c_str()), ML2REC_OK);
   EXPECT_THROW(second.start(secondPath), AlreadyRecording);
 
-  // Destroy waits for in-flight I/O once the disk unblocks, then the file is whole and slot free.
+  // waitClosed waits for the in-flight I/O once the disk unblocks, and gives the close's own result:
+  // the file is whole, and the slot is free.
   std::thread unblocker([] {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     fake_file::resume();
   });
-  session_.reset();
+  EXPECT_EQ(session_->waitClosed(), ML2REC_OK);
   unblocker.join();
+  EXPECT_EQ(session_->waitClosed(), ML2REC_OK);  // again, at once
+  session_.reset();
   const Recorded r = readBack();
   EXPECT_FALSE(r.times.at("head_pose").empty());
   ASSERT_EQ(second.start(secondPath), ML2REC_OK);
   EXPECT_EQ(second.stop(), ML2REC_OK);
+  EXPECT_EQ(second.waitClosed(), ML2REC_OK);  // a stop that closed the file in time says the same
   std::remove(secondPath.c_str());
 }
 

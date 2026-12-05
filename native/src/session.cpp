@@ -452,7 +452,11 @@ int Session::end(layout::EndReason reason) {
   } catch (...) {
     const int status = writer_.waitForFileClosed();
     const bool synced = diskSync_.stop();
-    return status != 0 || !synced ? ML2REC_ERR_IO : ML2REC_OK;
+    const std::lock_guard<std::mutex> lock(closeMutex_);
+    closeStatus_ = status;
+    closeSynced_ = synced;
+    closeFinished_ = true;
+    return closeResult();
   }
 
   bool finished = false;
@@ -474,7 +478,17 @@ int Session::end(layout::EndReason reason) {
   }
   LOGW("file close did not finish within %.1f s; I/O continues until completion",
        nsToSeconds(fileCloseBoundNs_));
-  return ML2REC_ERR_IO;
+  return ML2REC_ERR_CLOSING;
+}
+
+int Session::waitClosed() {
+  joinCloseThread();
+  const std::lock_guard<std::mutex> lock(closeMutex_);
+  return closeFinished_ ? closeResult() : ML2REC_ERR_STATE;
+}
+
+int Session::closeResult() const {
+  return closeStatus_ != 0 || !closeSynced_ ? ML2REC_ERR_IO : ML2REC_OK;
 }
 
 int Session::discard() {

@@ -34,6 +34,7 @@ namespace Ml2Rec.Native
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_start(IntPtr session, [MarshalAs(UnmanagedType.LPStr)] string path);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_stop(IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_stop_after_sleep(IntPtr session);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_wait_closed(IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_discard(IntPtr session);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_write_frame(IntPtr session, FrameInput* input);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int ml2rec_session_mark(IntPtr session, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string payloadJson, long tNs);
@@ -58,7 +59,7 @@ namespace Ml2Rec.Native
         /// <summary>Compares every mirrored struct's size with the native library's. Returns the first mismatch, or null.</summary>
         public static string CheckAbi()
         {
-            if (ml2rec_abi_version() != 10) return $"ABI version {ml2rec_abi_version()}, expected 10";
+            if (ml2rec_abi_version() != 11) return $"ABI version {ml2rec_abi_version()}, expected 11";
             (uint id, int size, string name)[] checks =
             {
                 (4, sizeof(FrameInput), nameof(FrameInput)),

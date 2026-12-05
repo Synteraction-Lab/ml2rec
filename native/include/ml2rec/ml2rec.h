@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 10
+#define ML2REC_ABI_VERSION 11
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -34,6 +34,8 @@ typedef enum ml2rec_status {
   ML2REC_ERR_FULL = -7, /* no room: what was offered is dropped and counted in its stream's stats */
   ML2REC_ERR_NO_SPACE = -8, /* free storage ran out: capture has stopped, and the session is to be
                              * stopped */
+  ML2REC_ERR_CLOSING = -9, /* a stop's bound passed with the file still closing: the close goes on,
+                            * and ml2rec_session_wait_closed gives its result */
 } ml2rec_status;
 
 typedef struct ml2rec_session ml2rec_session;
@@ -98,8 +100,9 @@ ML2REC_API int32_t ml2rec_android_set_context(void* java_vm, void* context);
 
 /* A new session, which records one file. */
 ML2REC_API int32_t ml2rec_session_create(ml2rec_session** out_session);
-/* Stops the session first if it is running. No other call on the session may be running, not even a
- * stop, and none may follow: debug builds of the core abort if one is running. */
+/* Stops the session first if it is running, and waits for a file still closing. No other call on the
+ * session may be running, not even a stop, and none may follow: debug builds of the core abort if
+ * one is running. */
 ML2REC_API void ml2rec_session_destroy(ml2rec_session* session);
 /* File tags. Set before start: ERR_STATE from then on. */
 ML2REC_API int32_t ml2rec_session_set_tag(ml2rec_session* s, const char* key, const char* value);
@@ -129,12 +132,19 @@ ML2REC_API int32_t ml2rec_session_start(ml2rec_session* s, const char* vrs_path)
  * from then on are refused with ML2REC_ERR_STATE, and get_stats stays valid until destroy. ERR_IO
  * if a write to the file or a sync of it to the disk failed. A video whose encoder did not end its
  * stream in time loses its last frames, counted: the stream is ML2REC_STREAM_FAILED and the events
- * stream says `video_not_drained`, but the stop is still clean and returns ML2REC_OK. */
+ * stream says `video_not_drained`, but the stop is still clean and returns ML2REC_OK. Waits at most
+ * 10 s for the file to close, as on a stalled disk: ERR_CLOSING then, and the close goes on in the
+ * background, where ml2rec_session_wait_closed waits for its result. Until it ends, no other session
+ * can start. */
 ML2REC_API int32_t ml2rec_session_stop(ml2rec_session* s);
 /* As ml2rec_session_stop, for a recording that a sleep of the device ended, as
  * ml2rec_session_resume tells: it does not wait for the cameras to close, and the file's last stats
  * record says that a sleep ended it. */
 ML2REC_API int32_t ml2rec_session_stop_after_sleep(ml2rec_session* s);
+/* After a stop, waits for the file to close, with no bound, and returns the close's result: OK, or
+ * ERR_IO if a write to the file or a sync of it to the disk failed. Any thread. ERR_STATE before a
+ * stop. */
+ML2REC_API int32_t ml2rec_session_wait_closed(ml2rec_session* s);
 /* Deletes the recording, every part of its file: stops the session first if it runs, and works
  * after a stop too (it waits for one on another thread). ERR_STATE if the session never started, if
  * its recording was deleted already, or if another session records to the same path now. ERR_IO if

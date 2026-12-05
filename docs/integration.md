@@ -159,7 +159,8 @@ several recordings, `StreamChanged`'s first `before` for a new recording is the 
 saw in the one before.
 
 **Quit.** In `OnApplicationQuit` the driver calls `Stop`, which blocks for most of a second when cameras
-run; it does not dispose the recorder. Unity does not order `OnApplicationQuit` across components, so to
+run; it does not dispose the recorder. On a stalled disk it waits at most 10 s for the file to close, and
+`session.json` then stays at `closing`. Unity does not order `OnApplicationQuit` across components, so to
 end your spans first, end them and stop the recorder in your own `OnApplicationQuit`: the driver then
 finds it stopped. A span still open at the stop stays open in the file (`ml2rec.events.spans` gives it no
 end). Disposing the recorder afterwards, in `OnDestroy` for example, is fine. When Android kills the

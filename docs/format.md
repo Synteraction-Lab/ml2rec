@@ -52,9 +52,10 @@ ends the file and the session option `resume_after_sleep` is on, the recording g
 then `recording_3.vrs`, each with the tag `continues_file`. `session.json` (version 2) has the app, the
 preset, the label, `started_utc`, `status` (that of the last file), `files` (every file of the
 recordings) and `recordings`, one entry per file in order: `file`, `continues` (the file before, if any),
-`started_utc`, `stopped_utc`, `status` (`recording`, `complete`, `ended_by_sleep`, `ended_by_fault` or
-`failed`; a file left at `recording` was cut off), `asleep_s` after a sleep, `fault` after a fault
-(`storage_low`), `parts`, and `streams` with each stream's final counters.
+`started_utc`, `stopped_utc`, `status` (`recording`, `closing`, `complete`, `ended_by_sleep`,
+`ended_by_fault` or `failed`; a file left at `recording` was cut off, and one left at `closing` was stopped
+but not seen closed, as when the app quit while a stalled disk held the close up), `asleep_s` after a
+sleep, `fault` after a fault (`storage_low`), `parts`, and `streams` with each stream's final counters.
 
 ## The RGB camera's model
 

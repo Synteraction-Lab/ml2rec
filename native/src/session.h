@@ -70,6 +70,9 @@ class Session {
   int stop();
   // A stop that does not wait for the cameras, for a recording that a sleep ended.
   int stopAfterSleep();
+  // After a stop, the result of the file's close, which a stop returning ML2REC_ERR_CLOSING left
+  // under way: waits for it with no bound.
+  int waitClosed();
   // Stops if it runs, and deletes the file. After a stop too, unless another session records there
   // now.
   int discard();
@@ -118,6 +121,7 @@ class Session {
   int frameStatus() const;  // what writeFrame returns: a fault, or ML2REC_OK
   void stopStreams();
   void joinCloseThread();
+  int closeResult() const;  // under closeMutex_, once closeFinished_
   void noteSlowSource(const StreamBase& stream);
   // A video whose encoder did not end its stream in time: its last frames are lost.
   void noteNotDrained(const StreamBase& stream);

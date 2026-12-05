@@ -202,6 +202,11 @@ ML2REC_API int32_t ml2rec_session_stop_after_sleep(ml2rec_session* s) {
   return guarded("session_stop_after_sleep", s, [&] { return s->impl.stopAfterSleep(); });
 }
 
+ML2REC_API int32_t ml2rec_session_wait_closed(ml2rec_session* s) {
+  if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
+  return guarded("session_wait_closed", s, [&] { return s->impl.waitClosed(); });
+}
+
 ML2REC_API int32_t ml2rec_session_discard(ml2rec_session* s) {
   if (s == nullptr) return ML2REC_ERR_INVALID_ARG;
   return guarded("session_discard", s, [&] { return s->impl.discard(); });
