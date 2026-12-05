@@ -535,12 +535,12 @@ namespace Ml2Rec
             }
         }
 
-        internal void NoteState(string name)
+        internal void NoteState(string name, string payloadJson = null)
         {
             if (!Enter()) return;
             try
             {
-                native.NoteState(name);
+                native.NoteState(name, payloadJson);
             }
             finally
             {

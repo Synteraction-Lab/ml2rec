@@ -52,6 +52,7 @@ namespace Ml2Rec
         long lastGazeNs;
         double nextCheck;
         int alertedThermal = -1;
+        bool xrPaused;  // the pause began at an OpenXR state that stops the session
         StreamState[] states = Array.Empty<StreamState>();
         Recorder statesOf;  // the recorder that states and lastGazeNs are of
         bool keepingAwake;
@@ -150,26 +151,48 @@ namespace Ml2Rec
             LowMemory?.Invoke();
         }
 
-        // OpenXR session state changes can precede or occur without OnApplicationPause on ML2
-        // (for example, system menus or runtime focus transitions). Pause/Resume are idempotent.
+        // OpenXR's names, as XR_SESSION_STATE_* has them.
+        static readonly string[] XrStateNames =
+            { "unknown", "idle", "ready", "synchronized", "visible", "focused", "stopping", "loss_pending", "exiting" };
+
+        static string XrStateName(int state) =>
+            state >= 0 && state < XrStateNames.Length ? XrStateNames[state] : state.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        // Every OpenXR session state is journalled. On ML2 they can come before OnApplicationPause or without it,
+        // for system menus for example. A pause that OpenXR began, at stopping, loss_pending or exiting, ends at the
+        // first state that runs again: synchronized, visible or focused. One that the app's pause began ends at the
+        // app's resume only, so that an overlay (visible without focus) does not end it. Pause and Resume are
+        // idempotent.
         void OnXrSessionStateChanged(int oldState, int newState)
         {
+            Recorder?.NoteState("xr_session_state",
+                $"{{\"state\": \"{XrStateName(newState)}\", \"before\": \"{XrStateName(oldState)}\"}}");
             var state = (XrSessionState)newState;
             if (state == XrSessionState.Stopping || state == XrSessionState.LossPending ||
                 state == XrSessionState.Exiting)
             {
+                xrPaused = true;
                 Recorder?.Pause();
             }
-            else if (state == XrSessionState.Focused)
+            else if (xrPaused && (state == XrSessionState.Synchronized || state == XrSessionState.Visible ||
+                                  state == XrSessionState.Focused))
             {
+                xrPaused = false;
                 Recorder?.Resume();
             }
         }
 
         void OnApplicationPause(bool paused)
         {
-            if (paused) Recorder?.Pause();
-            else Recorder?.Resume();
+            if (paused)
+            {
+                Recorder?.Pause();
+            }
+            else
+            {
+                xrPaused = false;
+                Recorder?.Resume();
+            }
         }
 
         void OnApplicationFocus(bool focused) => Recorder?.NoteState(focused ? "focus_gained" : "focus_lost");

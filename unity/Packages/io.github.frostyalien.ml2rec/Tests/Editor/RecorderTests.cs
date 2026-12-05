@@ -154,14 +154,66 @@ namespace Ml2Rec.Tests
                 var driver = go.AddComponent<RecorderDriver>();
                 driver.Recorder = recorder;
                 // Focused while not paused does not emit a spurious resume.
-                XrSessionEvents.Raise(4, 5);
+                Call(driver, "OnXrSessionStateChanged", 4, 5);
                 // Stopping pauses; a subsequent OnApplicationPause(true) is a no-op.
-                XrSessionEvents.Raise(5, 6);
+                Call(driver, "OnXrSessionStateChanged", 5, 6);
                 Call(driver, "OnApplicationPause", true);
                 // Focused resumes once; a subsequent OnApplicationPause(false) is a no-op.
-                XrSessionEvents.Raise(4, 5);
+                Call(driver, "OnXrSessionStateChanged", 4, 5);
                 Call(driver, "OnApplicationPause", false);
                 Assert.IsTrue(recorder.IsRunning);
+                CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake.Lifecycle);
+                CollectionAssert.AreEqual(new[] { "xr_session_state", "xr_session_state", "xr_session_state" }, fake.States);
+                Assert.AreEqual("{\"state\": \"stopping\", \"before\": \"focused\"}", fake.StatePayloads[1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+        }
+
+        [TestCase(3)]  // synchronized
+        [TestCase(4)]  // visible
+        [TestCase(5)]  // focused
+        public void APauseThatOpenXrBeganEndsAtTheFirstStateThatRuns(int running)
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                Call(driver, "OnXrSessionStateChanged", 5, 6);  // stopping
+                Call(driver, "OnXrSessionStateChanged", 6, 1);  // idle
+                Call(driver, "OnXrSessionStateChanged", 1, 2);  // ready
+                CollectionAssert.AreEqual(new[] { "start", "pause" }, fake.Lifecycle);
+                Call(driver, "OnXrSessionStateChanged", 2, running);
+                CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake.Lifecycle);
+                Assert.AreEqual(4, fake.States.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
+        public void AnOverlayDoesNotEndTheAppsOwnPause()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                Call(driver, "OnApplicationPause", true);
+                Call(driver, "OnXrSessionStateChanged", 5, 4);  // focused to visible: still paused
+                CollectionAssert.AreEqual(new[] { "start", "pause" }, fake.Lifecycle);
+                Call(driver, "OnApplicationPause", false);
                 CollectionAssert.AreEqual(new[] { "start", "pause", "resume" }, fake.Lifecycle);
             }
             finally
@@ -1008,9 +1060,14 @@ namespace Ml2Rec.Tests
             return Use();
         }
         public readonly List<string> States = new List<string>();
-        public int NoteState(string name)
+        public readonly List<string> StatePayloads = new List<string>();
+        public int NoteState(string name, string payloadJson)
         {
-            lock (States) States.Add(name);
+            lock (States)
+            {
+                States.Add(name);
+                StatePayloads.Add(payloadJson);
+            }
             return Use();
         }
 

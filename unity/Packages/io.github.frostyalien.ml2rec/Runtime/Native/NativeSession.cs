@@ -16,7 +16,7 @@ namespace Ml2Rec.Native
         int Mark(string name, string payloadJson, long tNs);
         int BeginSpan(string name, string payloadJson, long tNs, out long id);
         int EndSpan(long id, string payloadJson, long tNs);
-        int NoteState(string name);
+        int NoteState(string name, string payloadJson);
         int Pause();
         int Resume(out long asleepNs);
         int StreamCount();
@@ -57,7 +57,7 @@ namespace Ml2Rec.Native
         public int Mark(string name, string payloadJson, long tNs) => NativeMethods.ml2rec_session_mark(s, name, payloadJson, tNs);
         public int BeginSpan(string name, string payloadJson, long tNs, out long id) => NativeMethods.ml2rec_session_begin_span(s, name, payloadJson, tNs, out id);
         public int EndSpan(long id, string payloadJson, long tNs) => NativeMethods.ml2rec_session_end_span(s, id, payloadJson, tNs);
-        public int NoteState(string name) => NativeMethods.ml2rec_session_note_state(s, name, null);
+        public int NoteState(string name, string payloadJson) => NativeMethods.ml2rec_session_note_state(s, name, payloadJson);
         public int Pause() => NativeMethods.ml2rec_session_pause(s);
         public int Resume(out long asleepNs) => NativeMethods.ml2rec_session_resume(s, out asleepNs);
         public int StreamCount() => NativeMethods.ml2rec_session_stream_count(s);

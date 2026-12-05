@@ -47,10 +47,12 @@ C ABI's status codes ([C ABI](c.md)).
 ## RecorderDriver
 
 A `MonoBehaviour` that runs first in each frame (`DefaultExecutionOrder(-1000)`). Set its `Recorder`
-field. Every frame it calls `WriteFrame`; it records the app's pauses, resumes and focus changes in
-the events stream, keeps the headset awake while recording (`Screen.sleepTimeout`; the power button
-still puts it to sleep), and stops the recording when the app quits: `Stop` in its
-`OnApplicationQuit`, without `Dispose`.
+field. Every frame it calls `WriteFrame`; it records the app's pauses, resumes and focus changes, and
+each OpenXR session state, in the events stream, keeps the headset awake while recording
+(`Screen.sleepTimeout`; the power button still puts it to sleep), and stops the recording when the app
+quits: `Stop` in its `OnApplicationQuit`, without `Dispose`. A pause begins at the app's pause or at
+OpenXR's `stopping`, `loss_pending` or `exiting`; one that OpenXR began ends at the first of
+`synchronized`, `visible` and `focused`, and either ends at the app's resume.
 
 `Recorder` may be set to the next recording's recorder, or to null, at any time. A stopped or disposed
 recorder left in it is safe: the driver does nothing with it. Destroying the driver does not stop the
