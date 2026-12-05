@@ -20,7 +20,9 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `ResolvedConfig Configure(RecordingConfig config)` | Resolves and sets the streams, once, before `Start`. Throws `ConfigException` with every mistake. |
 | `Configure(ResolvedConfig config)` | The same, for a configuration resolved already. Also tags the file with the requested configuration, the app, Unity and OS versions and the device id. |
 | `Status StartSession(string root, string label)` | Like `Start`, into a new folder under `root` named after the UTC time, the app and the label, with `recording.vrs` and `session.json`. |
-| `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, without consent, when a permission a configured stream needs is not granted (naming each with its streams, before any folder or file is made), and while another recording runs. A camera opens in the background: watch its state. |
+| `Task<Status> StartSessionAsync(string root, string label)` | The same, with the folder made and the file opened on a background thread, so the app keeps drawing: the recommended start. Call it from the main thread. It throws at once without consent or a permission, as `Start` does; the task fails for the rest. `StopAsync` and `Dispose` wait for a start under way. |
+| `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, without consent, when a permission a configured stream needs is not granted (naming each with its streams, before any folder or file is made), with under 256 MiB of free storage (`IO`, with no file), and while another recording runs. A camera opens in the background: watch its state. |
+| `Task<Status> StartAsync(string vrsPath)` | `Start` on a background thread, as `StartSessionAsync`. |
 | `string FolderPath` | The session folder, or null after `Start`. |
 | `bool IsRunning` | From `Start` until a stop, a discard, or a sleep that ends the file. |
 | `bool FileFailed` | True once a write to the file failed, as on a full disk; nothing more is recorded. Known about a second later. |
@@ -61,9 +63,10 @@ recording. Its events come on the main thread, from the driver's `Update`.
 | Event | When |
 |---|---|
 | `GazeArrived(GazeSample)` | A new gaze sample, at most once per frame: the newest. |
-| `StreamChanged(string label, StreamState before, StreamState now)` | A stream's state changed. Checked once a second. |
+| `StreamChanged(string label, StreamState before, StreamState now)` | A stream's state changed. Checked once a second. A stream with no sample long after the start goes from `Waiting` to `Late`. |
 | `EndedBySleep(SleepEnd)` | A sleep of the headset ended the file, after the resume. `SleepEnd` has `AsleepS`, `Closed` (the file closed cleanly) and `Resumed` (the recording goes on in the next file). Without `Resumed` the recorder has stopped: dispose it. With it, span ids start again in the next file, so spans begun before cannot be ended there. |
 | `ThermalAlert(int)` | The headset is hot: Android's thermal status (read every 5 s) rose to 2, moderate, or above, or changed while there; 5 is an emergency, 6 a shutdown. The recording goes on. Checked once a second. |
+| `LowMemory()` | Android said memory is low. The recording goes on; the events stream has `low_memory`. |
 | `Faulted(FaultEnd)` | Free storage fell under 128 MiB, so the recording ended. The core stopped capture at once; the recorder stopped at the next frame and closed the file. `FaultEnd` has `Reason` (`storage_low`) and `Closed` (the file closed cleanly). `session.json` says `ended_by_fault`. Dispose the recorder. |
 
 ## Configuration

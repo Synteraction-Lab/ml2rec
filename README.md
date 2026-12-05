@@ -54,10 +54,13 @@ IEnumerator Record() // a coroutine of your MonoBehaviour
     var recorder = new Recorder();
     recorder.SetConsent(Consent.NotRequired, "my_protocol");
     recorder.Configure(config);
-    recorder.StartSession(Application.persistentDataPath, "p01"); // a new folder
+    var start = recorder.StartSessionAsync(Application.persistentDataPath, "p01"); // a new folder
+    yield return new WaitUntil(() => start.IsCompleted); // the file opens off the main thread
+    start.GetAwaiter().GetResult(); // throws if it did not start
     gameObject.AddComponent<RecorderDriver>().Recorder = recorder;
     // ...
-    recorder.Stop();
+    var stop = recorder.StopAsync();
+    yield return new WaitUntil(() => stop.IsCompleted);
     recorder.Dispose();
 }
 ```

@@ -127,18 +127,23 @@ Check the headset first: [before each session](#before-each-session).
 
 ```csharp
 var recorder = new Recorder();
-recorder.SetConsent(Consent.Obtained, "my-protocol-2026");   // else Start throws InvalidOperationException
+recorder.SetConsent(Consent.Obtained, "my-protocol-2026");   // else the start throws InvalidOperationException
 recorder.SetTag("participant", "p01");                       // any tags you need
 recorder.Configure(resolved);
-recorder.StartSession(Application.persistentDataPath, "p01");
+await recorder.StartSessionAsync(Application.persistentDataPath, "p01");
 var driver = gameObject.AddComponent<RecorderDriver>();
 driver.Recorder = recorder;                                  // one call per frame, no allocation
 ```
 
-`StartSession` makes a folder named after the UTC time, the app and the label, such as
+`StartSessionAsync` makes a folder named after the UTC time, the app and the label, such as
 `20261202T124019Z_com_example_study_p01`, with `recording.vrs` and `session.json`;
-`recorder.FolderPath` gives it. Large recordings are split into `recording.vrs_1` and so on; readers
-open them by the first. The file is synced to the disk every second.
+`recorder.FolderPath` gives it. It opens the file on a background thread, so the app keeps drawing;
+call it from the main thread, and from a coroutine wait for its task with
+`yield return new WaitUntil(() => task.IsCompleted)`. `StartSession` does the same on the calling
+thread. Both throw at once, before making anything, without consent or a permission (step 3).
+Large recordings are split into `recording.vrs_1` and so on; readers open them by the first. The
+writer holds about the last 2 s, and the file is synced to the disk every 10 s: a power cut can lose
+about the last 12 s.
 
 Stop on a background thread so the app keeps drawing, then free the recorder:
 
@@ -164,7 +169,7 @@ end your spans first, end them and stop the recorder in your own `OnApplicationQ
 finds it stopped. A span still open at the stop stays open in the file (`ml2rec.events.spans` gives it no
 end). Disposing the recorder afterwards, in `OnDestroy` for example, is fine. When Android kills the
 app, nothing is called: `session.json` stays at `recording`, and the file holds what was written up to
-about two seconds before.
+about three seconds before.
 
 When the app pauses, for the home menu for example, the recording goes on: the pause is a gap in the same
 file, and `ml2rec check` counts the samples missing there apart from drops. A sleep of the headset ends
@@ -314,6 +319,14 @@ recorder.TryGetHealth(out Health health);  // how far the file's writer is behin
 A stream is `Waiting` until its first sample, `Late` if it has none 5 s after the start (a camera) or
 2 s (the rest), `Lost` if samples stop for about 2 s, and `Failed` if it cannot come back in this
 recording. `RecorderDriver.StreamChanged` tells each change.
+
+The driver also tells when the headset is hot and when Android is low on memory. Neither stops the
+recording; the events stream has both too.
+
+```csharp
+driver.ThermalAlert += status => Debug.LogWarning($"thermal status {status}");  // 2 moderate ... 6 shutdown
+driver.LowMemory += () => Debug.LogWarning("low memory");
+```
 
 ## 9. Read the recording
 
