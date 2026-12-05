@@ -35,6 +35,8 @@ namespace Ml2Rec.Samples
         ResolvedConfig resolved;
         // The recording, or the last one until the next starts, so that Discard can still delete it.
         Recorder recorder;
+        // A recording whose start is under way. It becomes `recorder` once started: Look reads what is made then.
+        Recorder startingRecorder;
         // Asking for permissions, or stopping.
         bool busy;
         double startedAt, lastRecordedAt, nextLook, nextCommand;
@@ -219,30 +221,32 @@ namespace Ml2Rec.Samples
             Task<Status> startTask;
             try
             {
-                recorder = new Recorder();
-                recorder.SetConsent(consent, protocolId);
-                recorder.Configure(config);
-                startTask = recorder.StartSessionAsync(Path.Combine(Application.persistentDataPath, "recordings"), sessionLabel);
+                startingRecorder = new Recorder();
+                startingRecorder.SetConsent(consent, protocolId);
+                startingRecorder.Configure(config);
+                startTask = startingRecorder.StartSessionAsync(Path.Combine(Application.persistentDataPath, "recordings"), sessionLabel);
             }
             catch (Exception e)
             {
                 busy = false;
                 panel.ShowSign("READY");
                 Say("Not started: " + e.Message, true);
-                recorder?.Dispose();
-                recorder = null;
+                startingRecorder?.Dispose();
+                startingRecorder = null;
                 yield break;
             }
             while (!startTask.IsCompleted) yield return null;
+            Recorder started = startingRecorder;
+            startingRecorder = null;
             busy = false;
             panel.ShowSign("READY");
             if (startTask.IsFaulted)
             {
                 Say("Not started: " + startTask.Exception.GetBaseException().Message, true);
-                recorder?.Dispose();
-                recorder = null;
+                started.Dispose();
                 yield break;
             }
+            recorder = started;
             Status status = startTask.Result;
             Debug.Log("[ml2rec sample] Recording into " + recorder.FolderPath);
             Say(status == Status.Ok ? "" : $"Recording, but a stream did not start: {status}", status != Status.Ok);
@@ -465,6 +469,8 @@ namespace Ml2Rec.Samples
         {
             try
             {
+                // Waits for a start under way.
+                startingRecorder?.Dispose();
                 recorder?.Dispose();
             }
             catch (Exception e)
