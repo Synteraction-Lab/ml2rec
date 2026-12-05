@@ -31,6 +31,7 @@ struct Options {
   int64_t encoderLatencyNs = 0;    // each frame takes this long to encode, in real time
   bool poseLookupThrows = false;
   bool syncRequestThrows = false;  // asking for a keyframe does, once there has been output
+  bool syncRequestIgnored = false;  // asking for a keyframe does nothing, as a refused request
   bool cameraForbidsRuntimeCalls = false;  // counted in fake_xr::gForbiddenCalls; one camera only
   uint32_t frameBytes = 4096;
   bool readerOpenFails = false;  // the main camera's frame reader

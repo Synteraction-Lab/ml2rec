@@ -691,7 +691,7 @@ int Session::resume(int64_t* outAsleepNs) {
       if (*outAsleepNs == 0 && v->reopenLostCamera() && events_ != nullptr) {
         events_->recorder("camera_reopened", "{\"stream\": \"" + v->label() + "\"}");
       }
-      v->requestSync();
+      v->restartAtKeyframe();
     }
   }
   return ML2REC_OK;

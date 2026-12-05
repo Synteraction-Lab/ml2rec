@@ -54,8 +54,10 @@ class VideoStream : public StreamBase {
   void drain() override;
 
   VideoSource source() const { return cfg_.source; }
-  // Asks the encoder for a keyframe, if the stream has one. Any thread; never during drain().
-  void requestSync();
+  // After a gap: no frame may depend on one from before it, so nothing more is written (the frames
+  // are dropped and counted) until a keyframe, which is asked for. Only for a stream with its own
+  // encoder, which can be asked. Any thread; never during drain().
+  void restartAtKeyframe();
   // Reopens its camera if it was lost; whether it did. Never waits. Not during a stop.
   bool reopenLostCamera();
   // Raw frames from the caller. Camera thread; never during drain().
@@ -95,6 +97,7 @@ class VideoStream : public StreamBase {
   int64_t lastPtsUs_ = -1;
   int64_t lastCaptureTNs_ = 0;
   bool syncRequested_ = false;
+  std::atomic<bool> keyframeWanted_{false};  // set by restartAtKeyframe, taken by writeEncoded
   std::unique_ptr<LiveFrames> live_;  // outlives the pipeline: the app may still hold frames
   std::unique_ptr<VideoPipeline> pipeline_;
 };

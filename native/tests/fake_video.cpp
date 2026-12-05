@@ -115,6 +115,7 @@ class FakeEncoder : public ml2rec::Encoder {
   void* inputSurface() const override { return surface_.get(); }
   void requestSync() override {
     if (gaveOutput_ && options().syncRequestThrows) throw std::runtime_error("sync request");
+    if (options().syncRequestIgnored) return;
     std::lock_guard<std::mutex> lock(surface_->mutex);
     surface_->syncRequested = true;
   }

@@ -125,8 +125,9 @@ int VideoStream::submitFrame(const ml2rec_image_frame& frame) {
   return ML2REC_ERR_STATE;
 }
 
-void VideoStream::requestSync() {
+void VideoStream::restartAtKeyframe() {
   if (pipeline_) {
+    keyframeWanted_ = true;
     pipeline_->requestSync();
   }
 }
@@ -165,6 +166,9 @@ int VideoStream::writeEncoded(const uint8_t* data, size_t size, bool keyframe, i
     return dropEncoded(ML2REC_ERR_INVALID_ARG);
   }
   const double tS = nsToSeconds(meta.captureTNs);
+  if (keyframeWanted_.load(std::memory_order_relaxed) && keyframeWanted_.exchange(false)) {
+    keyFrameTimeS_ = -1;  // a resume: wait for a keyframe from here on
+  }
   if (!keyframe && keyFrameTimeS_ < 0) {
     counters_.framesDropped++;
     return ML2REC_OK;
