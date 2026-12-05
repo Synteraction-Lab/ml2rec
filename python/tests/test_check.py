@@ -923,6 +923,34 @@ def test_tells_a_camera_that_the_file_did_not_wait_for(synthetic, monkeypatch):
     assert "PASS: the file did not wait for rgb_mr's camera to close (2 s)" in found.messages
 
 
+@pytest.mark.parametrize(
+    ("statuses", "said"),
+    [
+        ((2, 3), "PASS: the headset reached thermal status 3 (severe) while recording"),
+        (
+            (2, 5),
+            "WARN: the headset reached thermal status 5 (emergency) while recording; "
+            "capture went on",
+        ),
+    ],
+)
+def test_a_hot_headset_is_told(synthetic, monkeypatch, statuses, said):
+    begin, end = Recording(synthetic).span_ns
+    events = [
+        (
+            begin + (end - begin) * (i + 1) // 3,
+            4,
+            "thermal_alert" if s < 5 else "thermal_emergency",
+            f'{{"thermal_status": {s}}}',
+        )
+        for i, s in enumerate(statuses)
+    ]
+    with_events(monkeypatch, events)
+    found = check(synthetic)  # the added events alone make the counts disagree, so no status here
+    assert said in found.messages
+    assert sum("thermal status" in m for m in found.messages) == 1
+
+
 def test_a_video_that_did_not_reach_its_end_warns(synthetic, monkeypatch):
     end = Recording(synthetic).span_ns[1]
     with_events(monkeypatch, [(end, 4, "video_not_drained", '{"stream": "rgb_mr"}')])

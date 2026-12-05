@@ -37,6 +37,8 @@ from .sync import head_tracked
 from .world import APP_SPACE, world_changes, world_type
 
 LEVELS = ("PASS", "WARN", "FAIL")
+# Android's PowerManager thermal statuses, as the device_status and events streams have them.
+THERMAL_STATUSES = ("none", "light", "moderate", "severe", "critical", "emergency", "shutdown")
 
 
 def load_thresholds(path: str | Path | None = None) -> dict:
@@ -656,12 +658,15 @@ def check(
             times = f" ({len(gaps)} times)" if len(gaps) > 1 else ""
             total = sum(g.duration_s for g in gaps)
             messages.append(f"PASS: the app was {said} for {total:.1f} s{times}: an expected gap")
+    hottest = -1
     for event in recorder_events(rec):
         if event.name == "camera_still_closing":
             stream, waited = event.payload["stream"], event.payload["waited_s"]
             messages.append(
                 f"PASS: the file did not wait for {stream}'s camera to close ({waited:g} s)"
             )
+        elif event.name in ("thermal_alert", "thermal_emergency"):
+            hottest = max(hottest, int((event.payload or {}).get("thermal_status", -1)))
         elif event.name == "video_not_drained":
             stream = event.payload["stream"]
             messages.append(
@@ -669,6 +674,13 @@ def check(
                 "may be missing"
             )
             status = max(status, "WARN", key=LEVELS.index)
+    if hottest >= 2:
+        hot = f"the headset reached thermal status {hottest} ({THERMAL_STATUSES[min(hottest, 6)]})"
+        if hottest >= 5:
+            messages.append(f"WARN: {hot} while recording; capture went on")
+            status = max(status, "WARN", key=LEVELS.index)
+        else:
+            messages.append(f"PASS: {hot} while recording")
     if not counts:
         messages.append("WARN: no drop counters")
         status = max(status, "WARN", key=LEVELS.index)

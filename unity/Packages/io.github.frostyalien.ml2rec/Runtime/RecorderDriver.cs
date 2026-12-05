@@ -37,11 +37,21 @@ namespace Ml2Rec
         /// </summary>
         public event Action<FaultEnd> Faulted;
 
+        /// <summary>
+        /// The headset is hot: Android's thermal status, read every 5 s by the device_status stream, rose to 2
+        /// (moderate) or above, or changed while there. 5 is an emergency, 6 a shutdown. The recording goes on; the
+        /// events stream has the same as "thermal_alert" and "thermal_emergency". Checked once a second.
+        /// </summary>
+        public event Action<int> ThermalAlert;
+
         /// <summary>The platform signalled low memory; the recorder also records a "low_memory" state event.</summary>
         public event Action LowMemory;
 
+        // The core's thresholds: the events stream tells the same changes.
+        const int WarnThermalStatus = 2;
         long lastGazeNs;
         double nextCheck;
+        int alertedThermal = -1;
         StreamState[] states = Array.Empty<StreamState>();
         Recorder statesOf;  // the recorder that states and lastGazeNs are of
         bool keepingAwake;
@@ -58,6 +68,7 @@ namespace Ml2Rec
                 states = Array.Empty<StreamState>();
                 lastGazeNs = 0;
                 nextCheck = 0;
+                alertedThermal = -1;
             }
             if (Recorder.TakeSleepEnd(out SleepEnd end)) EndedBySleep?.Invoke(end);
             if (Recorder.TakeFaultEnd(out FaultEnd fault)) Faulted?.Invoke(fault);
@@ -67,10 +78,26 @@ namespace Ml2Rec
                 lastGazeNs = gaze.TNs;
                 GazeArrived(gaze);
             }
-            if (StreamChanged != null && Recorder.IsRunning && Time.realtimeSinceStartupAsDouble >= nextCheck)
+            if (Recorder.IsRunning && Time.realtimeSinceStartupAsDouble >= nextCheck)
             {
                 nextCheck = Time.realtimeSinceStartupAsDouble + 1;
-                CheckStreams();
+                if (StreamChanged != null) CheckStreams();
+                if (ThermalAlert != null) CheckThermal();
+            }
+        }
+
+        void CheckThermal()
+        {
+            if (!Recorder.TryGetDeviceStatus(out DeviceStatus status) || status.ThermalStatus < 0) return;
+            int now = status.ThermalStatus;
+            if (now < WarnThermalStatus)
+            {
+                alertedThermal = -1;
+            }
+            else if (now != alertedThermal)
+            {
+                alertedThermal = now;
+                ThermalAlert(now);
             }
         }
 

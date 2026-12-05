@@ -114,6 +114,9 @@ namespace Ml2Rec.Tests
         static void Call(RecorderDriver driver, string method, params object[] args) =>
             typeof(RecorderDriver).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(driver, args);
 
+        static void SetField(RecorderDriver driver, string field, object value) =>
+            typeof(RecorderDriver).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(driver, value);
+
         [Test]
         public void APauseWithoutASleepIsAGapInTheSameFile()
         {
@@ -201,6 +204,35 @@ namespace Ml2Rec.Tests
                 recorder.Dispose();
             }
             CollectionAssert.AreEqual(new[] { "start", "pause", "resume", "stop_after_sleep", "destroy" }, fake.Lifecycle);
+        }
+
+        [Test]
+        public void AHotHeadsetIsToldOncePerStatusAndTheRecordingGoesOn()
+        {
+            var fake = new FakeSession();
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                var alerts = new List<int>();
+                driver.ThermalAlert += alerts.Add;
+                // Each status is read on a check of its own: the driver checks once a second.
+                foreach (int status in new[] { 1, 2, 2, 5, 1, 3 })
+                {
+                    fake.LastRead = new DeviceStatus { ThermalStatus = status };
+                    Call(driver, "Update");
+                    SetField(driver, "nextCheck", 0.0);
+                }
+                CollectionAssert.AreEqual(new[] { 2, 5, 3 }, alerts);
+                Assert.IsTrue(recorder.IsRunning);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
         }
 
         [Test]

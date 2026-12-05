@@ -75,6 +75,7 @@ namespace Ml2Rec.Samples
             driver.StreamChanged += OnStreamChanged;
             driver.EndedBySleep += OnEndedBySleep;
             driver.Faulted += OnFaulted;
+            driver.ThermalAlert += status => Say($"The headset is hot (thermal status {status}); the recording goes on.", status >= 5);
             AdbCommandReceiver.Listen();
             choices = new ConfigChoices(RecordingConfig.Presets, configs);
             var names = new string[choices.Count];
