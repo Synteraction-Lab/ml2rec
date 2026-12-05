@@ -1209,6 +1209,70 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void StopDisposeAndDiscardWaitForASynchronousStart()
+        {
+            // StopAsync during sync Start waits without NullReferenceException.
+            var stopFake = new FakeSession { StartGate = new ManualResetEventSlim() };
+            var stopRec = new Recorder(stopFake);
+            stopRec.SetConsent(Consent.NotRequired, "test");
+            stopRec.Configure(new RecordingConfig());
+            Task stopTrigger = Task.Run(() =>
+            {
+                Assert.IsTrue(stopFake.StartEntered.Wait(5000));
+                Task stopping = stopRec.StopAsync();
+                Assert.IsFalse(stopping.Wait(50));
+                stopFake.StartGate.Set();
+                return stopping;
+            });
+            Assert.AreEqual(Status.Ok, stopRec.Start(Path.Combine(root, "sync_stop.vrs")));
+            Assert.IsTrue(stopTrigger.Wait(5000));
+            stopTrigger.GetAwaiter().GetResult();
+            Assert.IsFalse(stopRec.IsRunning);
+            stopRec.Dispose();
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, stopFake.Lifecycle);
+
+            // Dispose during sync StartSession waits and destroys cleanly.
+            var disposeFake = new FakeSession { StartGate = new ManualResetEventSlim() };
+            var disposeRec = new Recorder(disposeFake);
+            disposeRec.SetConsent(Consent.NotRequired, "test");
+            disposeRec.Configure(new RecordingConfig());
+            Task disposeTrigger = Task.Run(() =>
+            {
+                Assert.IsTrue(disposeFake.StartEntered.Wait(5000));
+                Task disposing = Task.Run(() => disposeRec.Dispose());
+                Assert.IsFalse(disposing.Wait(50));
+                disposeFake.StartGate.Set();
+                return disposing;
+            });
+            Assert.AreEqual(Status.Ok, disposeRec.StartSession(root, "sync_dispose"));
+            Assert.IsTrue(disposeTrigger.Wait(5000));
+            disposeTrigger.GetAwaiter().GetResult();
+            Assert.IsTrue(disposeFake.Destroyed);
+            CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, disposeFake.Lifecycle);
+
+            // DiscardAsync during sync StartSession waits, stops, and removes the folder.
+            var discardFake = new FakeSession { StartGate = new ManualResetEventSlim() };
+            var discardRec = new Recorder(discardFake);
+            discardRec.SetConsent(Consent.NotRequired, "test");
+            discardRec.Configure(new RecordingConfig());
+            Task discardTrigger = Task.Run(() =>
+            {
+                Assert.IsTrue(discardFake.StartEntered.Wait(5000));
+                Task discarding = discardRec.DiscardAsync();
+                Assert.IsFalse(discarding.Wait(50));
+                discardFake.StartGate.Set();
+                return discarding;
+            });
+            Assert.AreEqual(Status.Ok, discardRec.StartSession(root, "sync_discard"));
+            Assert.IsTrue(discardTrigger.Wait(5000));
+            discardTrigger.GetAwaiter().GetResult();
+            Assert.IsFalse(discardRec.IsRunning);
+            Assert.IsFalse(Directory.Exists(discardRec.FolderPath));
+            discardRec.Dispose();
+            CollectionAssert.AreEqual(new[] { "start", "stop", "discard", "destroy" }, discardFake.Lifecycle);
+        }
+
+        [Test]
         public void DriverCallbacksMayDisposeOrDetachTheRecorderSafely()
         {
             var go = new UnityEngine.GameObject("driver");

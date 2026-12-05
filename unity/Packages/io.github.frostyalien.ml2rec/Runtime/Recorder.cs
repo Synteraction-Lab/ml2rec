@@ -185,30 +185,32 @@ namespace Ml2Rec
         public Status StartSession(string root, string label)
         {
             CheckCanStart();
-            lock (lifecycle)
+            return RunStart(() =>
             {
-                if (running || starting || stopWanted || discarded || Volatile.Read(ref calls) < 0)
-                    throw new InvalidOperationException("start: session is already starting, running, or stopped");
-                starting = true;
-            }
-            SessionFolder created = null;
-            try
-            {
-                var info = new JObject { ["app_id"] = Application.identifier, ["app_version"] = Application.version, ["preset"] = preset };
-                created = SessionFolder.Create(root, DateTime.UtcNow, Application.identifier, label, info);
-                lock (lifecycle) folder = created;
-                return StartNative(System.IO.Path.Combine(created.Path, SessionFolder.Recording));
-            }
-            catch
-            {
-                created?.Delete();
-                lock (lifecycle)
+                SessionFolder created = null;
+                try
                 {
-                    if (ReferenceEquals(folder, created)) folder = null;
-                    starting = false;
+                    var info = new JObject { ["app_id"] = Application.identifier, ["app_version"] = Application.version, ["preset"] = preset };
+                    created = SessionFolder.Create(root, DateTime.UtcNow, Application.identifier, label, info);
+                    lock (lifecycle) folder = created;
+                    return StartNative(System.IO.Path.Combine(created.Path, SessionFolder.Recording));
                 }
-                throw;
-            }
+                catch
+                {
+                    try
+                    {
+                        created?.Delete();
+                    }
+                    finally
+                    {
+                        lock (lifecycle)
+                        {
+                            if (ReferenceEquals(folder, created)) folder = null;
+                        }
+                    }
+                    throw;
+                }
+            });
         }
 
         /// <summary>
@@ -232,8 +234,17 @@ namespace Ml2Rec
                 }
                 catch
                 {
-                    created.Delete();
-                    lock (lifecycle) folder = null;
+                    try
+                    {
+                        created.Delete();
+                    }
+                    finally
+                    {
+                        lock (lifecycle)
+                        {
+                            if (ReferenceEquals(folder, created)) folder = null;
+                        }
+                    }
                     throw;
                 }
             });
@@ -250,21 +261,7 @@ namespace Ml2Rec
         public Status Start(string vrsPath)
         {
             CheckCanStart();
-            lock (lifecycle)
-            {
-                if (running || starting || stopWanted || discarded || Volatile.Read(ref calls) < 0)
-                    throw new InvalidOperationException("start: session is already starting, running, or stopped");
-                starting = true;
-            }
-            try
-            {
-                return StartNative(vrsPath);
-            }
-            catch
-            {
-                lock (lifecycle) starting = false;
-                throw;
-            }
+            return RunStart(() => StartNative(vrsPath));
         }
 
         /// <summary>
@@ -275,6 +272,27 @@ namespace Ml2Rec
         {
             CheckCanStart();
             return RunStartAsync(() => StartNative(vrsPath));
+        }
+
+        Status RunStart(Func<Status> work)
+        {
+            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (lifecycle)
+            {
+                if (running || starting || stopWanted || discarded || Volatile.Read(ref calls) < 0)
+                    throw new InvalidOperationException("start: session is already starting, running, or stopped");
+                starting = true;
+                startTask = done.Task;
+            }
+            try
+            {
+                return work();
+            }
+            finally
+            {
+                lock (lifecycle) starting = false;
+                done.TrySetResult(true);
+            }
         }
 
         Task<Status> RunStartAsync(Func<Status> work)
