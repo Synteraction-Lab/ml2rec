@@ -107,7 +107,8 @@ TEST_F(DeviceStatusTest, PreflightRefusesStartWhenFreeStorageIsLow) {
   stop();
 }
 
-TEST_F(DeviceStatusTest, ThermalAlertsWarnAndEmergencyStopsProducers) {
+// A hot headset is the wearer's call, not the library's: every level is journalled, and capture goes on.
+TEST_F(DeviceStatusTest, ThermalStatusIsJournalledAndNeverStopsCapture) {
   const fake_device_status::Reset reset;
   fake_video::Install fakes;
   create(test_config::Config()
@@ -121,34 +122,25 @@ TEST_F(DeviceStatusTest, ThermalAlertsWarnAndEmergencyStopsProducers) {
   EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_RUNNING);
   EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
 
-  // SEVERE (3): alert emitted once, streams keep running without degrading.
+  // SEVERE (3): alert emitted once; the same level at the next read is not repeated.
   fake_device_status::thermalStatus = 3;
-  clock_.advanceMs(5000);
-  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_RUNNING);
-  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
-  // Same level again at next 5 s tick: deduplicated, no extra alert.
-  clock_.advanceMs(5000);
+  clock_.advanceMs(10000);
   EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
 
-  // EMERGENCY (5): alert emitted and producers stop promptly before session_stop.
+  // EMERGENCY (5): journalled, and every stream records on.
   fake_device_status::thermalStatus = 5;
   clock_.advanceMs(5000);
-  bool cameraClosed = false;
-  for (int i = 0; i < 200; ++i) {
-    const std::vector<std::string> ev = fake_video::events();
-    if (std::find(ev.begin(), ev.end(), "rgb_cv camera closed") != ev.end()) {
-      cameraClosed = true;
-      break;
-    }
-    clock_.advanceMs(10);
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-  EXPECT_TRUE(cameraClosed);
-  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_FAILED);
-  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_FAILED);
   const uint64_t headBefore = stats("head_pose").frames_in;
-  clock_.advanceMs(500);
-  EXPECT_EQ(stats("head_pose").frames_in, headBefore);
+  const uint64_t videoBefore = stats("rgb_cv").frames_in;
+  clock_.advanceMs(1000);
+  EXPECT_EQ(stats("head_pose").state, ML2REC_STREAM_RUNNING);
+  EXPECT_EQ(stats("rgb_cv").state, ML2REC_STREAM_RUNNING);
+  EXPECT_GT(stats("head_pose").frames_in, headBefore);
+  EXPECT_GT(stats("rgb_cv").frames_in, videoBefore);
+  const std::vector<std::string> ev = fake_video::events();
+  EXPECT_EQ(std::find(ev.begin(), ev.end(), "rgb_cv camera closing"), ev.end());
+  ml2rec_frame_input in{};
+  EXPECT_EQ(ml2rec_session_write_frame(s_, &in), ML2REC_OK);
 
   stop();
   const RecorderEvents events = read<RecorderEvents>("events");

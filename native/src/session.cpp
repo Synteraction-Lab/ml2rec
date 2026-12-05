@@ -329,13 +329,6 @@ void Session::onDeviceStatus(int32_t thermalStatus, int64_t freeBytes) {
   } else if (thermalStatus >= 0 && thermalStatus < kThermalWarnStatus) {
     lastAlertedThermal_ = -1;
   }
-  if (thermalStatus >= kThermalEmergencyStatus && !emergencyFault_) {
-    emergencyFault_ = true;
-    for (auto& s : streams_) {
-      s->fail();
-    }
-    triggerFaultStop();
-  }
   if (freeBytes >= 0 && freeBytes < kMinRunFreeBytes) {
     if (!storageLow_.exchange(true)) {
       LOGW("free storage critically low: %lld MB", static_cast<long long>(freeBytes >> 20));

@@ -161,7 +161,6 @@ class Session {
   std::atomic<bool> fileFailed_{false};  // a write failed: nothing more reaches the file
   std::atomic<bool> storageLow_{false};  // free storage fell below kMinRunFreeBytes
   bool storageWarned_ = false;           // housekeeping thread only
-  bool emergencyFault_ = false;          // housekeeping thread only
   int32_t lastAlertedThermal_ = -1;      // housekeeping thread only
   std::atomic<bool> faultStopTriggered_{false};
   std::thread faultStopThread_;
