@@ -109,12 +109,11 @@ foreach (string p in resolved.Permissions)
     if (!granted.Contains(p)) Debug.LogWarning("denied: " + p);
 ```
 
-A denied permission does not stop `Start`; its streams do not record. From the code: without the camera
-the camera's stream turns `Failed` once it tries to open (watch its state, step 8); without eye
-tracking the eye streams stay `Waiting`, and the core tries again once a second, so they start if the
-permission comes later. What a denied pupil size does was not checked on the headset. The sample
-refuses to start until every permission is granted, and waits a second after a prompt for the eye
-tracker to start.
+`Start` refuses to start while a permission the streams need is not granted: it throws
+`InvalidOperationException`, naming each missing permission and the streams that need it, before it
+makes any folder or file. Leave those streams out of the configuration, or ask again. After a prompt,
+wait a second for the eye tracker to start, as the sample does; an eye stream that still has no
+sample 2 s after the start is `Late` (step 8).
 
 If the wearer denies the camera, Android also blocks it in its app-ops. This undoes that:
 

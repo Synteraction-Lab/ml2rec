@@ -24,8 +24,14 @@ namespace Ml2Rec.Tests
             Directory.CreateDirectory(root);
         }
 
+        static readonly Func<string, bool> PermissionGranted = Recorder.PermissionGranted;
+
         [TearDown]
-        public void TearDown() => Directory.Delete(root, true);
+        public void TearDown()
+        {
+            Recorder.PermissionGranted = PermissionGranted;
+            Directory.Delete(root, true);
+        }
 
         static Recorder Started(FakeSession fake, string root)
         {
@@ -901,6 +907,32 @@ namespace Ml2Rec.Tests
                 UnityEngine.Object.DestroyImmediate(go);
                 recorder.Dispose();
             }
+        }
+
+        [Test]
+        public void EveryStartRefusesAMissingPermissionBeforeMakingAnything()
+        {
+            Recorder.PermissionGranted = p => p != Permissions.Camera;
+            var fake = new FakeSession();
+            var recorder = new Recorder(fake);
+            recorder.SetConsent(Consent.NotRequired, "test");
+            recorder.Configure(new RecordingConfig().Enable(Streams.RgbCv).Enable(Streams.RgbMr).Enable(Streams.EyeGaze).Resolve());
+            string vrs = Path.Combine(root, "x.vrs");
+            foreach (TestDelegate start in new TestDelegate[]
+                     {
+                         () => recorder.StartSession(root, "x"), () => recorder.StartSessionAsync(root, "x"),
+                         () => recorder.Start(vrs), () => recorder.StartAsync(vrs),
+                     })
+            {
+                var e = Assert.Throws<InvalidOperationException>(start);
+                StringAssert.Contains("not granted: android.permission.CAMERA (for rgb_cv, rgb_mr).", e.Message);
+            }
+            CollectionAssert.IsEmpty(Directory.GetFileSystemEntries(root));
+            CollectionAssert.IsEmpty(fake.Lifecycle);
+
+            Recorder.PermissionGranted = p => true;
+            Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
+            recorder.Dispose();
         }
 
         [Test]

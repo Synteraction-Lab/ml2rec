@@ -20,7 +20,7 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `ResolvedConfig Configure(RecordingConfig config)` | Resolves and sets the streams, once, before `Start`. Throws `ConfigException` with every mistake. |
 | `Configure(ResolvedConfig config)` | The same, for a configuration resolved already. Also tags the file with the requested configuration, the app, Unity and OS versions and the device id. |
 | `Status StartSession(string root, string label)` | Like `Start`, into a new folder under `root` named after the UTC time, the app and the label, with `recording.vrs` and `session.json`. |
-| `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, without consent, and while another recording runs. A camera opens in the background: watch its state. |
+| `Status Start(string vrsPath)` | Opens the file and starts the streams. Returns `Ok`, or the first stream failure while the session still runs (`Unsupported`, `Device`). Throws `InvalidOperationException` for `IO`, `State`, `InvalidArg` and `Internal`, without consent, when a permission a configured stream needs is not granted (naming each with its streams, before any folder or file is made), and while another recording runs. A camera opens in the background: watch its state. |
 | `string FolderPath` | The session folder, or null after `Start`. |
 | `bool IsRunning` | From `Start` until a stop, a discard, or a sleep that ends the file. |
 | `bool FileFailed` | True once a write to the file failed, as on a full disk; nothing more is recorded. Known about a second later. |
@@ -110,7 +110,7 @@ All are plain structs that mirror the C ABI's, read with no allocation.
   thread, not Unity's main thread; with nothing missing it runs at once on the caller's. The constants
   `Permissions.Camera`, `EyeTracking` and `PupilSize` name them; `ResolvedConfig.Permissions`, a
   `string[]`, lists what a configuration needs. The package declares all three in the Android manifest.
-  `Start` does not check them: a stream whose permission is missing does not record
+  `Start` refuses to start while one of them is not granted
   ([the integration guide](../integration.md#3-ask-for-the-permissions)).
 - `Consent` is `Obtained` or `NotRequired`, for `Recorder.SetConsent`.
 

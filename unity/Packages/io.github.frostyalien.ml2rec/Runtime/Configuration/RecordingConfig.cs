@@ -150,6 +150,8 @@ namespace Ml2Rec
         public IReadOnlyList<string> Warnings { get; }
         /// <summary>The Android permissions the streams need.</summary>
         public string[] Permissions { get; }
+        // Each of Permissions, with the streams that need it.
+        internal (string Permission, string[] Streams)[] PermissionNeeds { get; }
         /// <summary>What the file grows by, as the registry estimates it.</summary>
         public double BytesPerSecond { get; }
         /// <summary>The hardware encoder's sessions it takes.</summary>
@@ -174,7 +176,12 @@ namespace Ml2Rec
                 EncoderSessions += (int?)entry["encoder_sessions"] ?? 0;
                 BytesPerSecond += EstimatedBytesPerSecond(entry, (JObject)stream.Value);
             }
-            Permissions = Streams.SelectMany(s => Registry.Document["streams"][s]["permissions"]?.Values<string>() ?? Enumerable.Empty<string>()).Distinct().ToArray();
+            PermissionNeeds = Streams
+                .SelectMany(s => (Registry.Document["streams"][s]["permissions"]?.Values<string>() ?? Enumerable.Empty<string>()).Select(p => (p, s)))
+                .GroupBy(n => n.p, n => n.s)
+                .Select(g => (g.Key, g.ToArray()))
+                .ToArray();
+            Permissions = PermissionNeeds.Select(n => n.Permission).ToArray();
         }
     }
 

@@ -24,6 +24,7 @@ namespace Ml2Rec
         readonly Dictionary<string, string> tags = new Dictionary<string, string>();
         string configJson;
         bool resumeAfterSleep;
+        (string Permission, string[] Streams)[] permissionNeeds = Array.Empty<(string, string[])>();
         string firstPath, path;
         volatile int files;
         // The any-thread calls under way; Closed is added when Dispose begins, which then waits for them.
@@ -136,6 +137,30 @@ namespace Ml2Rec
             Check(native.Configure(config.Json), "configure");
             configJson = config.Json;
             resumeAfterSleep = config.ResumeAfterSleep;
+            permissionNeeds = config.PermissionNeeds;
+        }
+
+        // Whether the app holds an Android permission. Tests replace it.
+        internal static Func<string, bool> PermissionGranted = HasPermission;
+
+        static bool HasPermission(string permission)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission);
+#else
+            return true;
+#endif
+        }
+
+        // Before anything is made: consent given, and every permission the streams need granted.
+        void CheckCanStart()
+        {
+            if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
+            var missing = new List<string>();
+            foreach (var (permission, streams) in permissionNeeds)
+                if (!PermissionGranted(permission)) missing.Add($"{permission} (for {string.Join(", ", streams)})");
+            if (missing.Count > 0)
+                throw new InvalidOperationException($"start: not granted: {string.Join("; ", missing)}. Ask with Permissions.Request first");
         }
 
         /// <summary>
@@ -159,6 +184,7 @@ namespace Ml2Rec
         /// </summary>
         public Status StartSession(string root, string label)
         {
+            CheckCanStart();
             var info = new JObject { ["app_id"] = Application.identifier, ["app_version"] = Application.version, ["preset"] = preset };
             folder = SessionFolder.Create(root, DateTime.UtcNow, Application.identifier, label, info);
             try
@@ -179,7 +205,7 @@ namespace Ml2Rec
         /// </summary>
         public Task<Status> StartSessionAsync(string root, string label)
         {
-            if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
+            CheckCanStart();
             // Application properties require Unity's main thread; snapshot before moving off-thread.
             string appId = Application.identifier;
             string appVersion = Application.version;
@@ -204,13 +230,14 @@ namespace Ml2Rec
         /// <summary>
         /// Opens the file. Returns the first stream failure (the session still runs), or Ok. A
         /// camera opens in the background: check its stream's state for StreamState.Failed.
-        /// Throws InvalidOperationException without SetConsent.
+        /// Throws InvalidOperationException without SetConsent, or when a permission that a configured
+        /// stream needs is not granted (it names them), before any file is made.
         /// One recording at a time: throws until another recorder's Stop, or the task of its StopAsync,
         /// has completed.
         /// </summary>
         public Status Start(string vrsPath)
         {
-            if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
+            CheckCanStart();
             lock (lifecycle)
             {
                 if (running || starting)
@@ -226,7 +253,7 @@ namespace Ml2Rec
         /// </summary>
         public Task<Status> StartAsync(string vrsPath)
         {
-            if (!consentGiven) throw new InvalidOperationException("start: SetConsent has not been called");
+            CheckCanStart();
             return RunStartAsync(() => StartNative(vrsPath));
         }
 
