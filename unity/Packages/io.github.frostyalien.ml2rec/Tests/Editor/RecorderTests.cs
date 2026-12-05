@@ -1212,6 +1212,8 @@ namespace Ml2Rec.Tests
         [Test]
         public void StopDisposeAndDiscardWaitForASynchronousStart()
         {
+            // Each helper opens StartGate in finally: when its assert throws, Start on this thread still returns,
+            // so a regression fails the test instead of hanging the run.
             // StopAsync during sync Start waits without NullReferenceException.
             var stopFake = new FakeSession { StartGate = new ManualResetEventSlim() };
             var stopRec = new Recorder(stopFake);
@@ -1219,11 +1221,17 @@ namespace Ml2Rec.Tests
             stopRec.Configure(new RecordingConfig());
             Task stopTrigger = Task.Run(() =>
             {
-                Assert.IsTrue(stopFake.StartEntered.Wait(5000));
-                Task stopping = stopRec.StopAsync();
-                Assert.IsFalse(stopping.Wait(50));
-                stopFake.StartGate.Set();
-                return stopping;
+                try
+                {
+                    Assert.IsTrue(stopFake.StartEntered.Wait(5000));
+                    Task stopping = stopRec.StopAsync();
+                    Assert.IsFalse(stopping.Wait(50));
+                    return stopping;
+                }
+                finally
+                {
+                    stopFake.StartGate.Set();
+                }
             });
             Assert.AreEqual(Status.Ok, stopRec.Start(Path.Combine(root, "sync_stop.vrs")));
             Assert.IsTrue(stopTrigger.Wait(5000));
@@ -1239,11 +1247,17 @@ namespace Ml2Rec.Tests
             disposeRec.Configure(new RecordingConfig());
             Task disposeTrigger = Task.Run(() =>
             {
-                Assert.IsTrue(disposeFake.StartEntered.Wait(5000));
-                Task disposing = Task.Run(() => disposeRec.Dispose());
-                Assert.IsFalse(disposing.Wait(50));
-                disposeFake.StartGate.Set();
-                return disposing;
+                try
+                {
+                    Assert.IsTrue(disposeFake.StartEntered.Wait(5000));
+                    Task disposing = Task.Run(() => disposeRec.Dispose());
+                    Assert.IsFalse(disposing.Wait(50));
+                    return disposing;
+                }
+                finally
+                {
+                    disposeFake.StartGate.Set();
+                }
             });
             Assert.AreEqual(Status.Ok, disposeRec.StartSession(root, "sync_dispose"));
             Assert.IsTrue(disposeTrigger.Wait(5000));
@@ -1258,11 +1272,17 @@ namespace Ml2Rec.Tests
             discardRec.Configure(new RecordingConfig());
             Task discardTrigger = Task.Run(() =>
             {
-                Assert.IsTrue(discardFake.StartEntered.Wait(5000));
-                Task discarding = discardRec.DiscardAsync();
-                Assert.IsFalse(discarding.Wait(50));
-                discardFake.StartGate.Set();
-                return discarding;
+                try
+                {
+                    Assert.IsTrue(discardFake.StartEntered.Wait(5000));
+                    Task discarding = discardRec.DiscardAsync();
+                    Assert.IsFalse(discarding.Wait(50));
+                    return discarding;
+                }
+                finally
+                {
+                    discardFake.StartGate.Set();
+                }
             });
             Assert.AreEqual(Status.Ok, discardRec.StartSession(root, "sync_discard"));
             Assert.IsTrue(discardTrigger.Wait(5000));
