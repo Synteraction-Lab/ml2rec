@@ -603,22 +603,57 @@ namespace Ml2Rec
             return heapBytes;
         }
 
-        /// <summary>Every stream of the session, once it is configured.</summary>
-        public int StreamCount => native.StreamCount();
+        /// <summary>Every stream of the session, once it is configured. 0 once disposed.</summary>
+        public int StreamCount
+        {
+            get
+            {
+                if (!Enter()) return 0;
+                try
+                {
+                    return native.StreamCount();
+                }
+                finally
+                {
+                    Exit();
+                }
+            }
+        }
 
-        /// <summary>The label of a stream, from 0 to StreamCount - 1.</summary>
-        public string GetLabel(int stream)
+        string ReadLabel(int stream)
         {
             byte* label = stackalloc byte[128];
             Check(native.StreamLabel(stream, label, 128), "stream_label");
             return Marshal.PtrToStringAnsi((IntPtr)label);
         }
 
+        /// <summary>The label of a stream, from 0 to StreamCount - 1.</summary>
+        public string GetLabel(int stream)
+        {
+            if (!Enter()) return "";
+            try
+            {
+                return ReadLabel(stream);
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
         /// <summary>A stream's counters and state. Usable after the stop too, until Dispose.</summary>
         public StreamStats GetStats(int stream)
         {
-            native.GetStats(stream, out StreamStats s);
-            return s;
+            if (!Enter()) return default;
+            try
+            {
+                native.GetStats(stream, out StreamStats s);
+                return s;
+            }
+            finally
+            {
+                Exit();
+            }
         }
 
         /// <summary>How far the file's writer is behind. False when not recording.</summary>
@@ -942,15 +977,17 @@ namespace Ml2Rec
             if (active && stop.IsCompleted) stop.GetAwaiter().GetResult();
         }
 
+        // Called only from RunStop where stopsRunning > 0 keeps native alive even after Dispose sets Closed.
         JArray StreamsInfo()
         {
             var streams = new JArray();
-            for (int i = 0; i < StreamCount; ++i)
+            int count = native.StreamCount();
+            for (int i = 0; i < count; ++i)
             {
-                StreamStats s = GetStats(i);
+                native.GetStats(i, out StreamStats s);
                 streams.Add(new JObject
                 {
-                    ["label"] = GetLabel(i), ["state"] = s.State.ToString(), ["frames_in"] = s.FramesIn, ["frames_written"] = s.FramesWritten,
+                    ["label"] = ReadLabel(i), ["state"] = s.State.ToString(), ["frames_in"] = s.FramesIn, ["frames_written"] = s.FramesWritten,
                     ["frames_dropped"] = s.FramesDropped, ["bytes_written"] = s.BytesWritten,
                 });
             }

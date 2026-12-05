@@ -218,6 +218,7 @@ namespace Ml2Rec.Samples
 
         IEnumerator Begin(ResolvedConfig config, string configName, string sessionLabel, string by)
         {
+            driver.Recorder = null;
             recorder?.Dispose();
             recorder = null;
             Task<Status> startTask;
@@ -314,6 +315,7 @@ namespace Ml2Rec.Samples
                 Choose(choice);
                 yield break;
             }
+            driver.Recorder = null;
             recorder.Dispose();
             recorder = null;
             labels = Array.Empty<string>();
@@ -460,6 +462,7 @@ namespace Ml2Rec.Samples
         // A pause, for the home menu for example, is a gap in the recording, which goes on. A sleep of the headset ends it.
         void OnEndedBySleep(SleepEnd end)
         {
+            if (recorder == null) return;
             string how = end.Resumed ? "it goes on in the next file" : "it is saved";
             Say($"A sleep of {end.AsleepS:F0} s ended the recording; {how}.", false);
             Look();
@@ -469,6 +472,7 @@ namespace Ml2Rec.Samples
         // Free storage ran out: the recorder has stopped, and the file says why.
         void OnFaulted(FaultEnd end)
         {
+            if (recorder == null) return;
             Say(end.Closed ? "Free storage ran out, so the recording ended; it is saved." : "Free storage ran out, and the recording could not be saved whole.", true);
             Look();
             if (end.Closed) ShowSaved();
@@ -479,6 +483,7 @@ namespace Ml2Rec.Samples
         {
             try
             {
+                if (driver != null) driver.Recorder = null;
                 // Waits for a start under way.
                 startingRecorder?.Dispose();
                 recorder?.Dispose();

@@ -63,36 +63,47 @@ namespace Ml2Rec
 
         void Update()
         {
-            KeepAwake(Recorder != null && Recorder.IsRunning);
-            if (Recorder == null) return;
-            if (!ReferenceEquals(Recorder, statesOf))
+            Recorder r = Recorder;
+            KeepAwake(r != null && r.IsRunning);
+            if (r == null) return;
+            if (!ReferenceEquals(r, statesOf))
             {
                 // The next recording's: nothing it says is compared with the last one's.
-                statesOf = Recorder;
+                statesOf = r;
                 states = Array.Empty<StreamState>();
                 lastGazeNs = 0;
                 nextCheck = 0;
                 alertedThermal = -1;
             }
-            if (Recorder.TakeSleepEnd(out SleepEnd end)) EndedBySleep?.Invoke(end);
-            if (Recorder.TakeFaultEnd(out FaultEnd fault)) Faulted?.Invoke(fault);
-            Recorder.WriteFrame();
-            if (GazeArrived != null && Recorder.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
+            if (r.TakeSleepEnd(out SleepEnd end))
+            {
+                EndedBySleep?.Invoke(end);
+                if (!ReferenceEquals(Recorder, r)) return;
+            }
+            if (r.TakeFaultEnd(out FaultEnd fault))
+            {
+                Faulted?.Invoke(fault);
+                if (!ReferenceEquals(Recorder, r)) return;
+            }
+            r.WriteFrame();
+            if (GazeArrived != null && r.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
             {
                 lastGazeNs = gaze.TNs;
                 GazeArrived(gaze);
+                if (!ReferenceEquals(Recorder, r)) return;
             }
-            if (Recorder.IsRunning && Time.realtimeSinceStartupAsDouble >= nextCheck)
+            if (r.IsRunning && Time.realtimeSinceStartupAsDouble >= nextCheck)
             {
                 nextCheck = Time.realtimeSinceStartupAsDouble + 1;
-                if (StreamChanged != null) CheckStreams();
-                if (ThermalAlert != null) CheckThermal();
+                if (StreamChanged != null) CheckStreams(r);
+                if (!ReferenceEquals(Recorder, r) || !r.IsRunning) return;
+                if (ThermalAlert != null) CheckThermal(r);
             }
         }
 
-        void CheckThermal()
+        void CheckThermal(Recorder r)
         {
-            if (!Recorder.TryGetDeviceStatus(out DeviceStatus status) || status.ThermalStatus < 0) return;
+            if (!r.TryGetDeviceStatus(out DeviceStatus status) || status.ThermalStatus < 0) return;
             int now = status.ThermalStatus;
             if (now < WarnThermalStatus)
             {
@@ -105,15 +116,16 @@ namespace Ml2Rec
             }
         }
 
-        void CheckStreams()
+        void CheckStreams(Recorder r)
         {
-            int count = Recorder.StreamCount;
+            int count = r.StreamCount;
             if (states.Length != count) states = new StreamState[count];
             for (int i = 0; i < count; ++i)
             {
-                StreamState before = states[i], now = Recorder.GetStats(i).State;
+                if (!ReferenceEquals(Recorder, r) || !r.IsRunning) return;
+                StreamState before = states[i], now = r.GetStats(i).State;
                 states[i] = now;
-                if (now != before) StreamChanged(Recorder.GetLabel(i), before, now);
+                if (now != before) StreamChanged(r.GetLabel(i), before, now);
             }
         }
 

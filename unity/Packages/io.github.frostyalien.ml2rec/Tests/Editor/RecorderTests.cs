@@ -863,6 +863,9 @@ namespace Ml2Rec.Tests
             Assert.IsFalse(recorder.TryGetDeviceStatus(out _));
             Assert.IsFalse(recorder.TryAcquireLatestFrame(out _));
             Assert.IsFalse(recorder.TryGetLiveFrameStats(out _));
+            Assert.AreEqual(0, recorder.StreamCount);
+            Assert.AreEqual("", recorder.GetLabel(0));
+            Assert.AreEqual(default(StreamStats), recorder.GetStats(0));
             recorder.NoteState("pause");
             recorder.DiscardAsync().Wait();
             recorder.Dispose();
@@ -1075,6 +1078,89 @@ namespace Ml2Rec.Tests
             recorder.Dispose();
             CollectionAssert.AreEqual(new[] { "start", "stop", "destroy" }, fake.Lifecycle);
         }
+
+        [Test]
+        public void DriverCallbacksMayDisposeOrDetachTheRecorderSafely()
+        {
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                // Faulted disposes and detaches.
+                var faultFake = new FakeSession { WriteFrameStatus = (int)Status.NoSpace };
+                Recorder faultRec = Started(faultFake, root);
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = faultRec;
+                int faultCalls = 0;
+                driver.Faulted += _ =>
+                {
+                    ++faultCalls;
+                    faultRec.Dispose();
+                    driver.Recorder = null;
+                };
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, "ml2rec: free storage ran out; the recording ends");
+                Call(driver, "Update");
+                Assert.IsTrue(faultRec.Stopping.Wait(5000));
+                Assert.DoesNotThrow(() => Call(driver, "Update"));
+                Assert.AreEqual(1, faultCalls);
+                Assert.AreEqual(0, faultFake.UsedAfterDestroy);
+
+                // EndedBySleep disposes and detaches.
+                var sleepFake = new FakeSession { AsleepNs = 5_000_000_000 };
+                Recorder sleepRec = Started(sleepFake, root);
+                driver.Recorder = sleepRec;
+                int sleepCalls = 0;
+                driver.EndedBySleep += _ =>
+                {
+                    ++sleepCalls;
+                    sleepRec.Dispose();
+                    driver.Recorder = null;
+                };
+                sleepRec.Pause();
+                sleepRec.Resume();
+                Assert.IsTrue(sleepRec.Stopping.Wait(5000));
+                Assert.DoesNotThrow(() => Call(driver, "Update"));
+                Assert.AreEqual(1, sleepCalls);
+                Assert.AreEqual(0, sleepFake.UsedAfterDestroy);
+
+                // StreamChanged disposes mid-loop both with and without detaching driver.Recorder.
+                foreach (bool detach in new[] { true, false })
+                {
+                    var streamFake = new FakeSession
+                    {
+                        Streams = 2,
+                        State = StreamState.Running,
+                        LastRead = new DeviceStatus { ThermalStatus = 3 },
+                    };
+                    Recorder streamRec = Started(streamFake, root);
+                    var subGo = new UnityEngine.GameObject("driver_stream");
+                    try
+                    {
+                        var subDriver = subGo.AddComponent<RecorderDriver>();
+                        subDriver.Recorder = streamRec;
+                        int streamCalls = 0, thermalCalls = 0;
+                        subDriver.StreamChanged += (_, __, ___) =>
+                        {
+                            ++streamCalls;
+                            streamRec.Dispose();
+                            if (detach) subDriver.Recorder = null;
+                        };
+                        subDriver.ThermalAlert += _ => ++thermalCalls;
+                        Assert.DoesNotThrow(() => Call(subDriver, "Update"));
+                        Assert.AreEqual(1, streamCalls);
+                        Assert.AreEqual(0, thermalCalls);
+                        Assert.AreEqual(0, streamFake.UsedAfterDestroy);
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(subGo);
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 
     // Records the lifecycle calls; one stream, labelled "imu".
@@ -1232,10 +1318,17 @@ namespace Ml2Rec.Tests
             if (Destroyed) Interlocked.Increment(ref UsedAfterDestroy);
             return 0;
         }
-        public int StreamCount() => 1;
+        public int Streams = 1;
+
+        public int StreamCount()
+        {
+            Use();
+            return Streams;
+        }
 
         public int StreamLabel(int stream, byte* label, uint capacity)
         {
+            Use();
             label[0] = (byte)'i';
             label[1] = (byte)'m';
             label[2] = (byte)'u';
@@ -1247,6 +1340,7 @@ namespace Ml2Rec.Tests
 
         public int GetStats(int stream, out StreamStats stats)
         {
+            Use();
             stats = default;
             stats.State = State;
             return 0;
