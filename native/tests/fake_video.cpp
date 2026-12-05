@@ -351,6 +351,9 @@ class FakeCamera : public ml2rec::Camera {
       const int64_t now = ml2rec::monotonicNs();
       if (fails_ && now - startNs >= options_.cameraFailsAfterNs) {
         listener_.onCameraFailed();
+        while (options_.callsAfterFailing && !stop_.waitForNs(periodNs)) {
+          listener_.onCaptureLost();
+        }
         return;
       }
       if (options_.readerImagesFirst) toReader(now);

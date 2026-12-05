@@ -118,14 +118,12 @@ void VideoPipeline::closeEvictedCamera() {
     evictPending_ = false;
     evicted = std::move(rig_);
   }
+  // Not heard from now on: its close may wait behind another camera's, and a stop in that time frees
+  // what it would call.
+  evicted->closeGates();
   // Close off Camera2's callback thread so the evicted device is released promptly, serialized
   // against any other evicted camera so CV and MR do not stall closing concurrently.
-  const ClosingCamera closing(
-      [rig = std::move(evicted)] {
-        rig->closeGates();
-        rig->close();
-      },
-      /*serialize=*/true);
+  const ClosingCamera closing([rig = std::move(evicted)] { rig->close(); }, /*serialize=*/true);
 }
 
 bool VideoPipeline::reopenLostCamera() {

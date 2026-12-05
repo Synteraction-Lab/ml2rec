@@ -666,6 +666,43 @@ TEST_F(VideoPipeline, TwoEvictedCamerasCloseSequentiallyAndReopen) {
   finishClosing(clock);
 }
 
+// A camera taken away may go on calling until it is closed, and its close can wait seconds behind the
+// other camera's. Nothing it says then may reach the pipeline, which a stop may free meanwhile.
+TEST_F(VideoPipeline, AnEvictedCameraIsNotHeardWhileItWaitsToClose) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 500000000;
+  options.failingCameras = 2;
+  options.cameraCloseNs = 300000000;
+  options.callsAfterFailing = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  // Until one camera is closing and the other waits its turn.
+  int waiting = -1;
+  for (int i = 0; i < 200 && waiting < 0; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+    const std::vector<std::string> ev = fake_video::events();
+    const bool cv = std::count(ev.begin(), ev.end(), "rgb_cv camera closing") == 1;
+    const bool mr = std::count(ev.begin(), ev.end(), "rgb_mr camera closing") == 1;
+    if (cv != mr && stats(0).state == ML2REC_STREAM_FAILED &&
+        stats(1).state == ML2REC_STREAM_FAILED) {
+      waiting = cv ? 1 : 0;
+    }
+  }
+  ASSERT_GE(waiting, 0);
+  const uint64_t before = stats(waiting).frames_in;
+  for (int i = 0; i < 20; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  EXPECT_EQ(stats(waiting).frames_in, before);
+  stopWhileTimeGoesOn(clock);
+  finishClosing(clock);
+}
+
 // After about a minute asleep, with the processor awake, ML2's cameras were lost for good.
 TEST_F(VideoPipeline, AResumeReopensACameraThatWasLost) {
   fake_video::Options options;

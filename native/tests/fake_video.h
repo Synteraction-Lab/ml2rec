@@ -19,6 +19,7 @@ struct Options {
   bool cameraOpenFails = false;
   int64_t cameraFailsAfterNs = 0;  // the camera is taken away then; 0: never
   int failingCameras = 0;          // with cameraFailsAfterNs, only the first this many; 0: all
+  bool callsAfterFailing = false;  // a camera taken away goes on calling, as Camera2's may, until closed
   bool encoderThrows = false;      // making one does
   bool dequeueThrows = false;
   bool cameraThrows = false;       // opening one does
