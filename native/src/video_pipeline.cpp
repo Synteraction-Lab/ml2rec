@@ -100,12 +100,17 @@ void VideoPipeline::openCamera(bool requestSyncOnOpen) {
     if (stoppingInput_) return;
     rig_ = rig;
   }
-  VideoStream& stream = stream_;
   std::function<void()> opened;
   if (requestSyncOnOpen) {
     opened = [this] { requestSync(); };
   }
-  rig->open([&stream] { stream.fail(); }, std::move(opened));
+  // Mark cameraLost_ again on open failure so a later resume can retry reopening the camera.
+  rig->open(
+      [this] {
+        cameraLost_ = true;
+        stream_.fail();
+      },
+      std::move(opened));
 }
 
 void VideoPipeline::closeEvictedCamera() {
@@ -138,22 +143,29 @@ bool VideoPipeline::reopenLostCamera() {
         encoderFailed_) {
       return false;
     }
-    if (!cameraLost_.exchange(false)) {
+    if (!cameraLost_.load()) {
       // Main camera live-frame reader can fail independently while the CV camera keeps running.
       return live_ != nullptr && live_->readerFailed() && rig_ != nullptr && rig_->reopenReader();
     }
-    evictPending_ = false;
     oldRig = std::move(rig_);
   }
-  stream_.revive();
-  // Gate post-reopen P-frames until a keyframe arrives; only when the recording camera itself
-  // reopened, so normal pauses (or live-reader-only reopens) do not drop frames in flight.
-  stream_.restartAtKeyframe();
+  // Close the evicted rig's gates before clearing the lost/evict flags and reviving the stream so
+  // a late callback from the old camera cannot poison the reopened rig.
   if (oldRig) {
     oldRig->closeGates();
     // Closes on its own serialized thread; the camera that opens next waits for it.
     const ClosingCamera closing([rig = std::move(oldRig)] { rig->close(); }, /*serialize=*/true);
   }
+  cameraLost_ = false;
+  evictPending_ = false;
+  {
+    std::lock_guard<std::mutex> lock(rigMutex_);
+    if (stoppingInput_) return false;
+  }
+  stream_.revive();
+  // Gate post-reopen P-frames until a keyframe arrives; only when the recording camera itself
+  // reopened, so normal pauses (or live-reader-only reopens) do not drop frames in flight.
+  stream_.restartAtKeyframe();
   openCamera(/*requestSyncOnOpen=*/true);
   return true;
 }

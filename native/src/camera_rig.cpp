@@ -67,11 +67,16 @@ CameraRig::~CameraRig() {
 
 void CameraRig::open(std::function<void()> failed, std::function<void()> opened) {
   opening_ = true;
-  thread_ = std::thread([this, failed = std::move(failed), opened = std::move(opened)] {
-    nameThread("ml2rec-camera");
-    guardThread("camera", [&] { openCamera(failed, opened); }, [&] { listener_.call(failed); });
+  try {
+    thread_ = std::thread([this, failed = std::move(failed), opened = std::move(opened)] {
+      nameThread("ml2rec-camera");
+      guardThread("camera", [&] { openCamera(failed, opened); }, [&] { listener_.call(failed); });
+      opening_ = false;
+    });
+  } catch (...) {
     opening_ = false;
-  });
+    throw;
+  }
 }
 
 void CameraRig::openCamera(const std::function<void()>& failed,

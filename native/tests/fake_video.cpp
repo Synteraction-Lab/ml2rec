@@ -32,6 +32,7 @@ std::atomic<int> gHeldOutputs{0};
 std::atomic<int> gPoseLookups{0};
 std::atomic<int> gReaderImages{0};
 std::atomic<int> gCamerasOpened{0};
+std::atomic<int> gCameraOpenAttempts{0};
 std::atomic<int> gFramesAfterEnd{0};
 class FakeReader;
 FakeReader* gReader = nullptr;  // the reader that is open, under gMutex
@@ -315,7 +316,9 @@ class FakeCamera : public ml2rec::Camera {
     surface_ = static_cast<Surface*>(surface)->shared_from_this();
     waitOnOwnThread(options_.cameraOpenNs);
     if (options_.cameraThrows) throw std::runtime_error("camera");
-    if (options_.cameraOpenFails) {
+    const int attempt = ++gCameraOpenAttempts;
+    if (options_.cameraOpenFails ||
+        (options_.cameraOpenFailsOnAttempt > 0 && attempt == options_.cameraOpenFailsOnAttempt)) {
       return ML2REC_ERR_DEVICE;
     }
     event(config_.kind, "camera opened");
@@ -403,6 +406,7 @@ Install::Install(const Options& options) {
   gPoseLookups = 0;
   gReaderImages = 0;
   gCamerasOpened = 0;
+  gCameraOpenAttempts = 0;
   gFramesAfterEnd = 0;
 }
 

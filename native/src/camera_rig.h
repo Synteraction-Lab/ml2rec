@@ -108,7 +108,7 @@ class CameraRig {
   std::unique_ptr<Camera> reader_;
   StopEvent cancel_;
   std::atomic<bool> cancelled_{false};  // cancel_, read without waiting
-  std::atomic<bool> opening_{false};
+  std::atomic<bool> opening_{true};
   std::atomic<bool> readerReopening_{false};
   std::mutex readerMutex_;  // guards readerThread_ lifecycle against close()
   std::thread thread_;

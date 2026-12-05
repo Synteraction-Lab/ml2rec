@@ -867,6 +867,43 @@ TEST_F(VideoPipeline, AResumeReopensACameraThatWasLost) {
   EXPECT_EQ(after->second, 0u);
 }
 
+TEST_F(VideoPipeline, AFailedCameraReopenIsRetriedAtTheNextResume) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 500000000;
+  options.failingCameras = 1;
+  options.cameraOpenFailsOnAttempt = 2;  // first reopen fails, second succeeds
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(1000);
+  ASSERT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock.advanceMs(200);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  for (int i = 0; i < 60 && stats(0).state != ML2REC_STREAM_FAILED; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  ASSERT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+
+  const uint64_t before = stats(0).frames_written;
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock.advanceMs(200);
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  for (int i = 0; i < 100; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  EXPECT_GE(stats(0).frames_written, before + 20);
+  stopWhileTimeGoesOn(clock);
+  finishClosing(clock);
+}
+
 TEST_F(VideoPipeline, AnEncoderThatBreaksDropsTheRest) {
   fake_video::Options options;
   options.encoderFails = true;
