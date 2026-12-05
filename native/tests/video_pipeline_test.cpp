@@ -1097,4 +1097,23 @@ TEST_F(VideoPipeline, AnEncoderThatNeverEndsIsGivenUp) {
   EXPECT_EQ(stops.clean, 1);
 }
 
+// A slow start (>= 1 s) must not mark stats or time-pair streams as first_sample_late on the first
+// housekeeping tick (StatsStream writes on the regular tick, after firstSampleLate runs).
+TEST_F(VideoPipeline, ASlowStartDoesNotMarkStatsOrTimePairsLate) {
+  ml2rec::ManualClock clock;
+  fake_video::Options options;
+  options.onEncoderStart = [&] { clock.advanceMs(1500); };
+  fake_video::Install fakes(options);
+  withEvents_ = true;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(1500);
+  EXPECT_EQ(stats("stats").state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  EXPECT_EQ(stats("time_BOOTTIME").state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  stopWhileTimeGoesOn(clock);
+  destroy();
+  EXPECT_TRUE(events(4).empty());
+}
+
 }  // namespace

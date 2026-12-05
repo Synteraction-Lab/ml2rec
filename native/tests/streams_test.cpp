@@ -55,4 +55,15 @@ TEST(StreamBase, ASampleDuringTheHealthCheckIsNotLost) {
   EXPECT_EQ(lost, 0);
 }
 
+TEST(StreamBase, StatsAndTimePairsAreNeverLate) {
+  StatsStream stats;
+  XrTimeStream xrTime;
+  SystemTimeStream boottime("BOOTTIME", monotonicNs);
+  UnityTimeStream unityTime;
+  EXPECT_EQ(stats.firstSampleTimeoutNs(), 0);
+  EXPECT_EQ(xrTime.firstSampleTimeoutNs(), 0);
+  EXPECT_EQ(boottime.firstSampleTimeoutNs(), 0);
+  EXPECT_EQ(unityTime.firstSampleTimeoutNs(), 0);
+}
+
 }  // namespace ml2rec

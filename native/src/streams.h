@@ -146,6 +146,7 @@ class WorldSpaceStream : public StreamBase, public Sampled {
 class TimeSyncStream : public StreamBase {
  public:
   explicit TimeSyncStream(std::string domain);
+  int64_t firstSampleTimeoutNs() const override { return 0; }
   void write(int64_t monotonicNs, int64_t domainNs);
 
  protected:
@@ -183,7 +184,6 @@ class UnityTimeStream : public TimeSyncStream, public FrameDriven {
   UnityTimeStream() : TimeSyncStream("UNITY_REALTIME") {}
   void join(StreamHost& host) override { host.frameDriven.push_back(this); }
   void onFrame(const UnityFrame& frame) override;
-  int64_t firstSampleTimeoutNs() const override { return 0; }  // the app's frames write it
 
  private:
   int64_t nextNs_ = 0;
@@ -293,6 +293,7 @@ class StatsStream : public StreamBase, public Ticked {
  public:
   StatsStream();
   void join(StreamHost& host) override;
+  int64_t firstSampleTimeoutNs() const override { return 0; }
   void tick(When when) override;
   // Before the stop's tick: what the record it writes says.
   void setEndReason(layout::EndReason reason) { endReason_ = reason; }
