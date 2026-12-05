@@ -20,13 +20,13 @@ namespace Ml2Rec.Samples
     /// What is wrong with a recording, worst first: what needs the wearer's notice, not what is normal in a recording,
     /// such as a sample dropped now and then. While recording, the chip and the panel show only this. Where it is known
     /// what comes next, the text says so: a lost stream may come back, a failed one stays off, and the recorder stops
-    /// itself at thermal emergency and before the storage runs out (native Session::onDeviceStatus).
+    /// itself before the storage runs out (native Session::onDeviceStatus).
     /// </summary>
     public static class Problems
     {
         /// <summary>
         /// Android's thermal status from which the headset is hot (severe, from which Android says throttling largely
-        /// affects the device) and too hot (critical). The recorder warns in the file from moderate and stops at emergency.
+        /// affects the device) and too hot (critical). The recorder warns in the file from moderate and goes on at emergency.
         /// </summary>
         public const int Hot = 3, TooHot = 4;
 
@@ -132,15 +132,15 @@ namespace Ml2Rec.Samples
 
         /// <summary>
         /// How a finished recording went, from its streams' counters at its end: red when the file could not be written to
-        /// its end or a stream failed; orange when a stream dropped more than now and then over the whole recording
-        /// (Dropping); else green, with how many samples were dropped in all. Names the worst, and how many more had
-        /// problems.
+        /// its end or a stream failed; orange when a stream never started (Late or Waiting) or dropped more than now and
+        /// then over the whole recording (Dropping); else green, with how many samples were dropped in all. Names the
+        /// worst, and how many more had problems.
         /// </summary>
         public static Problem Verdict(IReadOnlyList<string> labels, IReadOnlyList<StreamStats> stats, bool fileFailed)
         {
             // Once a write fails, every stream fails with it (Recorder.FileFailed): that is one problem.
             if (fileFailed) return new Problem(Lamp.Red, "The file could not be written to its end");
-            int failed = 0, dropping = 0, worstFailed = 0, worstDropping = 0;
+            int failed = 0, unstarted = 0, dropping = 0, worstFailed = 0, worstUnstarted = 0, worstDropping = 0;
             double worstShare = 0;
             ulong dropped = 0;
             for (int i = 0; i < stats.Count; ++i)
@@ -150,6 +150,10 @@ namespace Ml2Rec.Samples
                 if (s.State == StreamState.Failed)
                 {
                     if (failed++ == 0) worstFailed = i;
+                }
+                else if (s.State == StreamState.Late || s.State == StreamState.Waiting)
+                {
+                    if (unstarted++ == 0) worstUnstarted = i;
                 }
                 else if (Dropping(s.FramesDropped, s.FramesWritten))
                 {
@@ -161,11 +165,11 @@ namespace Ml2Rec.Samples
                     }
                 }
             }
-            int more = failed + dropping - 1;
+            int more = failed + unstarted + dropping - 1;
             string others = more <= 0 ? "" : more == 1 ? ", and 1 more stream had problems" : $", and {more} more streams had problems";
-            // The recorder fails every stream when it stops itself, at thermal emergency or before the storage runs out.
             if (failed > 1 && failed == stats.Count) return new Problem(Lamp.Red, $"All {failed} streams failed");
             if (failed > 0) return new Problem(Lamp.Red, labels[worstFailed] + " failed" + others);
+            if (unstarted > 0) return new Problem(Lamp.Orange, labels[worstUnstarted] + " never started" + others);
             if (dropping > 0)
             {
                 string share = FormattableString.Invariant($"{worstShare * 100:F0}%");

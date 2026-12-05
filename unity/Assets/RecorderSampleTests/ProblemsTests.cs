@@ -203,5 +203,22 @@ namespace Ml2Rec.Samples.Tests
             Assert.AreEqual(Lamp.Red, verdict.Lamp);
             Assert.AreEqual("The file could not be written to its end", verdict.Text);
         }
+
+        [TestCase(StreamState.Late)]
+        [TestCase(StreamState.Waiting)]
+        public void AStreamThatNeverStartedIsNamedInTheVerdict(StreamState unstarted)
+        {
+            Problem verdict = Problems.Verdict(Labels, new[] { Ended(1800), Ended(0, 0, unstarted), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Orange, verdict.Lamp);
+            Assert.AreEqual("eye_gaze never started", verdict.Text);
+
+            Problem withDrop = Problems.Verdict(Labels, new[] { Ended(1746, 54), Ended(0, 0, unstarted), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Orange, withDrop.Lamp);
+            Assert.AreEqual("eye_gaze never started, and 1 more stream had problems", withDrop.Text);
+
+            Problem withFail = Problems.Verdict(Labels, new[] { Ended(0, 0, StreamState.Failed), Ended(0, 0, unstarted), Ended(1800) }, false);
+            Assert.AreEqual(Lamp.Red, withFail.Lamp);
+            Assert.AreEqual("rgb_mr failed, and 1 more stream had problems", withFail.Text);
+        }
     }
 }
