@@ -118,7 +118,7 @@ class CameraRig {
 class ClosingCamera {
  public:
   // Starts running `close` on its own thread. With `serialize`, waits for any other serialized
-  // close (eviction / resume) so ML2's CV and MR cameras do not close concurrently.
+  // close (stop / eviction / resume) so ML2's CV and MR cameras do not close concurrently.
   explicit ClosingCamera(std::function<void()> close, bool serialize = false);
   // Does not wait: what is not closed yet goes on closing.
   ~ClosingCamera();

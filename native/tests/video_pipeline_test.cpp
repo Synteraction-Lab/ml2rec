@@ -385,6 +385,7 @@ TEST_F(VideoPipeline, CamerasCloseOneAfterTheOther) {
 TEST_F(VideoPipeline, AStopWaitsForASlowCameraOnlySoLong) {
   fake_video::Options options;
   options.cameraCloseNs = 8000000000;
+  options.framesAfterEndDropped = true;  // the second camera streams until the first has closed
   fake_video::Install fakes(options);
   ml2rec::ManualClock clock;
   withEvents_ = true;
@@ -411,6 +412,47 @@ TEST_F(VideoPipeline, AStopWaitsForASlowCameraOnlySoLong) {
   finishClosing(clock);
   const std::vector<std::string> after = fake_video::events();
   EXPECT_EQ(std::count(after.begin(), after.end(), "rgb_mr camera closed"), 1);
+  const auto pos = [&](const std::string& what) {
+    return std::find(after.begin(), after.end(), what) - after.begin();
+  };
+  EXPECT_LT(pos("rgb_cv camera closed"), pos("rgb_mr camera closing"));
+}
+
+// After a sleep the stop bound is 0, so both cameras close in the background; they still close
+// one after the other instead of stalling MR beside CV.
+TEST_F(VideoPipeline, StopAfterSleepSerializesCameraCloses) {
+  fake_video::Options options;
+  options.cameraCloseNs = 500000000;
+  options.framesAfterEndDropped = true;  // the second camera streams until the first has closed
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(200);
+  std::atomic<bool> done{false};
+  int result = 1;
+  std::thread stopper([&] {
+    result = ml2rec_session_stop_after_sleep(s_);
+    done = true;
+  });
+  while (!done) {
+    clock.advanceMs(1);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  stopper.join();
+  EXPECT_EQ(result, ML2REC_OK);
+  destroy();
+  finishClosing(clock);
+  const std::vector<std::string> ev = fake_video::events();
+  const auto pos = [&](const std::string& what) {
+    return std::find(ev.begin(), ev.end(), what) - ev.begin();
+  };
+  ASSERT_EQ(std::count(ev.begin(), ev.end(), "rgb_cv camera closed"), 1);
+  ASSERT_EQ(std::count(ev.begin(), ev.end(), "rgb_mr camera closed"), 1);
+  const bool cvThenMr = pos("rgb_cv camera closed") < pos("rgb_mr camera closing");
+  const bool mrThenCv = pos("rgb_mr camera closed") < pos("rgb_cv camera closing");
+  EXPECT_TRUE(cvThenMr || mrThenCv);
 }
 
 // A camera whose opening does not end holds up the stop no longer than one that closes slowly.
@@ -446,6 +488,7 @@ TEST_F(VideoPipeline, AStopWaitsForAnOpeningCameraOnlySoLong) {
 TEST_F(VideoPipeline, AStopAfterASleepDoesNotWaitForTheCameras) {
   fake_video::Options options;
   options.cameraCloseNs = 8000000000;
+  options.framesAfterEndDropped = true;  // the second camera streams until the first has closed
   fake_video::Install fakes(options);
   ml2rec::ManualClock clock;
   withEvents_ = true;

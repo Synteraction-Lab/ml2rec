@@ -167,8 +167,9 @@ void VideoPipeline::stopInput() {
     return;
   }
   rig->closeReaderGate();
-  // An opening camera too: the closer waits for it to open, then closes it.
-  auto closer = std::make_unique<ClosingCamera>([rig] { rig->close(); });
+  // An opening camera too: the closer waits for it to open, then closes it. Serialized so ML2's MR
+  // camera never closes beside CV when CV hits the stop bound or after a sleep (bound 0).
+  auto closer = std::make_unique<ClosingCamera>([rig] { rig->close(); }, /*serialize=*/true);
   std::lock_guard<std::mutex> lock(rigMutex_);
   closing_ = std::move(closer);
 }
