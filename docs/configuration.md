@@ -276,6 +276,6 @@ The streams that are in every recording, and those the streams need, come with e
 
 | Preset | Session options | Streams | Measured on the headset |
 |---|---|---|---|
-| `cv_mr` |  | `rgb_cv`, `rgb_mr`, `eye_gaze`, `gaze_behavior`, `head_pose`, `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | not measured as a preset yet |
-| `cv_only` | `main_camera_owner` = `app` | `rgb_cv`, `eye_gaze`, `gaze_behavior`, `head_pose`, `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | not measured as a preset yet |
-| `gaze_only` |  | `eye_gaze`, `gaze_behavior`, `head_pose`, `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | not measured as a preset yet |
+| `cv_mr` |  | `rgb_cv`, `rgb_mr`, `eye_gaze`, `gaze_behavior`, `head_pose`, `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | 30 min desk across 4 GiB rollover (2.67 MB/s, 0.38 cores, SoC 61-62 C) and 10 min worn (55.6 usable gaze/s) on ML2 OS 1.12.0 (docs/measurements/device-2026-12-05.md) |
+| `cv_only` | `main_camera_owner` = `app` | `rgb_cv`, `eye_gaze`, `gaze_behavior`, `head_pose`, `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | not measured as a preset yet; CV with live frames measured 10 min on desk (docs/measurements/desk-2026-12-03.md) |
+| `gaze_only` |  | `eye_gaze`, `gaze_behavior`, `head_pose`, `imu_left_accelerometer`, `imu_left_gyroscope`, `imu_right_accelerometer`, `imu_right_gyroscope` | short desk checks only (heap and 30 s kill recovery, docs/measurements/device-2026-12-05.md); full preset run not measured yet |
