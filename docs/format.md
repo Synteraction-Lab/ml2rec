@@ -1,8 +1,8 @@
 # ml2rec recording format
 
 Version 1, 2026-11-29. A recording is one VRS file, split into files of 4 GB (`path`, `path_1`, ...) that readers open by the first. This page specifies every stream's layout; the
-code that writes them is `native/src/record_layouts.h`, and a test reads every field back. A layout never
-changes a field's type, unit or meaning: new fields are added and the layout's version goes up.
+code that writes them is `native/src/record_layouts.h`, and a test reads every field back. Starting at `1.0.0`, a layout never
+changes a field's type, unit or meaning: new fields are added and the layout's version goes up. Before `1.0.0`, layouts and the C ABI evolve cleanly in a single atomic commit without backward-compatibility shims.
 
 ## Conventions
 

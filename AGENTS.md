@@ -24,7 +24,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 - Budget the recorder's held bytes (real buffer and record overhead, not payload bytes alone), and alert on platform low-memory signals. Stop producers promptly on unrecoverable write faults or storage running out; a hot headset is journalled and warned about, never stopped; a bounded Stop never abandons a thread in kernel I/O and never reports an incomplete close as clean.
 - Respect ML2's shared hardware and power lifecycle: keep only the screen-on hold while recording (`docs/design.md`, decision 16), close shared cameras and encoders cleanly on eviction, sleep and stop (a pause is a gap in the same file, not a close), and treat suspend/resume as a clean recording boundary.
 - Name every thread the core creates, and verify scheduling changes with traces before lowering priority on threads that drain bounded queues or emit clock anchors.
-- A performance claim needs a device measurement: CPU per core, main-thread ms, app fps, temperature over the run, write MB/s, drops. The default preset gets a sustained run to thermal steady state with file rollover before a release (`docs/design.md`, decision 19); other presets ship on shorter runs that state their length and conditions. Put the numbers in the commit or PR.
+- A performance claim needs a device measurement: CPU per core, main-thread ms, app fps, temperature over the run, write MB/s, drops. Major/milestone releases (and changes to disk I/O or sustained-budget behavior) require a sustained default-preset run to thermal steady state with file rollover (`docs/design.md`, decision 19); patch/minor updates and other presets ship on targeted shorter runs covering the changed paths, stating their length and conditions. Put the numbers in the commit or PR.
 
 ### Timing
 - Every sample carries `t_ns` (CLOCK_MONOTONIC), derived from the source's own timestamp, plus the raw source time and the name of its clock. Never stamp a sample with "now" when the source provides a time.
@@ -41,7 +41,7 @@ ML2 has 4 Zen 2 cores, shared with Unity rendering at 60 Hz and with the ML perc
 
 ### Data
 - Recordings are VRS files with ml2rec's own layouts, specified in `docs/format.md`. Keep VRS's standard stream class IDs and its DataLayout conventions for image, codec and key-frame fields.
-- Never change the type, unit or meaning of an existing field. VRS matches fields by type and label, so add a new field instead. This holds from the first tagged release, 0.1.0; files written before it are not read.
+- Never change the type, unit or meaning of an existing field once the format locks at `1.0.0`. VRS matches fields by type and label, so add a new field instead. Before `1.0.0`, prefer evolving layouts and the C ABI cleanly (bumping `ML2REC_ABI_VERSION` and updating C, C#, Python, tests and docs in the same commit) over carrying backward-compatibility shims.
 - Field labels are lowercase snake_case with units in the name (`t_ns`, `depth_m`, `rate_hz`). Transforms are named `T_a_b` (maps b into a). Quaternion order is part of the name (`qxyzw`).
 - Store positions, directions and poses in OpenXR's axes. Convert Unity coordinates before they are stored (`docs/design.md`, decision 21).
 - Keep `device_type` = `MagicLeap2`. Never write tags or flavors that claim an Aria device.
