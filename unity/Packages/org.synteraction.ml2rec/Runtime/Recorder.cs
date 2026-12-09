@@ -694,7 +694,7 @@ namespace Ml2Rec
             }
         }
 
-        /// <summary>How far the file's writer is behind. False when not recording.</summary>
+        /// <summary>How far the file's writer is behind. Usable after the stop too, until Dispose. False before start or once disposed.</summary>
         public bool TryGetHealth(out Health health)
         {
             health = default;

@@ -32,7 +32,7 @@ One recording: its file, or its files after a sleep with `resume_after_sleep`. `
 | `long BeginSpan(string name, string payloadJson = null, long tNs = 0)` | Like `Mark`, for something that lasts. Returns the span's id, or 0 when `Mark` would return false and while 4096 spans are open. |
 | `bool EndSpan(long span, string payloadJson = null, long tNs = 0)` | Ends a span. False as `Mark`, and for span 0; a dropped end leaves the span open. Throws `ArgumentException` if the span is not open, as one begun in the file before a sleep is not. |
 | `int StreamCount`, `string GetLabel(int stream)`, `StreamStats GetStats(int stream)` | Every stream of the session, once configured, with its counters and state. Usable after the stop, until `Dispose`. |
-| `bool TryGetHealth(out Health health)` | How far the file's writer is behind. Any thread. False when not recording. |
+| `bool TryGetHealth(out Health health)` | How far the file's writer is behind and whether a write, sync or low-storage fault occurred. Any thread; usable after stop until `Dispose`. |
 | `bool TryGetDeviceStatus(out DeviceStatus status)` | What the device said last: thermal status, battery and free storage, which the `device_status` stream reads every 5 s. Any thread, no allocation, no call to another process. False when not recording and before the first read. |
 | `bool TryGetLatestGaze(out GazeSample sample)` | The newest gaze sample, about 20 ms old. Any thread, no allocation. |
 | `bool TryGetGazeAt(long tNs, out GazeSample sample)` | The gaze at a time in the last two seconds, between the samples around it. False if one is missing, not valid or too far: nothing is guessed. So it is false for a time newer than the newest sample, such as `Clock.NowNs`. Any thread. |

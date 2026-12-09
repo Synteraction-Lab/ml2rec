@@ -88,6 +88,8 @@ namespace Ml2Rec
         // uint32_t in ml2rec_health: a bool field would not be blittable.
         uint fileFailed;
         uint syncFailed;
+        uint storageLow;
+        uint reserved;
 
         /// <summary>True once a write has failed: see Recorder.FileFailed.</summary>
         public bool FileFailed
@@ -101,6 +103,13 @@ namespace Ml2Rec
         {
             get => syncFailed != 0;
             set => syncFailed = value ? 1u : 0u;
+        }
+
+        /// <summary>True once free storage fell under 128 MiB and ended capture.</summary>
+        public bool StorageLow
+        {
+            get => storageLow != 0;
+            set => storageLow = value ? 1u : 0u;
         }
     }
 

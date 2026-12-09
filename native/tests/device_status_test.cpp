@@ -192,7 +192,16 @@ TEST_F(DeviceStatusTest, LowStorageWarnsThenEndsTheRecordingBeforeTheDiskFills) 
   EXPECT_EQ(stats("head_pose").frames_in, headBefore);
 
   // File still closes cleanly because producers stopped before ENOSPC, and says why it ended.
-  stop();
+  ml2rec_health health{};
+  EXPECT_EQ(ml2rec_session_get_health(s_, &health), ML2REC_OK);
+  EXPECT_EQ(health.storage_low, 1u);
+  ASSERT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+  health = {};
+  EXPECT_EQ(ml2rec_session_get_health(s_, &health), ML2REC_OK);
+  EXPECT_EQ(health.storage_low, 1u);
+  EXPECT_EQ(health.file_failed, 0u);
+  ml2rec_session_destroy(s_);
+  s_ = nullptr;
   const RecorderEvents events = read<RecorderEvents>("events");
   ASSERT_EQ(events.all.size(), 2u);
   EXPECT_EQ(events.all[0].first, "storage_low_warning");

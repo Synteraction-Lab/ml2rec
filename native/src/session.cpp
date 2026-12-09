@@ -771,8 +771,8 @@ int Session::stats(int32_t stream, ml2rec_stream_stats* out) {
 }
 
 int Session::health(ml2rec_health* out) {
-  const CallGate::Pass pass(gate_);
-  if (!pass) {
+  const State s = state_.load();
+  if (s != State::kRunning && s != State::kStopped) {
     return ML2REC_ERR_STATE;
   }
   *out = {};
@@ -780,6 +780,8 @@ int Session::health(ml2rec_health* out) {
   out->writer_limit_bytes = backlog_.videoLimitBytes();
   out->file_failed = fileFailed_ ? 1 : 0;
   out->sync_failed = diskSync_.failed() ? 1 : 0;
+  out->storage_low = storageLow_ ? 1 : 0;
+  out->reserved = 0;
   return ML2REC_OK;
 }
 

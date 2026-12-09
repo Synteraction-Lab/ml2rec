@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 12
+#define ML2REC_ABI_VERSION 13
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -292,6 +292,8 @@ typedef struct ml2rec_health {
   uint64_t writer_limit_bytes; /* video is dropped from here on */
   uint32_t file_failed;        /* 1 once a write has failed */
   uint32_t sync_failed;        /* 1 once a sync to the disk has failed: a power cut may lose data */
+  uint32_t storage_low;        /* 1 once free storage fell under 128 MiB and ended capture */
+  uint32_t reserved;
 } ml2rec_health;
 
 /* Every stream of the session, indexed 0 to count - 1, once it is configured. 0 before. */
@@ -304,7 +306,7 @@ ML2REC_API int32_t ml2rec_session_stream_label(ml2rec_session* s, int32_t stream
 ML2REC_API int32_t ml2rec_session_get_stats(ml2rec_session* s, int32_t stream,
                                             ml2rec_stream_stats* out_stats);
 
-/* ERR_STATE when not recording. */
+/* Any thread, also after the stop, until destroy. ERR_STATE before the start. */
 ML2REC_API int32_t ml2rec_session_get_health(ml2rec_session* s, ml2rec_health* out_health);
 
 /* What the device_status stream read last; it reads every 5 s. NaN or -1 where the device did not

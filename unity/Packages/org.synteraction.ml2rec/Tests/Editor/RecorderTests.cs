@@ -988,7 +988,7 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(16, Off(&xr, &xr.AppSpace));
             Assert.AreEqual(24, Off(&xr, &xr.Reserved));
 
-            Assert.AreEqual(24, sizeof(Health));
+            Assert.AreEqual(32, sizeof(Health));
             Health h = default;
             Assert.AreEqual(0, Off(&h, &h.WriterBacklogBytes));
             Assert.AreEqual(8, Off(&h, &h.WriterLimitBytes));
@@ -1062,19 +1062,28 @@ namespace Ml2Rec.Tests
         [Test]
         public unsafe void HealthReadsTheCoresFlagsAsBools()
         {
-            // ml2rec_health: two uint64_t, then file_failed and sync_failed as uint32_t.
-            Assert.AreEqual(24, sizeof(Health));
+            // ml2rec_health: two uint64_t, then file_failed, sync_failed, storage_low and reserved as uint32_t.
+            Assert.AreEqual(32, sizeof(Health));
             Health health = default;
             uint* flags = (uint*)((byte*)&health + 16);
             flags[0] = 1;
             Assert.IsTrue(health.FileFailed);
             Assert.IsFalse(health.SyncFailed);
+            Assert.IsFalse(health.StorageLow);
             flags[0] = 0;
             flags[1] = 1;
             Assert.IsFalse(health.FileFailed);
             Assert.IsTrue(health.SyncFailed);
+            Assert.IsFalse(health.StorageLow);
+            flags[1] = 0;
+            flags[2] = 1;
+            Assert.IsFalse(health.FileFailed);
+            Assert.IsFalse(health.SyncFailed);
+            Assert.IsTrue(health.StorageLow);
             health.FileFailed = true;
+            health.StorageLow = true;
             Assert.AreEqual(1u, flags[0]);
+            Assert.AreEqual(1u, flags[2]);
         }
 
         [Test]

@@ -17,7 +17,7 @@ together.
   the close goes on in the background, and `ml2rec_session_wait_closed` waits for its result.
 - Times are `int64_t` nanoseconds on CLOCK_MONOTONIC unless a name says otherwise.
 - Poses, positions and directions are in OpenXR's axes: x right, y up, z backwards.
-- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 12) and
+- Structs are plain data, mirrored field by field in C#. `ml2rec_abi_version()` (now 13) and
   `ml2rec_struct_size(id)` let a mirror check its layout at start-up.
 - The library exports only `ml2rec_*` functions.
 
@@ -69,7 +69,7 @@ ml2rec_session_destroy(s);
 | Events | `ml2rec_session_mark`, `_begin_span`, `_end_span`, `_note_state` | Any thread. A name of at most 256 bytes, a JSON payload of at most 65536 bytes, a time within a second of now and not before the start (0 for now). `ERR_FULL` when 64 MiB of events wait for the storage, or a span begins while 4096 are open. |
 | Pauses | `ml2rec_session_pause`, `_resume` | From the app's pause and resume. `_resume` gives how long the device slept, 0 without a sleep. |
 | Video input (host tests and custom sources) | `ml2rec_video_submit_frame`, `ml2rec_video_write_encoded` | For callers that bring their own frames: a video stream configured with `"source": "buffer"` or `"encoded"`. The Unity package does not use them; the core's host tests and its synthetic test recording do. |
-| Health | `ml2rec_session_stream_count`, `_stream_label`, `_get_stats`, `_get_health`, `_get_device_status` | Per stream: `ml2rec_stream_stats` (counters, rate, gaps, state, and a video's frames written before their poses were looked up). For the file: `ml2rec_health` (the writer's backlog, write and sync failures). For the device: `ml2rec_device_status`, what the `device_status` stream read last (every 5 s): thermal status, battery and free storage. |
+| Health | `ml2rec_session_stream_count`, `_stream_label`, `_get_stats`, `_get_health`, `_get_device_status` | Per stream: `ml2rec_stream_stats` (counters, rate, gaps, state, and a video's frames written before their poses were looked up). For the file: `ml2rec_health` (the writer's backlog, write/sync failures and low-storage stop; valid after stop until destroy). For the device: `ml2rec_device_status`, what the `device_status` stream read last (every 5 s): thermal status, battery and free storage. |
 | Live samples | `ml2rec_session_latest_gaze`, `_gaze_at` | Any thread; copies, never waits. The gaze in `world`, as the recording has it. |
 | Live frames | `ml2rec_session_acquire_live_frame`, `_release_live_frame`, `_live_frame_stats` | With the `rgb_cv` option `live_frame_interval_frames`. A ring of four frames; a lease keeps its slot until released. |
 
