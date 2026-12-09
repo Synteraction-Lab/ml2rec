@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include <cstdint>
+#include <limits>
 #include <mutex>
 
 namespace ml2rec {
@@ -31,38 +32,64 @@ class MonotonicCondition {
   void notifyOne() { pthread_cond_signal(&cond_); }
   void notifyAll() { pthread_cond_broadcast(&cond_); }
 
-  // Waits until the predicate holds or for the time given. Returns the predicate.
+  static int64_t nowNs() {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+  }
+
   template <typename Predicate>
-  bool waitForNs(std::unique_lock<std::mutex>& lock, int64_t ns, Predicate predicate) {
-    const int64_t endNs = nowNs() + ns;
+  void wait(std::unique_lock<std::mutex>& lock, Predicate predicate) {
+    pthread_mutex_t* mutex = lock.mutex()->native_handle();
     while (!predicate()) {
-      if (!waitUntil(lock, endNs)) {
+      if (pthread_cond_wait(&cond_, mutex) != 0) {
+        return;
+      }
+    }
+  }
+
+  // Waits until the predicate holds or until the absolute CLOCK_MONOTONIC deadline.
+  template <typename Predicate>
+  bool waitUntilNs(std::unique_lock<std::mutex>& lock, int64_t deadlineNs, Predicate predicate) {
+    if (predicate()) return true;
+    if (deadlineNs <= 0) return false;
+    while (!predicate()) {
+      if (!waitUntil(lock, deadlineNs)) {
         return predicate();
       }
     }
     return true;
   }
 
- private:
-  static int64_t nowNs() {
-    timespec ts{};
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+  // Waits until the predicate holds or for the duration given. Returns the predicate.
+  template <typename Predicate>
+  bool waitForNs(std::unique_lock<std::mutex>& lock, int64_t ns, Predicate predicate) {
+    if (predicate()) return true;
+    if (ns <= 0) return false;
+    const int64_t now = nowNs();
+    const int64_t maxNs = std::numeric_limits<int64_t>::max();
+    const int64_t endNs = (ns > maxNs - now) ? maxNs : now + ns;
+    return waitUntilNs(lock, endNs, predicate);
   }
+
+ private:
   static timespec toTimespec(int64_t ns) {
+    if (ns <= 0) return {0, 0};
     return {static_cast<time_t>(ns / 1000000000LL), static_cast<long>(ns % 1000000000LL)};
   }
 
-  // False once the time has passed.
+  // True only when woken normally (rc == 0); ETIMEDOUT or EINVAL terminates the wait loop cleanly.
   bool waitUntil(std::unique_lock<std::mutex>& lock, int64_t endNs) {
     pthread_mutex_t* mutex = lock.mutex()->native_handle();
 #if defined(__APPLE__)
     const int64_t left = endNs - nowNs();
-    const timespec ts = toTimespec(left > 0 ? left : 0);
-    return pthread_cond_timedwait_relative_np(&cond_, mutex, &ts) != ETIMEDOUT;
+    if (left <= 0) return false;
+    const timespec ts = toTimespec(left);
+    return pthread_cond_timedwait_relative_np(&cond_, mutex, &ts) == 0;
 #else
+    if (endNs <= 0) return false;
     const timespec ts = toTimespec(endNs);
-    return pthread_cond_timedwait(&cond_, mutex, &ts) != ETIMEDOUT;
+    return pthread_cond_timedwait(&cond_, mutex, &ts) == 0;
 #endif
   }
 
