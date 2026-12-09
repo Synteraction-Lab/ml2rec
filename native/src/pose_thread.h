@@ -43,7 +43,7 @@ class PoseThread {
  public:
   // `failed` runs on its thread if a lookup throws; it must not throw.
   explicit PoseThread(std::function<void()> failed) : failed_(std::move(failed)) {}
-  ~PoseThread() { stop(); }
+  ~PoseThread();
 
   void start();
   // Refuses requests from then on, ends the thread after the lookup under way and frees the
@@ -73,12 +73,22 @@ class PoseThread {
   };
   void run();
   void count(const FramePoses& poses);
+  bool useEventFd() const;
+  void signalWake();
+  void waitForRequest();
+  void drainWakeFd();
 
   std::function<void()> failed_;
   // About 530 ms of frames at 30 fps (270 ms at 60 fps): absorbs brief runtime lookup stalls.
   SpscQueue<Request, 16> requests_;
+#if defined(__linux__)
+  // Nonblocking wake fd opened lazily in start() and closed only in ~PoseThread() after join.
+  // If eventfd() fails (e.g. EMFILE), falls back to wakeMutex_ / requested_ in degraded mode.
+  int wakeFd_ = -1;
+  bool wakeDegradedLogged_ = false;
+#endif
   std::mutex wakeMutex_;
-  MonotonicCondition requested_;  // with wakeMutex_
+  MonotonicCondition requested_;  // with wakeMutex_ (non-Linux hosts and Linux EMFILE fallback)
   std::mutex mutex_;
   MonotonicCondition looked_;  // with mutex_: a result came, or the thread stops
   FixedQueue<Result, 32> results_;  // guarded by mutex_

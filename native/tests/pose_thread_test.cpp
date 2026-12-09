@@ -432,4 +432,70 @@ TEST_F(VideoPoses, StartsAndStopsWhileItLooksUp) {
   EXPECT_GE(fake_video::poseLookups(), 10);
 }
 
+TEST(PoseThread, RestartResetsTakeStateAndDrainsStaleRequests) {
+  fake_video::Options options;
+  options.poseLookupNs = 30000000;  // 30 ms -> triggers stall on first take()
+  fake_video::Install fakes(options);
+  fake_xr::install();
+  ml2rec::PoseThread poses([] { ADD_FAILURE() << "the pose thread failed"; });
+  const uint64_t epoch = ml2rec::XrReader::get().spaceEpoch();
+
+  poses.start();
+  const int64_t t0 = ml2rec::monotonicNs();
+  for (int64_t pts = 1000; pts < 1010; ++pts) {
+    poses.request(pts, t0 + pts, t0 + pts + fake_video::kMlTimeOffsetNs, epoch);
+  }
+  ml2rec::FramePoses p;
+  EXPECT_FALSE(poses.take(1000, &p));  // sets stalled_ = true and lastTakenPtsUs_ = 1000
+  poses.stop();
+  poses.stop();  // idempotent
+
+  // Restart with a faster lookup and smaller PTS values that would be dropped if state persisted.
+  fake_video::Options fast;
+  fast.poseLookupNs = 2000000;
+  fake_video::Install fastFakes(fast);
+  poses.start();
+  for (int64_t pts = 1; pts <= 10; ++pts) {
+    const int64_t t = ml2rec::monotonicNs();
+    ASSERT_TRUE(poses.request(pts, t, t + fake_video::kMlTimeOffsetNs, epoch));
+    EXPECT_TRUE(poses.take(pts, &p)) << pts;
+  }
+  poses.stop();
+}
+
+TEST(PoseThread, BurstRequestsAndRepeatedRestartsAreRaceFree) {
+  fake_video::Options options;
+  options.poseLookupNs = 500000;
+  fake_video::Install fakes(options);
+  fake_xr::install();
+  ml2rec::PoseThread poses([] { ADD_FAILURE() << "the pose thread failed"; });
+  const uint64_t epoch = ml2rec::XrReader::get().spaceEpoch();
+
+  for (int cycle = 0; cycle < 4; ++cycle) {
+    poses.start();
+    std::atomic<bool> done{false};
+    std::thread producer([&] {
+      const int64_t base = ml2rec::monotonicNs();
+      for (int64_t pts = 1; pts <= 40; ++pts) {
+        (void)poses.request(pts, base + pts * 1000, base + pts * 1000 + fake_video::kMlTimeOffsetNs,
+                            epoch);
+        if ((pts % 10) == 0) std::this_thread::sleep_for(1ms);
+      }
+      done.store(true, std::memory_order_release);
+    });
+    std::thread consumer([&] {
+      ml2rec::FramePoses p;
+      int64_t pts = 1;
+      while (!done.load(std::memory_order_acquire) || pts <= 40) {
+        if (pts <= 40) {
+          (void)poses.take(pts++, &p);
+        }
+      }
+    });
+    producer.join();
+    consumer.join();
+    poses.stop();
+  }
+}
+
 }  // namespace
