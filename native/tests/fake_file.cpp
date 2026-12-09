@@ -5,8 +5,7 @@
 #include <mutex>
 #include <stdexcept>
 
-#include <vrs/DiskFile.h>
-
+#include "checked_disk_file.h"
 #include "disk_sync.h"
 
 namespace fake_file {
@@ -21,18 +20,27 @@ bool gSyncThrows = false;
 int gBlocked = 0;
 std::vector<std::string> gSynced;
 
-class StallingFile : public vrs::DiskFile {
+class StallingFile : public ml2rec::CheckedDiskFile {
  public:
-  int write(const void* buffer, size_t length) override {
+  std::unique_ptr<vrs::FileHandler> makeNew() const override {
+    return std::make_unique<StallingFile>();
+  }
+
+ protected:
+  int doWrite(const void* buffer, size_t length) override {
     {
       std::unique_lock<std::mutex> lock(gMutex);
       ++gBlocked;
       gChanged.notify_all();
       gChanged.wait(lock, [] { return !gStall; });
       --gBlocked;
-      if (gFail) return ENOSPC;
+      if (gFail) {
+        lastRWSize_ = 0;
+        lastError_ = ENOSPC;
+        return ENOSPC;
+      }
     }
-    return vrs::DiskFile::write(buffer, length);
+    return ml2rec::CheckedDiskFile::doWrite(buffer, length);
   }
 };
 

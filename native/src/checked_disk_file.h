@@ -36,7 +36,8 @@ class CheckedDiskFile : public vrs::DiskFile {
   bool isBusy() const { return busy_.load(std::memory_order_acquire); }
 
  protected:
-  // Test seams for injecting rollover and flush failures without modifying vendored VRS.
+  // Test seams for injecting write, rollover and flush failures without modifying vendored VRS.
+  virtual int doWrite(const void* buffer, size_t length);
   virtual int doAddChunk();
   virtual int doFlushCurrentChunk();
 

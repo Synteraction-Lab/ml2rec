@@ -25,7 +25,10 @@ namespace {
 
 // Records stay in memory this long before the writer thread takes them, so late frames (the
 // encoder's delay) still land in time order.
-constexpr int64_t kWriteDelayNs = 2000000000LL;
+constexpr int64_t kWriteDelayNs = WriterBacklog::kProdHoldNs;
+// Identifies the active Session on VRS's single background writer thread so only
+// autoCollectRecords() on that thread can prove prior batches finished writing.
+thread_local const Session* gWriterSession = nullptr;
 
 // How often the housekeeping thread works.
 constexpr int64_t kTickNs = 1000000000LL;
@@ -222,8 +225,11 @@ int Session::startStreams(const std::string& path) {
     writer_.setTag(key, value);
   }
   writer_.trackBackgroundThreadQueueByteSize();
-  writer_.setInitCreatedThreadCallback([](std::thread&, vrs::ThreadRole role, int) {
-    if (role == vrs::ThreadRole::Writer) nameThread("ml2rec-writer");
+  writer_.setInitCreatedThreadCallback([this](std::thread&, vrs::ThreadRole role, int) {
+    if (role == vrs::ThreadRole::Writer) {
+      nameThread("ml2rec-writer");
+      gWriterSession = this;
+    }
   });
 
   // Preload MLTime/perception symbols off sensor and camera callback threads before producers start.
@@ -260,8 +266,11 @@ int Session::startStreams(const std::string& path) {
   lastWriterKickSteadyNs_ = 0;
   writer_.autoWriteRecordsAsync(
       [this] {
-        lastAutoCollectSteadyNs_.store(steadyNowNs(), std::memory_order_relaxed);
-        return nsToSeconds(backlog_.collect());
+        if (gWriterSession == this) {
+          lastAutoCollectSteadyNs_.store(steadyNowNs(), std::memory_order_relaxed);
+          return nsToSeconds(backlog_.collectFromWriter());
+        }
+        return nsToSeconds(backlog_.cutoffNs());
       },
       autoWriteDelayS_);
   state_ = State::kRunning;
@@ -615,7 +624,7 @@ void Session::kickStalledWriter() {
   if (writer_.getBackgroundThreadQueueByteSize() > 0) return;
   if (diskFile_ != nullptr && diskFile_->isBusy()) return;
   lastWriterKickSteadyNs_ = now;
-  writer_.writeRecordsAsync(nsToSeconds(backlog_.collect()));
+  writer_.writeRecordsAsync(nsToSeconds(backlog_.cutoffNs()));
 }
 
 void Session::housekeeping() {

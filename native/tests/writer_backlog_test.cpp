@@ -53,7 +53,20 @@ TEST_F(Backlog, CountsWhatIsDueAndNotCollected) {
   EXPECT_EQ(backlog_.bytes(), 1500u);
   EXPECT_FALSE(backlog_.videoMayWrite());
   EXPECT_TRUE(backlog_.smallMayWrite());
-  backlog_.collect();
+  // First writer collect puts the batch in flight: even if VRS's queue drops to 0 while the last
+  // record blocks in write(), bytes remain accounted until the next writer collect proves finish.
+  backlog_.collectFromWriter();
+  backlog_.update();
+  EXPECT_EQ(backlog_.bytes(), 1500u);
+  // While VRS still holds the collected payload in its queue, backlog does not double-count it.
+  queue_ = 1500;
+  backlog_.update();
+  EXPECT_EQ(backlog_.bytes(), 1500u);
+  backlog_.collectFromWriter();
+  backlog_.update();
+  EXPECT_EQ(backlog_.bytes(), 1500u);
+  queue_ = 0;
+  backlog_.collectFromWriter();
   backlog_.update();
   EXPECT_EQ(backlog_.bytes(), 0u);
 }
@@ -77,7 +90,8 @@ TEST_F(Backlog, LosesNoBytesInALongStall) {
   backlog_.update();
   EXPECT_NEAR(static_cast<double>(backlog_.bytes()), static_cast<double>(total), 20);
   clock_.advanceMs(100);
-  backlog_.collect();
+  backlog_.collectFromWriter();
+  backlog_.collectFromWriter();
   backlog_.update();
   EXPECT_EQ(backlog_.bytes(), 0u);
 }
@@ -105,8 +119,102 @@ TEST_F(Backlog, GivesEventsABudgetOfTheirOwn) {
   backlog.update();
   EXPECT_FALSE(backlog.takeEventBytes(1));  // due, and the writer has not collected them
   EXPECT_TRUE(backlog.smallMayWrite());
-  backlog.collect();
+  // At 2100 ms, a +1 s future-timestamped event could still sit uncollected in RecordManager.
+  backlog.collectFromWriter();
+  backlog.collectFromWriter();
+  EXPECT_FALSE(backlog.takeEventBytes(1));
+  // Past hold (2 s) + max future offset (1 s): first writer collect queues it, second retires it.
+  clock_.advanceMs(1000);
+  backlog.collectFromWriter();
+  EXPECT_FALSE(backlog.takeEventBytes(1));  // still in flight
+  backlog.collectFromWriter();
   EXPECT_TRUE(backlog.takeEventBytes(300));
+}
+
+TEST_F(Backlog, NonWriterCutoffDoesNotAdvanceWatermarks) {
+  WriterBacklog backlog{BacklogLimits{1000, 2000, 300}, 2 * kS, [] { return uint64_t{0}; }};
+  ASSERT_TRUE(backlog.takeEventBytes(300));
+  backlog.added(1500);
+  backlog.update();
+  clock_.advanceMs(3100);
+  backlog.update();
+  EXPECT_EQ(backlog.bytes(), 1500u);
+  // Startup sync collection and watchdog kicks only query cutoffNs() and never retire bytes.
+  EXPECT_GT(backlog.cutoffNs(), 0);
+  backlog.update();
+  EXPECT_EQ(backlog.bytes(), 1500u);
+  EXPECT_FALSE(backlog.takeEventBytes(1));
+}
+
+TEST_F(Backlog, VideoAndSmallFullStillAllowEventsWithinOwnBudget) {
+  WriterBacklog backlog{BacklogLimits{1000, 2000, 500}, 2 * kS, [] { return uint64_t{0}; }};
+  backlog.added(2500);
+  backlog.update();
+  clock_.advanceMs(2100);
+  backlog.update();
+  EXPECT_FALSE(backlog.videoMayWrite());
+  EXPECT_FALSE(backlog.smallMayWrite());
+  EXPECT_TRUE(backlog.takeEventBytes(250));
+  EXPECT_TRUE(backlog.takeEventBytes(250));
+  EXPECT_FALSE(backlog.takeEventBytes(1));
+}
+
+TEST_F(Backlog, ConcurrentAddUpdateAndCollectAreRaceFree) {
+  std::atomic<uint64_t> queue{0};
+  std::atomic<bool> stop{false};
+  WriterBacklog backlog{BacklogLimits{1 << 20, 2 << 20, 512 << 10}, 2 * kS,
+                        [&] { return queue.load(std::memory_order_relaxed); }};
+  std::thread producer([&] {
+    for (int i = 0; i < 2000; ++i) {
+      backlog.added(WriterBacklog::heldRecordBytes(128));
+      if ((i & 7) == 0 && backlog.takeEventBytes(WriterBacklog::heldRecordBytes(64))) {
+        backlog.added(WriterBacklog::heldRecordBytes(64));
+      }
+      (void)backlog.videoMayWrite();
+      (void)backlog.smallMayWrite();
+      (void)backlog.bytes();
+    }
+    stop.store(true, std::memory_order_release);
+  });
+  std::thread updater([&] {
+    while (!stop.load(std::memory_order_acquire)) {
+      backlog.update();
+      (void)backlog.cutoffNs();
+    }
+  });
+  std::thread writer([&] {
+    while (!stop.load(std::memory_order_acquire)) {
+      queue.store(1024, std::memory_order_relaxed);
+      (void)backlog.collectFromWriter();
+      queue.store(0, std::memory_order_relaxed);
+      (void)backlog.collectFromWriter();
+    }
+  });
+  producer.join();
+  updater.join();
+  writer.join();
+}
+
+TEST(CheckedDiskFileTest, StallingFileReportsBusyWhileBlockedInWrite) {
+  auto file = fake_file::create();
+  auto* checked = dynamic_cast<CheckedDiskFile*>(file.get());
+  ASSERT_NE(checked, nullptr);
+  const std::string path =
+      ::testing::TempDir() + "ml2rec_stalling_busy" + std::to_string(getpid()) + ".bin";
+  ASSERT_EQ(checked->create(path), 0);
+  EXPECT_FALSE(checked->isBusy());
+  fake_file::stall();
+  const char payload[16] = {};
+  int writeErr = -1;
+  std::thread writer([&] { writeErr = checked->write(payload, sizeof(payload)); });
+  fake_file::waitUntilStalled();
+  EXPECT_TRUE(checked->isBusy());
+  fake_file::resume();
+  writer.join();
+  EXPECT_EQ(writeErr, 0);
+  EXPECT_FALSE(checked->isBusy());
+  EXPECT_EQ(checked->close(), 0);
+  std::remove(path.c_str());
 }
 
 // What a recording holds, by stream label.
@@ -305,7 +413,7 @@ TEST_F(StalledDisk, EventsStopAtTheirOwnBudget) {
 
   fake_file::resume();
   status = ML2REC_ERR_FULL;
-  for (int i = 0; i < 100 && status == ML2REC_ERR_FULL; ++i) {
+  for (int i = 0; i < 150 && status == ML2REC_ERR_FULL; ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));  // the writer's own pace is real time
     record(1, false);
     status = session_->mark("a", payload.c_str(), 0);

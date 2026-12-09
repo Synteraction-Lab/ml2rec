@@ -683,6 +683,9 @@ void DeviceStatusStream::tick(When when) {
 
 // ---- Events -----------------------------------------------------------------------------------
 
+static_assert(EventStream::kMaxOffsetNs == WriterBacklog::kMaxEventOffsetNs,
+              "EventStream::kMaxOffsetNs must match WriterBacklog::kMaxEventOffsetNs");
+
 EventStream::EventStream()
     : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/events", "events", kMonotonic) {
   setTag("timestamp_meaning", "the event's own time, as the app gave it, or when it was written");
@@ -747,7 +750,7 @@ int EventStream::write(layout::EventKind kind, int64_t spanId, const std::string
   data_.name.stage(name);
   data_.payloadJson.stage(payload != nullptr ? payload : "");
   if ((kind == layout::EventKind::kSpanBegin && open_.size() >= kMaxOpenSpans) ||
-      !backlog_->takeEventBytes(vrs::DataSource(data_).getDataSize())) {
+      !backlog_->takeEventBytes(WriterBacklog::heldRecordBytes(vrs::DataSource(data_).getDataSize()))) {
     counters_.framesDropped++;
     return ML2REC_ERR_FULL;
   }

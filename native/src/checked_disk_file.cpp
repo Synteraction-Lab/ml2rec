@@ -31,9 +31,10 @@ int CheckedDiskFile::write(const void* buffer, size_t length) {
     return latchedError_;
   }
   const BusyGuard guard(busy_);
-  const int err = vrs::DiskFile::write(buffer, length);
+  const int err = doWrite(buffer, length);
   if (err != 0) {
     latchedError_ = err;
+    lastError_ = err;
     return err;
   }
   if (flushIntervalNs_ >= 0) {
@@ -109,6 +110,10 @@ int CheckedDiskFile::close() {
 
 int CheckedDiskFile::getLastError() const {
   return latchedError_ != 0 ? latchedError_ : vrs::DiskFile::getLastError();
+}
+
+int CheckedDiskFile::doWrite(const void* buffer, size_t length) {
+  return vrs::DiskFile::write(buffer, length);
 }
 
 int CheckedDiskFile::doAddChunk() { return vrs::DiskFile::addChunk(); }

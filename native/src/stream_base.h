@@ -184,7 +184,7 @@ class StreamBase : public vrs::Recordable {
     }
     const vrs::DataSource source(layout, chunks...);
     createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
-    backlog_->added(source.getDataSize());
+    backlog_->added(WriterBacklog::heldRecordBytes(source.getDataSize()));
     if (periodNs_ > 0 && counters_.lastTNs > 0 && tNs - counters_.lastTNs > periodNs_ * 3 / 2) {
       ++counters_.gaps;
     }
