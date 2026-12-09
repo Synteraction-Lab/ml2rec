@@ -3,7 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <memory>
 #include <thread>
+#include <vector>
+
+#include "imu.h"
+#include "no_alloc.h"
+#include "sampler.h"
 
 namespace ml2rec {
 
@@ -64,6 +70,51 @@ TEST(StreamBase, StatsAndTimePairsAreNeverLate) {
   EXPECT_EQ(xrTime.firstSampleTimeoutNs(), 0);
   EXPECT_EQ(boottime.firstSampleTimeoutNs(), 0);
   EXPECT_EQ(unityTime.firstSampleTimeoutNs(), 0);
+}
+
+TEST(StatsStream, CountsFramesInAndAllocatesNothingWhileStaging) {
+  struct ProbeStatsStream : StatsStream {
+    bool allowWrite = true;
+    bool mayWrite() const override { return allowWrite; }
+    const layout::Stats& stagedData() const { return data(); }
+  };
+  Sampler sampler;
+  SensorThread sensors;
+  std::vector<Ticked*> ticked;
+  std::vector<FrameDriven*> frameDriven;
+  std::vector<std::unique_ptr<StreamBase>> streams;
+  streams.push_back(std::make_unique<ProbeStatsStream>());
+  auto* stats = static_cast<ProbeStatsStream*>(streams.back().get());
+  StreamHost host{sampler, sensors, ticked, frameDriven, streams, [] { return 0; }, "", {}};
+  WriterBacklog backlog({}, 0, [] { return 0; });
+  stats->setBacklog(&backlog);
+  stats->join(host);
+  stats->start();
+
+  stats->tick(Ticked::When::kStart);
+  EXPECT_EQ(stats->counters().framesIn.load(), 0u);
+  EXPECT_EQ(stats->counters().framesWritten.load(), 0u);
+
+  stats->tick(Ticked::When::kRegular);
+  EXPECT_EQ(stats->counters().framesIn.load(), 1u);
+  EXPECT_EQ(stats->counters().framesWritten.load(), 1u);
+  EXPECT_EQ(stats->counters().framesDropped.load(), 0u);
+  // Snapshot taken before incrementing this stream's framesIn must stay balanced (0 == 0 + 0).
+  ASSERT_EQ(stats->stagedData().framesIn.stagedValues().size(), 1u);
+  EXPECT_EQ(stats->stagedData().framesIn.stagedValues()[0], 0u);
+
+  // Returning false from mayWrite() stops right before VRS RecordManager insertion, isolating staging.
+  stats->allowWrite = false;
+  {
+    ml2rec::test::ScopedNoAlloc guard;
+    stats->tick(Ticked::When::kRegular);
+    EXPECT_EQ(guard.allocations(), 0u);
+  }
+  EXPECT_EQ(stats->counters().framesIn.load(), 2u);
+  EXPECT_EQ(stats->counters().framesWritten.load(), 1u);
+  EXPECT_EQ(stats->counters().framesDropped.load(), 1u);
+  ASSERT_EQ(stats->stagedData().framesIn.stagedValues().size(), 1u);
+  EXPECT_EQ(stats->stagedData().framesIn.stagedValues()[0], 1u);
 }
 
 }  // namespace ml2rec

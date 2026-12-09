@@ -734,6 +734,12 @@ void StatsStream::join(StreamHost& host) {
   host.stats = this;
   streams_ = &host.streams;
   writerQueueBytes_ = host.writerQueueBytes;
+  const size_t n = streams_->size();
+  data_.framesIn.stagedValues().reserve(n);
+  data_.framesWritten.stagedValues().reserve(n);
+  data_.framesDropped.stagedValues().reserve(n);
+  data_.bytesWritten.stagedValues().reserve(n);
+  data_.framesWithoutPoses.stagedValues().reserve(n);
 }
 
 const Record* StatsStream::createConfigurationRecord() {
@@ -748,7 +754,16 @@ void StatsStream::tick(When when) {
     return;
   }
   const int64_t tNs = monotonicNs();
-  std::vector<uint64_t> in, written, dropped, bytes, withoutPoses;
+  auto& in = data_.framesIn.stagedValues();
+  auto& written = data_.framesWritten.stagedValues();
+  auto& dropped = data_.framesDropped.stagedValues();
+  auto& bytes = data_.bytesWritten.stagedValues();
+  auto& withoutPoses = data_.framesWithoutPoses.stagedValues();
+  in.clear();
+  written.clear();
+  dropped.clear();
+  bytes.clear();
+  withoutPoses.clear();
   for (const auto& s : *streams_) {
     const StreamCounters& c = s->counters();
     in.push_back(c.framesIn.load());
@@ -757,14 +772,12 @@ void StatsStream::tick(When when) {
     bytes.push_back(c.bytesWritten.load());
     withoutPoses.push_back(c.framesWithoutPoses.load());
   }
+  // Count this stats record after snapshotting counters so the snapshot stays balanced
+  // (in == written + dropped) and this stream's own final counters reconcile.
+  ++counters_.framesIn;
   rusage usage{};
   getrusage(RUSAGE_SELF, &usage);
   data_.captureTimestampNs.set(tNs);
-  data_.framesIn.stage(in);
-  data_.framesWritten.stage(written);
-  data_.framesDropped.stage(dropped);
-  data_.bytesWritten.stage(bytes);
-  data_.framesWithoutPoses.stage(withoutPoses);
   data_.writerQueueBytes.set(writerQueueBytes_());
   data_.processUserCpuS.set(usage.ru_utime.tv_sec + usage.ru_utime.tv_usec * 1e-6);
   data_.processSystemCpuS.set(usage.ru_stime.tv_sec + usage.ru_stime.tv_usec * 1e-6);

@@ -303,6 +303,7 @@ class StatsStream : public StreamBase, public Ticked {
   // One small record a second, and it says what the others dropped.
   bool mayWrite() const override { return true; }
   const vrs::Record* createConfigurationRecord() override;
+  const layout::Stats& data() const { return data_; }
 
  private:
   const std::vector<std::unique_ptr<StreamBase>>* streams_ = nullptr;
