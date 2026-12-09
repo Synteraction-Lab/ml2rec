@@ -16,8 +16,20 @@ namespace Ml2Rec
     /// </summary>
     public sealed unsafe class Recorder : IDisposable
     {
+        // Immutable pair of active session and 1-based file index so BeginSpan/EndSpan read a consistent pair across sleep.
+        sealed class ActiveFile
+        {
+            public readonly INativeSession Session;
+            public readonly int Number;
+            public ActiveFile(INativeSession session, int number)
+            {
+                Session = session;
+                Number = number;
+            }
+        }
+
         // The file being recorded; after a sleep with ResumeAfterSleep, the next one's. Those before are in ended.
-        volatile INativeSession native;
+        volatile ActiveFile active;
         readonly List<INativeSession> ended = new List<INativeSession>();
         readonly Func<INativeSession> nextSession;
         // What every file of the recording gets.
@@ -26,7 +38,6 @@ namespace Ml2Rec
         bool resumeAfterSleep;
         (string Permission, string[] Streams)[] permissionNeeds = Array.Empty<(string, string[])>();
         string firstPath, path;
-        volatile int files;
         // The any-thread calls under way; Closed is added when Dispose begins, which then waits for them.
         int calls;
         const int Closed = int.MinValue;
@@ -98,7 +109,7 @@ namespace Ml2Rec
             using (AndroidJavaObject context = UnityEngine.Android.AndroidApplication.currentContext.Call<AndroidJavaObject>("getApplicationContext"))
                 NativeMethods.ml2rec_android_set_context(AndroidJNI.GetJavaVM(), context.GetRawObject());
 #endif
-            native = CreateSession();
+            active = new ActiveFile(CreateSession(), 0);
             nextSession = CreateSession;
         }
 
@@ -112,14 +123,14 @@ namespace Ml2Rec
         // `next` makes the session of each file after a sleep.
         internal Recorder(INativeSession native, Func<INativeSession> next = null)
         {
-            this.native = native;
+            active = new ActiveFile(native, 0);
             nextSession = next;
         }
 
         /// <summary>A file tag, before Start; every file of the recording gets it. Throws once started.</summary>
         public void SetTag(string key, string value)
         {
-            Check(native.SetTag(key, value), "set_tag");
+            Check(active.Session.SetTag(key, value), "set_tag");
             tags[key] = value;
         }
 
@@ -144,7 +155,7 @@ namespace Ml2Rec
             SetTag("unity_version", Application.unityVersion);
             SetTag("os_version", SystemInfo.operatingSystem);
             SetTag("device_id", SystemInfo.deviceUniqueIdentifier);
-            Check(native.Configure(config.Json), "configure");
+            Check(active.Session.Configure(config.Json), "configure");
             configJson = config.Json;
             resumeAfterSleep = config.ResumeAfterSleep;
             permissionNeeds = config.PermissionNeeds;
@@ -331,13 +342,14 @@ namespace Ml2Rec
 
         Status StartNative(string vrsPath)
         {
-            var status = (Status)native.Start(vrsPath);
+            INativeSession session = active.Session;
+            var status = (Status)session.Start(vrsPath);
             if (status == Status.IO || status == Status.State || status == Status.InvalidArg || status == Status.Internal)
-                throw new InvalidOperationException($"start: {status} {native.LastError()}");
+                throw new InvalidOperationException($"start: {status} {session.LastError()}");
             lock (lifecycle)
             {
                 firstPath = path = vrsPath;
-                files = 1;
+                active = new ActiveFile(session, 1);
                 starting = false;
                 startedNative = true;
                 if (!stopWanted)
@@ -372,13 +384,13 @@ namespace Ml2Rec
                 input.GcAllocatedBytes = HeapBytes();
                 // Last, so that it is as close as possible to the core's CLOCK_MONOTONIC read.
                 input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
-                INativeSession session = native;
+                INativeSession session = active.Session;
                 int status = session.WriteFrame(&input);
                 if (status == (int)Status.IO)
                 {
                     lock (lifecycle)
                     {
-                        if (ReferenceEquals(session, native)) FileFailed = true;
+                        if (ReferenceEquals(session, active.Session)) FileFailed = true;
                     }
                 }
                 else if (status == (int)Status.NoSpace)
@@ -399,7 +411,7 @@ namespace Ml2Rec
         {
             lock (lifecycle)
             {
-                if (!running || !ReferenceEquals(native, faultedSession)) return;
+                if (!running || !ReferenceEquals(active.Session, faultedSession)) return;
                 running = false;
                 startedNative = false;
                 paused = false;
@@ -435,7 +447,7 @@ namespace Ml2Rec
             if (!Enter()) return false;
             try
             {
-                return Event(native.Mark(name, payloadJson, tNs));
+                return Event(active.Session.Mark(name, payloadJson, tNs));
             }
             finally
             {
@@ -453,8 +465,8 @@ namespace Ml2Rec
             if (!Enter()) return 0;
             try
             {
-                int file = files;
-                return Event(native.BeginSpan(name, payloadJson, tNs, out long id)) ? (long)file << 32 | id : 0;
+                ActiveFile current = active;
+                return Event(current.Session.BeginSpan(name, payloadJson, tNs, out long id)) ? (long)current.Number << 32 | id : 0;
             }
             finally
             {
@@ -472,9 +484,10 @@ namespace Ml2Rec
             if (span == 0 || !Enter()) return false;
             try
             {
-                if (span >> 32 != files)
+                ActiveFile current = active;
+                if (span >> 32 != current.Number)
                     throw new ArgumentException("ml2rec event: the span was begun in the file before a sleep", nameof(span));
-                return Event(native.EndSpan(span & 0xFFFFFFFFL, payloadJson, tNs));
+                return Event(current.Session.EndSpan(span & 0xFFFFFFFFL, payloadJson, tNs));
             }
             finally
             {
@@ -496,7 +509,7 @@ namespace Ml2Rec
             if (!Enter()) return;
             try
             {
-                native.Pause();
+                active.Session.Pause();
             }
             finally
             {
@@ -520,7 +533,7 @@ namespace Ml2Rec
             long asleepNs;
             try
             {
-                native.Resume(out asleepNs);
+                active.Session.Resume(out asleepNs);
             }
             finally
             {
@@ -545,7 +558,7 @@ namespace Ml2Rec
         // that a Stop in this window returns: it ends when nothing records.
         void HandOver(double asleepS, TaskCompletionSource<bool> late)
         {
-            INativeSession slept = native;
+            INativeSession slept = active.Session;
             int status = AfterClose(slept, slept.StopAfterSleep(), late);
             bool healthOk = slept.GetHealth(out Health health) == (int)Status.Ok;
             bool failed = FileFailed || (healthOk && health.FileFailed);
@@ -569,10 +582,11 @@ namespace Ml2Rec
                 if (stopWanted) return false;
             }
             string before = System.IO.Path.GetFileName(path);
+            int nextFile = active.Number + 1;
             string next = folder != null
-                ? System.IO.Path.Combine(folder.Path, SessionFolder.FileName(files + 1))
+                ? System.IO.Path.Combine(folder.Path, SessionFolder.FileName(nextFile))
                 : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(firstPath),
-                    System.IO.Path.GetFileNameWithoutExtension(firstPath) + "_" + (files + 1) + System.IO.Path.GetExtension(firstPath));
+                    System.IO.Path.GetFileNameWithoutExtension(firstPath) + "_" + nextFile + System.IO.Path.GetExtension(firstPath));
             INativeSession session = null;
             try
             {
@@ -597,11 +611,10 @@ namespace Ml2Rec
             {
                 lock (leaseLock)
                 {
-                    ended.Add(native);
-                    native = session;
+                    ended.Add(active.Session);
+                    active = new ActiveFile(session, active.Number + 1);
                 }
                 path = next;
-                ++files;
                 FileFailed = false;
                 goOn = !stopWanted;
                 paused = false;
@@ -662,7 +675,7 @@ namespace Ml2Rec
             if (!Enter()) return;
             try
             {
-                native.NoteState(name, payloadJson);
+                active.Session.NoteState(name, payloadJson);
             }
             finally
             {
@@ -706,7 +719,7 @@ namespace Ml2Rec
                 if (!Enter()) return 0;
                 try
                 {
-                    return native.StreamCount();
+                    return active.Session.StreamCount();
                 }
                 finally
                 {
@@ -728,7 +741,7 @@ namespace Ml2Rec
             if (!Enter()) return "";
             try
             {
-                return ReadLabel(native, stream);
+                return ReadLabel(active.Session, stream);
             }
             finally
             {
@@ -742,7 +755,7 @@ namespace Ml2Rec
             if (!Enter()) return default;
             try
             {
-                native.GetStats(stream, out StreamStats s);
+                active.Session.GetStats(stream, out StreamStats s);
                 return s;
             }
             finally
@@ -758,7 +771,7 @@ namespace Ml2Rec
             if (!Enter()) return false;
             try
             {
-                return native.GetHealth(out health) == (int)Status.Ok;
+                return active.Session.GetHealth(out health) == (int)Status.Ok;
             }
             finally
             {
@@ -777,7 +790,7 @@ namespace Ml2Rec
             if (!Enter()) return false;
             try
             {
-                return native.GetDeviceStatus(out status) == (int)Status.Ok;
+                return active.Session.GetDeviceStatus(out status) == (int)Status.Ok;
             }
             finally
             {
@@ -793,7 +806,7 @@ namespace Ml2Rec
             try
             {
                 NativeGazeSample n;
-                bool ok = native.LatestGaze(&n) == (int)Status.Ok;
+                bool ok = active.Session.LatestGaze(&n) == (int)Status.Ok;
                 if (ok) sample = GazeSample.From(n);
                 return ok;
             }
@@ -814,7 +827,7 @@ namespace Ml2Rec
             try
             {
                 NativeGazeSample n;
-                bool ok = native.GazeAt(tNs, &n) == (int)Status.Ok;
+                bool ok = active.Session.GazeAt(tNs, &n) == (int)Status.Ok;
                 if (ok) sample = GazeSample.From(n);
                 return ok;
             }
@@ -843,7 +856,7 @@ namespace Ml2Rec
                 lock (leaseLock)
                 {
                     if (sessionsDetached) return false;
-                    session = native;
+                    session = active.Session;
                     if (session.AcquireLiveFrame(&n) != (int)Status.Ok) return false;
                     ++leases;
                 }
@@ -886,7 +899,7 @@ namespace Ml2Rec
             var detached = new List<INativeSession>(ended.Count + 1);
             detached.AddRange(ended);
             ended.Clear();
-            detached.Add(native);
+            detached.Add(active.Session);
             return detached;
         }
 
@@ -903,7 +916,7 @@ namespace Ml2Rec
             if (!Enter()) return false;
             try
             {
-                return native.LiveFrameStats(out stats) == (int)Status.Ok;
+                return active.Session.LiveFrameStats(out stats) == (int)Status.Ok;
             }
             finally
             {
@@ -958,7 +971,7 @@ namespace Ml2Rec
                         needStop = startedNative;
                         startedNative = false;
                         running = false;
-                        session = native;
+                        session = active.Session;
                     }
                     if (needStop) Ended(session, late);
                 });
@@ -967,8 +980,8 @@ namespace Ml2Rec
             if (!running) return stopping ?? Task.CompletedTask;
             running = false;
             startedNative = false;
-            INativeSession active = native;
-            return RunStop(late => Ended(active, late));
+            INativeSession current = active.Session;
+            return RunStop(late => Ended(current, late));
         }
 
         void Ended(INativeSession session, TaskCompletionSource<bool> late)
@@ -1086,12 +1099,13 @@ namespace Ml2Rec
                             startedNative = false;
                         }
                     }
-                    if (needStop) AfterClose(native, native.Stop(), late, writeClosing: false);
+                    INativeSession current = active.Session;
+                    if (needStop) AfterClose(current, current.Stop(), late, writeClosing: false);
                     if (waitWasStart && !needStop) return;
                     foreach (INativeSession before in ended) before.Discard();
-                    int status = native.Discard();
+                    int status = current.Discard();
                     folder?.Delete();
-                    Check(status, "discard");
+                    Check(current, status, "discard");
                 });
             }
         }
@@ -1175,7 +1189,7 @@ namespace Ml2Rec
             }
         }
 
-        void Check(int status, string what) => Check(native, status, what);
+        void Check(int status, string what) => Check(active.Session, status, what);
 
         static void Check(INativeSession session, int status, string what)
         {

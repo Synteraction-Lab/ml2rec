@@ -1133,6 +1133,65 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void SpanFromBeforeSleepCannotCloseNewFilesSpanAcrossHandover()
+        {
+            var first = new FakeSession { AsleepNs = 61_250_000_000 };
+            var second = new FakeSession();
+            var recorder = new Recorder(first, () => second);
+            try
+            {
+                recorder.SetConsent(Consent.Obtained, "p");
+                recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+                Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
+
+                long spanFromFile1 = recorder.BeginSpan("trial");
+                Assert.AreEqual(1L, spanFromFile1 >> 32);
+                Assert.AreEqual(1L, spanFromFile1 & 0xFFFFFFFFL);
+
+                // Concurrent loop trying to end file-1's span while sleep hands over to file 2.
+                // Before the switch, EndSpan targets file 1; after the switch, it must throw and never touch file 2.
+                bool stopLoop = false;
+                bool sawCrossFileReject = false;
+                Task racer = Task.Run(() =>
+                {
+                    while (!Volatile.Read(ref stopLoop))
+                    {
+                        try
+                        {
+                            recorder.EndSpan(spanFromFile1);
+                        }
+                        catch (ArgumentException)
+                        {
+                            Volatile.Write(ref sawCrossFileReject, true);
+                        }
+                    }
+                });
+
+                recorder.Pause();
+                recorder.Resume();
+                Assert.IsTrue(recorder.Stopping.Wait(5000));
+                // Once file 2 is active, spin briefly so racer observes the new ActiveFile.
+                for (int i = 0; i < 200 && !Volatile.Read(ref sawCrossFileReject); ++i) Thread.Sleep(1);
+                Volatile.Write(ref stopLoop, true);
+                Assert.IsTrue(racer.Wait(5000));
+
+                Assert.IsTrue(sawCrossFileReject);
+                Assert.AreEqual(0, second.EndedSpans);
+                Assert.Throws<ArgumentException>(() => recorder.EndSpan(spanFromFile1));
+                Assert.AreEqual(0, second.EndedSpans);
+
+                long spanFromFile2 = recorder.BeginSpan("trial2");
+                Assert.AreEqual(2L, spanFromFile2 >> 32);
+                Assert.IsTrue(recorder.EndSpan(spanFromFile2));
+                Assert.AreEqual(1, second.EndedSpans);
+            }
+            finally
+            {
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
         public unsafe void AllNativeInteropStructsMatchTheCoreOffsets()
         {
             static long Off(void* root, void* field) => (byte*)field - (byte*)root;
