@@ -1105,6 +1105,34 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void DestroyRunsOutsideLeaseLockAndDuplicateFrameCopyDisposeIsSafe()
+        {
+            var fake = new FakeSession
+            {
+                LiveFrames = true,
+                DestroyGate = new ManualResetEventSlim(),
+            };
+            Recorder recorder = Started(fake, root);
+            Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame leased));
+            // Value-type copy of a LiveFrame struct, simulating accidental caller duplication.
+            LiveFrame copy = leased;
+            recorder.Dispose();
+            Assert.IsFalse(fake.Destroyed);
+
+            Task release = Task.Run(() => leased.Dispose());
+            Assert.IsTrue(fake.DestroyEntered.Wait(5000));
+            // Destroy() is blocked on DestroyGate; releasing the duplicate copy must not deadlock
+            // on leaseLock or touch the native session being destroyed.
+            Task duplicate = Task.Run(() => copy.Dispose());
+            Assert.IsTrue(duplicate.Wait(5000));
+            fake.DestroyGate.Set();
+            Assert.IsTrue(release.Wait(5000));
+            Assert.IsTrue(fake.Destroyed);
+            Assert.AreEqual(0, fake.UsedAfterDestroy);
+            Assert.AreEqual(0, fake.BadReleases);
+        }
+
+        [Test]
         public unsafe void AllNativeInteropStructsMatchTheCoreOffsets()
         {
             static long Off(void* root, void* field) => (byte*)field - (byte*)root;
@@ -1948,8 +1976,13 @@ namespace Ml2Rec.Tests
             return LiveFrames ? 0 : (int)Status.Unsupported;
         }
 
+        public readonly ManualResetEventSlim DestroyEntered = new ManualResetEventSlim();
+        public ManualResetEventSlim DestroyGate;
+
         public void Destroy()
         {
+            DestroyEntered.Set();
+            DestroyGate?.Wait();
             Note("destroy");
             Destroyed = true;
             if (Pixels != null) Marshal.FreeHGlobal((IntPtr)Pixels);

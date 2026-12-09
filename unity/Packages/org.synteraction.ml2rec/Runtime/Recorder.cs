@@ -54,6 +54,7 @@ namespace Ml2Rec
         readonly object leaseLock = new object();
         int leases;
         bool destroyWhenReturned;
+        bool sessionsDetached;
         // Stops whose file may still be closing; Dispose leaves freeing the sessions to the last one's end.
         int stopsRunning;
         bool destroyWhenStopped;
@@ -841,12 +842,21 @@ namespace Ml2Rec
                 INativeSession session;
                 lock (leaseLock)
                 {
+                    if (sessionsDetached) return false;
                     session = native;
                     if (session.AcquireLiveFrame(&n) != (int)Status.Ok) return false;
                     ++leases;
                 }
-                frame = new LiveFrame(this, session, n);
-                return true;
+                try
+                {
+                    frame = new LiveFrame(this, session, n);
+                    return true;
+                }
+                catch
+                {
+                    ReleaseFrame(session, n.Lease);
+                    throw;
+                }
             }
             finally
             {
@@ -854,22 +864,36 @@ namespace Ml2Rec
             }
         }
 
-        // To the session of the file the frame came from.
-        internal void ReleaseFrame(INativeSession session, ulong lease)
+        // To the session of the file the frame came from. Returns true if the lease was actually released.
+        internal bool ReleaseFrame(INativeSession session, ulong lease)
         {
+            List<INativeSession> detached = null;
             lock (leaseLock)
             {
-                if (session.ReleaseLiveFrame(lease) != (int)Status.Ok) return;
-                if (--leases == 0 && destroyWhenReturned) DestroySessions();
+                if (sessionsDetached) return false;
+                if (session.ReleaseLiveFrame(lease) != (int)Status.Ok) return false;
+                if (--leases == 0 && destroyWhenReturned) detached = DetachSessions();
             }
+            DestroyDetached(detached);
+            return true;
         }
 
-        // Under leaseLock.
-        void DestroySessions()
+        // Under leaseLock. Detaches every native session once so Destroy() runs outside leaseLock.
+        List<INativeSession> DetachSessions()
         {
-            foreach (INativeSession session in ended) session.Destroy();
+            if (sessionsDetached) return null;
+            sessionsDetached = true;
+            var detached = new List<INativeSession>(ended.Count + 1);
+            detached.AddRange(ended);
             ended.Clear();
-            native.Destroy();
+            detached.Add(native);
+            return detached;
+        }
+
+        static void DestroyDetached(List<INativeSession> sessions)
+        {
+            if (sessions == null) return;
+            foreach (INativeSession session in sessions) session.Destroy();
         }
 
         /// <summary>What became of the live frames since the start. False without them, and once disposed.</summary>
@@ -976,15 +1000,17 @@ namespace Ml2Rec
                 }
                 finally
                 {
+                    List<INativeSession> detached = null;
                     lock (leaseLock)
                     {
                         if (--stopsRunning == 0 && destroyWhenStopped)
                         {
                             destroyWhenStopped = false;
                             if (leases > 0) destroyWhenReturned = true;
-                            else DestroySessions();
+                            else detached = DetachSessions();
                         }
                     }
+                    DestroyDetached(detached);
                 }
             });
             stopBounded = Task.WhenAny(stopping, late.Task);
@@ -1126,12 +1152,14 @@ namespace Ml2Rec
             }
             finally
             {
+                List<INativeSession> detached = null;
                 lock (leaseLock)
                 {
                     if (stopsRunning > 0) destroyWhenStopped = true;
                     else if (leases > 0) destroyWhenReturned = true;
-                    else DestroySessions();
+                    else detached = DetachSessions();
                 }
+                DestroyDetached(detached);
             }
         }
 

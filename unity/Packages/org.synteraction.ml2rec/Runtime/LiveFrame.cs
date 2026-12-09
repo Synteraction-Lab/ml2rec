@@ -81,10 +81,10 @@ namespace Ml2Rec
         public void Dispose()
         {
             if (recorder == null) return;
+            bool released = recorder.ReleaseFrame(session, Native.Lease);
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
-            AtomicSafetyHandle.Release(safety);
+            if (released) AtomicSafetyHandle.Release(safety);
 #endif
-            recorder.ReleaseFrame(session, Native.Lease);
             recorder = null;
             session = null;
         }
