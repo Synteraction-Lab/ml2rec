@@ -559,7 +559,7 @@ Where v0.1 stands: its streams, core, Python tools, 10-minute worn run, 30-minut
 
 ## 7. Repository
 
-Settled 2026-11-29: an independent GitHub project, **`ml2rec`** (GitHub `FrostyAlien/ml2rec`, private until the v0.1 release). It is independent of any one study; studies depend on its Unity and Python packages.
+Settled 2026-11-29: an independent GitHub project, **`ml2rec`** (GitHub `Synteraction-Lab/ml2rec`, public as of v0.1.0). It is independent of any one study; studies depend on its Unity and Python packages.
 
 ```
 ml2rec/

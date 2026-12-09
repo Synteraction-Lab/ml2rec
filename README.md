@@ -1,6 +1,6 @@
 # ml2rec
 
-**Time-synced gaze, head pose and video recording for Magic Leap 2, built for HCI research.**
+**Time-synced multimodal sensor recording and analysis tools for Magic Leap 2 — eye tracking, egocentric and MR video, spatial, IMU, audio, and interaction streams for HCI research.**
 
 ![Status](https://img.shields.io/badge/status-v0.1.0-blue) ![Platform](https://img.shields.io/badge/platform-Magic%20Leap%202-blue) ![Unity](https://img.shields.io/badge/Unity-6000.0-black) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
@@ -8,7 +8,7 @@ A research data recorder for Magic Leap 2. It captures ML2 sensor streams throug
 
 ml2rec is inspired by Meta's [Project Aria](https://www.projectaria.com/). I wasn't lucky enough to get one of their research kits, so I decided to recreate the tooling on Magic Leap 2: recording profiles, VRS recordings, a time-query data provider, a health check and Rerun viewers.
 
-ml2rec refactors and expands my earlier internal ML2 capture code, part of my project at [Synteraction Lab](https://synteraction.org/), into a standalone project that is easier to maintain.
+ml2rec refactors and expands my earlier internal ML2 capture code, part of my project at [Synteraction Lab](https://synteraction.org/), into a standalone project that is easier to maintain. Maintained by Zirui Xiao (<ziruixiao2-c@my.cityu.edu.hk>) — feel free to reach out or open an issue if you have any questions.
 
 **Status: v0.1.0.** Tested on Magic Leap 2 through 10-minute worn and 30-minute 4 GiB rollover runs ([results](docs/measurements/device-2026-12-05.md)).
 
@@ -36,7 +36,7 @@ Made for HCI research: eye-tracking studies, mixed reality interaction, usabilit
 ml2rec is installed from a clone of this repository. Build the native library once with `unity/build_native.sh` (macOS; it needs Magic Leap's C SDK), then add `unity/Packages/org.synteraction.ml2rec` to your project by path, with Magic Leap's scoped registry for its Unity SDK. Enable the *Magic Leap 2 Support* and *ml2rec recorder* OpenXR features. The [integration guide](docs/integration.md) has every step.
 
 ```bash
-git clone https://github.com/FrostyAlien/ml2rec.git
+git clone https://github.com/Synteraction-Lab/ml2rec.git
 ```
 
 ```csharp
@@ -97,7 +97,7 @@ image, i = rec.video("rgb_cv").frame_at(gaze["tracker_timestamp_ns"][600])
 
 **Later**
 - [ ] The planned sensors above
-- [ ] Sync with other devices (Wi-Fi or LSL)
+- [ ] External clock support to synchronize with other sensors and devices (e.g., Wi-Fi time sync or LSL)
 - [ ] Remote console
 - [ ] Gaze accuracy validation tasks
 - [ ] Face blurring for data sharing
