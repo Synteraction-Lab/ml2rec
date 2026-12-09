@@ -273,6 +273,9 @@ class FakeReader : public ml2rec::Camera {
       f.plane_data[2] = v.data();
       f.plane_row_stride[0] = f.plane_row_stride[1] = f.plane_row_stride[2] = stride;
       f.plane_pixel_stride[0] = f.plane_pixel_stride[1] = f.plane_pixel_stride[2] = 1;
+      f.plane_data_length[0] = static_cast<uint32_t>(y.size());
+      f.plane_data_length[1] = static_cast<uint32_t>(u.size());
+      f.plane_data_length[2] = static_cast<uint32_t>(v.size());
       f.width = w;
       f.height = h;
       f.pixel_format = ML2REC_PIXEL_YUV_420_888;

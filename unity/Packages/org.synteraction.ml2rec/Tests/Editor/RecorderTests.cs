@@ -1299,13 +1299,14 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(228, Off(&lf, lf.TWorldCameraTxyzM));
             Assert.AreEqual(240, Off(&lf, lf.TWorldCameraQxyzw));
 
-            Assert.AreEqual(40, sizeof(LiveFrameStats));
+            Assert.AreEqual(48, sizeof(LiveFrameStats));
             LiveFrameStats lfs = default;
             Assert.AreEqual(0, Off(&lfs, &lfs.FramesIn));
             Assert.AreEqual(8, Off(&lfs, &lfs.FramesPublished));
             Assert.AreEqual(16, Off(&lfs, &lfs.FramesSkipped));
             Assert.AreEqual(24, Off(&lfs, &lfs.FramesUnmatched));
-            ((uint*)((byte*)&lfs + 32))[0] = 1;
+            Assert.AreEqual(32, Off(&lfs, &lfs.FramesInvalid));
+            ((uint*)((byte*)&lfs + 40))[0] = 1;
             Assert.IsTrue(lfs.ReaderFailed);
 
             Assert.AreEqual(32, sizeof(DeviceStatus));
@@ -1538,7 +1539,7 @@ namespace Ml2Rec.Tests
         {
             // The sizes the core's abi_test pins on x86-64.
             Assert.AreEqual(256, sizeof(NativeLiveFrame));
-            Assert.AreEqual(40, sizeof(LiveFrameStats));
+            Assert.AreEqual(48, sizeof(LiveFrameStats));
             Assert.AreEqual(48, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.Data)));
             Assert.AreEqual(144, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TMlworldCameraTxyzM)));
             Assert.AreEqual(240, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TWorldCameraQxyzw)));

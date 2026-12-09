@@ -146,6 +146,8 @@ namespace Ml2Rec
         public ulong FramesSkipped;
         /// <summary>Copied, but no capture result came for them.</summary>
         public ulong FramesUnmatched;
+        /// <summary>Rejected: bad dimensions, strides or plane lengths.</summary>
+        public ulong FramesInvalid;
         uint readerFailed, reserved;
         /// <summary>
         /// The reader broke or did not open, and no new frame comes: TryAcquireLatestFrame returns false. A resume after

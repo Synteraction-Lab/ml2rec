@@ -160,6 +160,8 @@ TEST(NoAlloc, LiveFrameRingHotPathAllocatesNothing) {
   img.plane_row_stride[1] = kW;
   img.plane_pixel_stride[0] = 1;
   img.plane_pixel_stride[1] = 2;
+  img.plane_data_length[0] = static_cast<uint32_t>(y.size());
+  img.plane_data_length[1] = static_cast<uint32_t>(uv.size());
 
   ScopedNoAlloc guard;
   for (int i = 1; i <= 6; ++i) {

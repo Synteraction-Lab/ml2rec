@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 13
+#define ML2REC_ABI_VERSION 14
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -222,17 +222,18 @@ typedef enum ml2rec_time_source {
 typedef struct ml2rec_image_frame {
   int64_t raw_capture_time_ns;  /* capture time in time_source's clock */
   uint64_t frame_number;
+  double exposure_s;            /* NaN if unknown */
+  double gain;                  /* NaN if unknown */
   const uint8_t* plane_data[3];
   uint32_t plane_row_stride[3];
   uint32_t plane_pixel_stride[3];
+  uint32_t plane_data_length[3]; /* readable byte length of each plane buffer */
   uint32_t width;
   uint32_t height;
   uint32_t pixel_format;        /* ml2rec_pixel_format */
   uint32_t time_source;         /* ml2rec_time_source */
   uint32_t intrinsics_valid;
   float intrinsics[12];         /* width, height, fx, fy, cx, cy, fov_deg, k1, k2, p1, p2, k3 */
-  double exposure_s;            /* NaN if unknown */
-  double gain;                  /* NaN if unknown */
 } ml2rec_image_frame;
 
 /* Video input, for host tests and custom sources; the Unity package does not use it.
@@ -397,6 +398,7 @@ typedef struct ml2rec_live_frame_stats {
   uint64_t frames_published;  /* copied, with their capture time, for the app */
   uint64_t frames_skipped;    /* not copied: the app held every other slot */
   uint64_t frames_unmatched;  /* copied, but no capture result came for them */
+  uint64_t frames_invalid;    /* rejected: bad dimensions, strides or plane lengths */
   uint32_t reader_failed;     /* 1 while the reader is broken or did not open: no new frame comes */
   uint32_t reserved;
 } ml2rec_live_frame_stats;

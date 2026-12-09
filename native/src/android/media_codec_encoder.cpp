@@ -33,6 +33,8 @@ class MediaCodecEncoder : public Encoder {
   AMediaCodec* codec_ = nullptr;
   ANativeWindow* inputSurface_ = nullptr;
   bool started_ = false;
+  uint32_t width_ = 0;
+  uint32_t height_ = 0;
   int32_t inputStride_ = 0;
   int32_t inputSliceHeight_ = 0;
 };
@@ -112,6 +114,8 @@ int MediaCodecEncoder::start(const VideoConfig& config, bool surfaceInput) {
     return ML2REC_ERR_DEVICE;
   }
   started_ = true;
+  width_ = config.width;
+  height_ = config.height;
   if (!surfaceInput) {
     AMediaFormat* in = AMediaCodec_getInputFormat(codec_);
     if (in != nullptr) {
@@ -136,6 +140,9 @@ void MediaCodecEncoder::requestSync() {
 }
 
 ptrdiff_t MediaCodecEncoder::fillInput(const ml2rec_image_frame& f) {
+  if (f.width != width_ || f.height != height_ || !validNv12Input(f)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
   const ssize_t idx = AMediaCodec_dequeueInputBuffer(codec_, 0);
   if (idx < 0) {
     return ML2REC_ERR_STATE;
@@ -146,8 +153,7 @@ ptrdiff_t MediaCodecEncoder::fillInput(const ml2rec_image_frame& f) {
     AMediaCodec_queueInputBuffer(codec_, idx, 0, 0, 0, 0);
     return ML2REC_ERR_INTERNAL;
   }
-  copyToNv12(f.plane_data, f.plane_row_stride, f.plane_pixel_stride, f.width, f.height, buf,
-             inputStride_, inputSliceHeight_, f.pixel_format);
+  copyToNv12(f, buf, inputStride_, inputSliceHeight_);
   return idx;
 }
 
@@ -180,8 +186,10 @@ EncoderOutput MediaCodecEncoder::dequeue(int64_t timeoutUs) {
   }
   if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
     AMediaFormat* format = AMediaCodec_getOutputFormat(codec_);
-    LOGI("%s output format: %s", name_.c_str(), AMediaFormat_toString(format));
-    AMediaFormat_delete(format);
+    if (format != nullptr) {
+      LOGI("%s output format: %s", name_.c_str(), AMediaFormat_toString(format));
+      AMediaFormat_delete(format);
+    }
     return out;
   }
   if (idx < 0) {

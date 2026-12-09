@@ -104,7 +104,7 @@ All are plain structs that mirror the C ABI's, read with no allocation.
 | `StreamStats` | `FramesIn`, `FramesWritten`, `FramesDropped` (samples, not records), `BytesWritten`, `LastTNs`, `Gaps` (samples much later than the rate says), `RateHz` (over the last second), `State`, `FramesWithoutPoses` (a video's frames written before their poses were looked up). |
 | `Health` | `WriterBacklogBytes`, `WriterLimitBytes` (video is dropped from there on), and the bools `FileFailed` and `SyncFailed` (a power cut may lose data). |
 | `DeviceStatus` | `TNs` (when it was read), `FreeStorageBytes` (where the file is), `BatteryPercent`, `BatteryTemperatureDegC`, `Plugged` (Android's: 0 no, 1 charger, 2 USB), `ThermalStatus` (Android's `PowerManager`: 0 none to 6 shutdown). NaN or -1 where the device did not say. |
-| `LiveFrameStats` | `FramesIn`, `FramesPublished`, `FramesSkipped` (the app held every other slot), `FramesUnmatched` (no capture result came), `ReaderFailed` (the reader broke or did not open: no new frame comes until a resume opens it again). |
+| `LiveFrameStats` | `FramesIn`, `FramesPublished`, `FramesSkipped` (the app held every other slot), `FramesUnmatched` (no capture result came), `FramesInvalid` (rejected for bad dimensions, strides or plane lengths), `ReaderFailed` (the reader broke or did not open: no new frame comes until a resume opens it again). |
 
 ## Permissions and consent
 

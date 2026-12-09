@@ -83,7 +83,17 @@ int LiveFrameRing::pickSlot() {
 }
 
 bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs) {
-  if (image.width != width_ || image.height != height_) {
+  if (image.width != width_ || image.height != height_ || !validNv12Input(image)) {
+    uint64_t invalid = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      ++stats_.frames_in;
+      invalid = ++stats_.frames_invalid;
+    }
+    if (invalid == 1 || (invalid & (invalid - 1)) == 0) {
+      LOGW("live frames: rejected invalid image #%llu (%ux%u, fmt=%u)",
+           static_cast<unsigned long long>(invalid), image.width, image.height, image.pixel_format);
+    }
     return false;
   }
   const bool wanted = offered_++ % intervalFrames_ == 0;
@@ -102,8 +112,7 @@ bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalT
     slots_[slot].state = State::kWriting;
   }
   Slot& s = slots_[slot];
-  copyToNv12(image.plane_data, image.plane_row_stride, image.plane_pixel_stride, width_, height_,
-             s.pixels.data(), width_, height_, image.pixel_format);
+  copyToNv12(image, s.pixels.data(), width_, height_);
   std::lock_guard<std::mutex> lock(mutex_);
   const int64_t rawNs = image.raw_capture_time_ns;
   s.frame = {};
@@ -258,11 +267,12 @@ void LiveFrames::stop() {
     thread_.join();
     const ml2rec_live_frame_stats s = ring_.stats();
     LOGI("live frames: %llu in, %llu published, %llu skipped while the app held them, %llu without "
-         "a capture result (%llu results lost)",
+         "a capture result, %llu invalid (%llu results lost)",
          static_cast<unsigned long long>(s.frames_in),
          static_cast<unsigned long long>(s.frames_published),
          static_cast<unsigned long long>(s.frames_skipped),
          static_cast<unsigned long long>(s.frames_unmatched),
+         static_cast<unsigned long long>(s.frames_invalid),
          static_cast<unsigned long long>(requestsLost_.load()));
   }
 }

@@ -34,6 +34,19 @@ static_assert(sizeof(ml2rec_frame_input) ==
                   sizeof(ml2rec_frame_input::main_thread_capture_ms) +
                   sizeof(ml2rec_frame_input::reserved0) +
                   sizeof(ml2rec_frame_input::gc_allocated_bytes));
+static_assert(sizeof(ml2rec_image_frame) ==
+              sizeof(ml2rec_image_frame::raw_capture_time_ns) +
+                  sizeof(ml2rec_image_frame::frame_number) +
+                  sizeof(ml2rec_image_frame::exposure_s) + sizeof(ml2rec_image_frame::gain) +
+                  sizeof(ml2rec_image_frame::plane_data) +
+                  sizeof(ml2rec_image_frame::plane_row_stride) +
+                  sizeof(ml2rec_image_frame::plane_pixel_stride) +
+                  sizeof(ml2rec_image_frame::plane_data_length) +
+                  sizeof(ml2rec_image_frame::width) + sizeof(ml2rec_image_frame::height) +
+                  sizeof(ml2rec_image_frame::pixel_format) +
+                  sizeof(ml2rec_image_frame::time_source) +
+                  sizeof(ml2rec_image_frame::intrinsics_valid) +
+                  sizeof(ml2rec_image_frame::intrinsics));
 static_assert(sizeof(ml2rec_encoded_frame) ==
               sizeof(ml2rec_encoded_frame::capture_t_ns) +
                   sizeof(ml2rec_encoded_frame::raw_capture_time_ns) +
@@ -93,13 +106,14 @@ static_assert(sizeof(ml2rec_live_frame_stats) ==
                   sizeof(ml2rec_live_frame_stats::frames_published) +
                   sizeof(ml2rec_live_frame_stats::frames_skipped) +
                   sizeof(ml2rec_live_frame_stats::frames_unmatched) +
+                  sizeof(ml2rec_live_frame_stats::frames_invalid) +
                   sizeof(ml2rec_live_frame_stats::reader_failed) +
                   sizeof(ml2rec_live_frame_stats::reserved));
 
 }  // namespace
 
 TEST(Abi, StructSizesAreStable) {
-  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_IMAGE_FRAME), 152u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_IMAGE_FRAME), 160u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_ENCODED_FRAME), 40u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_FRAME_INPUT), 48u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_STREAM_STATS), 64u);
@@ -107,7 +121,7 @@ TEST(Abi, StructSizesAreStable) {
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_GAZE_SAMPLE), 80u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_XR_HANDLES), 32u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_LIVE_FRAME), 256u);
-  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_LIVE_FRAME_STATS), 40u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_LIVE_FRAME_STATS), 48u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_DEVICE_STATUS), 32u);
   EXPECT_EQ(ml2rec_struct_size(999), 0u);
 }
@@ -134,17 +148,18 @@ TEST(Abi, FrameInputOffsets) {
 TEST(Abi, ImageFrameOffsets) {
   EXPECT_EQ(offsetof(ml2rec_image_frame, raw_capture_time_ns), 0u);
   EXPECT_EQ(offsetof(ml2rec_image_frame, frame_number), 8u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, plane_data), 16u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, plane_row_stride), 40u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, plane_pixel_stride), 52u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, width), 64u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, height), 68u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, pixel_format), 72u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, time_source), 76u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, intrinsics_valid), 80u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, intrinsics), 84u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, exposure_s), 136u);
-  EXPECT_EQ(offsetof(ml2rec_image_frame, gain), 144u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, exposure_s), 16u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, gain), 24u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, plane_data), 32u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, plane_row_stride), 56u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, plane_pixel_stride), 68u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, plane_data_length), 80u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, width), 92u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, height), 96u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, pixel_format), 100u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, time_source), 104u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, intrinsics_valid), 108u);
+  EXPECT_EQ(offsetof(ml2rec_image_frame, intrinsics), 112u);
 }
 
 TEST(Abi, EncodedFrameOffsets) {
@@ -230,8 +245,9 @@ TEST(Abi, LiveFrameStatsOffsets) {
   EXPECT_EQ(offsetof(ml2rec_live_frame_stats, frames_published), 8u);
   EXPECT_EQ(offsetof(ml2rec_live_frame_stats, frames_skipped), 16u);
   EXPECT_EQ(offsetof(ml2rec_live_frame_stats, frames_unmatched), 24u);
-  EXPECT_EQ(offsetof(ml2rec_live_frame_stats, reader_failed), 32u);
-  EXPECT_EQ(offsetof(ml2rec_live_frame_stats, reserved), 36u);
+  EXPECT_EQ(offsetof(ml2rec_live_frame_stats, frames_invalid), 32u);
+  EXPECT_EQ(offsetof(ml2rec_live_frame_stats, reader_failed), 40u);
+  EXPECT_EQ(offsetof(ml2rec_live_frame_stats, reserved), 44u);
 }
 
-TEST(Abi, VersionIsCurrent) { EXPECT_EQ(ml2rec_abi_version(), 13u); }
+TEST(Abi, VersionIsCurrent) { EXPECT_EQ(ml2rec_abi_version(), 14u); }

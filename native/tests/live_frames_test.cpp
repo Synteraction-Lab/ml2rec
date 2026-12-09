@@ -43,6 +43,9 @@ struct Image {
     frame.plane_row_stride[0] = frame.plane_row_stride[1] = frame.plane_row_stride[2] = w;
     frame.plane_pixel_stride[0] = 1;
     frame.plane_pixel_stride[1] = frame.plane_pixel_stride[2] = 2;
+    frame.plane_data_length[0] = w * h;
+    frame.plane_data_length[1] = w * h / 2;
+    frame.plane_data_length[2] = w * h / 2 - 1;
     frame.width = w;
     frame.height = h;
     frame.pixel_format = ML2REC_PIXEL_NV12;
@@ -217,6 +220,25 @@ TEST(LiveFrameRing, IgnoresAnImageOfAnotherSize) {
   addResult(ring, 100);
   ml2rec_live_frame f{};
   EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);
+  const ml2rec_live_frame_stats s = ring.stats();
+  EXPECT_EQ(s.frames_in, 1u);
+  EXPECT_EQ(s.frames_invalid, 1u);
+  EXPECT_EQ(s.frames_skipped, 0u);
+}
+
+TEST(LiveFrameRing, CountsTruncatedPlaneAsInvalidWithoutAffectingSkipped) {
+  LiveFrameRing ring(kW, kH, 1);
+  Image bad(100, 1);
+  bad.frame.plane_data_length[1] = 1;
+  offerImage(ring, bad.frame, 0);
+  addResult(ring, 100);
+  ml2rec_live_frame f{};
+  EXPECT_EQ(ring.acquire(&f), ML2REC_ERR_STATE);
+  const ml2rec_live_frame_stats s = ring.stats();
+  EXPECT_EQ(s.frames_in, 1u);
+  EXPECT_EQ(s.frames_invalid, 1u);
+  EXPECT_EQ(s.frames_skipped, 0u);
+  EXPECT_EQ(s.frames_published, 0u);
 }
 
 TEST(LiveFrameRing, RefusesALeaseThatIsNotHeld) {

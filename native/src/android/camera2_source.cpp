@@ -147,25 +147,32 @@ void Camera2Reader::onImage(void* ctx, AImageReader* reader) {
   }
   ml2rec_image_frame f{};
   int32_t width = 0, height = 0;
-  bool ok = AImage_getWidth(image, &width) == AMEDIA_OK && AImage_getHeight(image, &height) == AMEDIA_OK &&
-            AImage_getTimestamp(image, &f.raw_capture_time_ns) == AMEDIA_OK;
+  bool ok = AImage_getWidth(image, &width) == AMEDIA_OK &&
+            AImage_getHeight(image, &height) == AMEDIA_OK &&
+            AImage_getTimestamp(image, &f.raw_capture_time_ns) == AMEDIA_OK && width >= 2 &&
+            height >= 2 && (width & 1) == 0 && (height & 1) == 0;
   for (int p = 0; ok && p < 3; ++p) {
     uint8_t* data = nullptr;
     int length = 0;
     int32_t rowStride = 0, pixelStride = 0;
     ok = AImage_getPlaneData(image, p, &data, &length) == AMEDIA_OK &&
          AImage_getPlaneRowStride(image, p, &rowStride) == AMEDIA_OK &&
-         AImage_getPlanePixelStride(image, p, &pixelStride) == AMEDIA_OK;
-    f.plane_data[p] = data;
-    f.plane_row_stride[p] = static_cast<uint32_t>(rowStride);
-    f.plane_pixel_stride[p] = static_cast<uint32_t>(pixelStride);
+         AImage_getPlanePixelStride(image, p, &pixelStride) == AMEDIA_OK && data != nullptr &&
+         length > 0 && rowStride > 0 && pixelStride > 0;
+    if (ok) {
+      f.plane_data[p] = data;
+      f.plane_row_stride[p] = static_cast<uint32_t>(rowStride);
+      f.plane_pixel_stride[p] = static_cast<uint32_t>(pixelStride);
+      f.plane_data_length[p] = static_cast<uint32_t>(length);
+    }
   }
+  f.pixel_format = ML2REC_PIXEL_YUV_420_888;
   if (ok) {
     f.width = static_cast<uint32_t>(width);
     f.height = static_cast<uint32_t>(height);
-    f.pixel_format = ML2REC_PIXEL_YUV_420_888;
-    self->listener_.onImage(f);
   }
+  // Always deliver to the listener so malformed images are counted as frames_invalid, not silently dropped.
+  self->listener_.onImage(f);
   AImage_delete(image);
 }
 
@@ -186,6 +193,10 @@ int Camera2Source::start(void* surface) {
   std::lock_guard<std::mutex> openLock(openMutex);
   const std::string id = std::to_string(cameraId_);
   manager_ = ACameraManager_create();
+  if (manager_ == nullptr) {
+    LOGW("ACameraManager_create failed");
+    return ML2REC_ERR_DEVICE;
+  }
   ACameraMetadata* chars = nullptr;
   if (ACameraManager_getCameraCharacteristics(manager_, id.c_str(), &chars) == ACAMERA_OK) {
     ACameraMetadata_const_entry e{};
@@ -208,10 +219,13 @@ int Camera2Source::start(void* surface) {
     LOGW("openCamera(%s) failed: %d", id.c_str(), st);
     return ML2REC_ERR_DEVICE;
   }
-  ACaptureSessionOutputContainer_create(&outputs_);
-  ACaptureSessionOutput_create(encoderSurface, &encoderOutput_);
-  ACaptureSessionOutputContainer_add(outputs_, encoderOutput_);
-  ACameraOutputTarget_create(encoderSurface, &encoderTarget_);
+  if (ACaptureSessionOutputContainer_create(&outputs_) != ACAMERA_OK ||
+      ACaptureSessionOutput_create(encoderSurface, &encoderOutput_) != ACAMERA_OK ||
+      ACaptureSessionOutputContainer_add(outputs_, encoderOutput_) != ACAMERA_OK ||
+      ACameraOutputTarget_create(encoderSurface, &encoderTarget_) != ACAMERA_OK) {
+    LOGW("camera output setup failed");
+    return ML2REC_ERR_DEVICE;
+  }
   st = ACameraDevice_createCaptureRequest(device_, TEMPLATE_RECORD, &request_);
   if (st != ACAMERA_OK) {
     LOGW("createCaptureRequest failed: %d", st);
