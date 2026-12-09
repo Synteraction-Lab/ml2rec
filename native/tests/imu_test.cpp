@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "fake_sensors.h"
+#include "no_alloc.h"
 #include "xr_recording.h"
 
 namespace {
@@ -330,6 +331,30 @@ TEST_F(Imu, CountsUpstreamRawTimestampAnomaliesSeparately) {
   EXPECT_EQ(a.rawReversals, 1u);
   EXPECT_EQ(stream.counters().gaps.load(), 1u);
   EXPECT_EQ(stream.counters().framesWritten.load(), 5u);
+}
+
+TEST_F(Imu, StagingBatchAllocatesNothingInSteadyState) {
+  const fake_sensors::Install sensors;
+  uint64_t queueBytes = 100;
+  ml2rec::WriterBacklog backlog({10, 10}, 0, [&] { return queueBytes; });
+  backlog.update();
+  ml2rec::ImuStream stream(ml2rec::ImuStream::allowed()[0]);
+  stream.setBacklog(&backlog);
+  ASSERT_EQ(stream.start(), ML2REC_OK);
+  const int64_t now = ml2rec_clock_monotonic_ns();
+  stream.setConfigTime(now);
+  std::vector<ml2rec::SensorSample> batch(24);
+  for (size_t i = 0; i < batch.size(); ++i) {
+    batch[i].sensorTimeNs = fake_sensors::sensorTimeNs(now + static_cast<int64_t>(i + 1) * 1000000);
+  }
+  // Warm up the staging vectors once; full backlog stops right before VRS RecordManager insertion.
+  stream.write(batch.data(), batch.size(), now + 30000000);
+  for (size_t i = 0; i < batch.size(); ++i) {
+    batch[i].sensorTimeNs += 30000000;
+  }
+  ml2rec::test::ScopedNoAlloc guard;
+  stream.write(batch.data(), batch.size(), now + 60000000);
+  EXPECT_EQ(guard.allocations(), 0u);
 }
 
 }  // namespace

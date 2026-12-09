@@ -106,6 +106,8 @@ if(ML2REC_BUILD_TESTS)
   target_link_libraries(ml2rec_test_core PUBLIC vrs_core ml2rec_openxr_headers)
 
   add_executable(ml2rec_tests
+    tests/no_alloc.cpp
+    tests/no_alloc_test.cpp
     tests/frame_matcher_test.cpp
     tests/hevc_sps_test.cpp
     tests/nv12_test.cpp

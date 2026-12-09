@@ -1123,6 +1123,59 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void SteadyStateHotPathCallsAllocateNothing()
+        {
+            var fake = new FakeSession
+            {
+                LiveFrames = true,
+                LastRead = new DeviceStatus { TNs = 1, FreeStorageBytes = 1024, BatteryPercent = 80f },
+            };
+            Recorder recorder = Started(fake, root);
+            try
+            {
+                // Warm up JIT, first HeapBytes read and FakeSession's native pixel buffer.
+                recorder.WriteFrame();
+                recorder.GetStats(0);
+                recorder.TryGetHealth(out _);
+                recorder.TryGetDeviceStatus(out _);
+                recorder.TryGetLatestGaze(out _);
+                recorder.TryGetGazeAt(1, out _);
+                recorder.TryGetLiveFrameStats(out _);
+                Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame warm));
+                warm.Dispose();
+                Assert.IsTrue(recorder.Mark("evt", "{}"));
+                long warmSpan = recorder.BeginSpan("sp", "{}");
+                Assert.AreNotEqual(0, warmSpan);
+                Assert.IsTrue(recorder.EndSpan(warmSpan, "{}"));
+                recorder.TakeSleepEnd(out _);
+                recorder.TakeFaultEnd(out _);
+
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                recorder.WriteFrame();
+                recorder.GetStats(0);
+                recorder.TryGetHealth(out _);
+                recorder.TryGetDeviceStatus(out _);
+                recorder.TryGetLatestGaze(out _);
+                recorder.TryGetGazeAt(1, out _);
+                recorder.TryGetLiveFrameStats(out _);
+                Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame leased));
+                leased.Dispose();
+                Assert.IsTrue(recorder.Mark("evt", "{}"));
+                long span = recorder.BeginSpan("sp", "{}");
+                Assert.AreNotEqual(0, span);
+                Assert.IsTrue(recorder.EndSpan(span, "{}"));
+                recorder.TakeSleepEnd(out _);
+                recorder.TakeFaultEnd(out _);
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.AreEqual(0, allocated);
+            }
+            finally
+            {
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
         public void ALiveFrameGivesItsCameraInUnitysAxes()
         {
             var fake = new FakeSession { LiveFrames = true };
