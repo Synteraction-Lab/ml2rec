@@ -57,8 +57,13 @@ namespace Ml2Rec
         // Stops whose file may still be closing; Dispose leaves freeing the sessions to the last one's end.
         int stopsRunning;
         bool destroyWhenStopped;
-        SleepEnd? sleepEnd;  // under leaseLock
-        FaultEnd? faultEnd;  // under leaseLock
+        // Leaf lock for sleep/fault end notifications, decoupled from leaseLock so per-frame Update never blocks on leases.
+        readonly object endLock = new object();
+        volatile bool hasSleepEnd;
+        volatile bool hasFaultEnd;
+        SleepEnd? sleepEnd;  // under endLock
+        FaultEnd? faultEnd;  // under endLock
+        volatile bool fileFailed;
 
         /// <summary>True from Start until a stop, a discard, or a sleep or a fault that ends the file.</summary>
         public bool IsRunning => running;
@@ -67,7 +72,11 @@ namespace Ml2Rec
         /// True once a write to the file has failed, for example because the disk is full. Every stream
         /// is then Failed and nothing more is recorded. Known about a second after the write.
         /// </summary>
-        public bool FileFailed { get; private set; }
+        public bool FileFailed
+        {
+            get => fileFailed;
+            private set => fileFailed = value;
+        }
 
         /// <summary>
         /// How long the last WriteFrame took on the main thread, in milliseconds; 0 before the first. The next frame
@@ -398,11 +407,15 @@ namespace Ml2Rec
                 {
                     int status = AfterClose(faultedSession, faultedSession.Stop(), late);
                     bool healthOk = faultedSession.GetHealth(out Health health) == (int)Status.Ok;
-                    bool fileFailed = FileFailed || (healthOk && health.FileFailed);
-                    if (fileFailed) FileFailed = true;
-                    bool closed = status == (int)Status.Ok && !fileFailed;
+                    bool failed = FileFailed || (healthOk && health.FileFailed);
+                    if (failed) FileFailed = true;
+                    bool closed = status == (int)Status.Ok && !failed;
                     TryWriteFolder(faultedSession, closed ? "ended_by_fault" : "failed", withStreams: true, fault: fault);
-                    lock (leaseLock) faultEnd = new FaultEnd(fault, closed);
+                    lock (endLock)
+                    {
+                        faultEnd = new FaultEnd(fault, closed);
+                        hasFaultEnd = true;
+                    }
                     Check(faultedSession, status, "stop after a fault");
                 });
             }
@@ -534,11 +547,15 @@ namespace Ml2Rec
             INativeSession slept = native;
             int status = AfterClose(slept, slept.StopAfterSleep(), late);
             bool healthOk = slept.GetHealth(out Health health) == (int)Status.Ok;
-            bool fileFailed = FileFailed || (healthOk && health.FileFailed);
-            bool closed = status == (int)Status.Ok && !fileFailed;
+            bool failed = FileFailed || (healthOk && health.FileFailed);
+            bool closed = status == (int)Status.Ok && !failed;
             TryWriteFolder(slept, closed ? "ended_by_sleep" : "failed", withStreams: true, asleepS: asleepS);
             bool resumed = resumeAfterSleep && GoOn(late);
-            lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
+            lock (endLock)
+            {
+                sleepEnd = new SleepEnd(asleepS, closed, resumed);
+                hasSleepEnd = true;
+            }
             if (!resumed && status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
         }
 
@@ -593,8 +610,8 @@ namespace Ml2Rec
             if (goOn) return true;
             int stopped = AfterClose(session, session.Stop(), late);
             bool healthOk = session.GetHealth(out Health health) == (int)Status.Ok;
-            bool fileFailed = FileFailed || (healthOk && health.FileFailed);
-            TryWriteFolder(session, stopped == (int)Status.Ok && !fileFailed ? "complete" : "failed", withStreams: true);
+            bool failed = FileFailed || (healthOk && health.FileFailed);
+            TryWriteFolder(session, stopped == (int)Status.Ok && !failed ? "complete" : "failed", withStreams: true);
             return false;
         }
 
@@ -606,11 +623,17 @@ namespace Ml2Rec
         /// <summary>How a sleep ended the recording, once its file is closed; once. RecorderDriver raises EndedBySleep with it.</summary>
         internal bool TakeSleepEnd(out SleepEnd end)
         {
-            lock (leaseLock)
+            if (!hasSleepEnd)
+            {
+                end = default;
+                return false;
+            }
+            lock (endLock)
             {
                 end = sleepEnd ?? default;
                 bool taken = sleepEnd.HasValue && !discarded;
                 sleepEnd = null;
+                hasSleepEnd = false;
                 return taken;
             }
         }
@@ -618,11 +641,17 @@ namespace Ml2Rec
         /// <summary>How a fault ended the recording, once its file is closed; once. RecorderDriver raises Faulted with it.</summary>
         internal bool TakeFaultEnd(out FaultEnd end)
         {
-            lock (leaseLock)
+            if (!hasFaultEnd)
+            {
+                end = default;
+                return false;
+            }
+            lock (endLock)
             {
                 end = faultEnd ?? default;
                 bool taken = faultEnd.HasValue && !discarded;
                 faultEnd = null;
+                hasFaultEnd = false;
                 return taken;
             }
         }
@@ -922,9 +951,9 @@ namespace Ml2Rec
         {
             int status = AfterClose(session, session.Stop(), late);
             bool healthOk = session.GetHealth(out Health health) == (int)Status.Ok;
-            bool fileFailed = FileFailed || (healthOk && health.FileFailed);
-            if (fileFailed) FileFailed = true;
-            bool closed = status == (int)Status.Ok && !fileFailed;
+            bool failed = FileFailed || (healthOk && health.FileFailed);
+            if (failed) FileFailed = true;
+            bool closed = status == (int)Status.Ok && !failed;
             if (healthOk && health.StorageLow)
                 TryWriteFolder(session, closed ? "ended_by_fault" : "failed", withStreams: true, fault: "storage_low");
             else

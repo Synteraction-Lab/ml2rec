@@ -1076,6 +1076,35 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void EndPollingDoesNotBlockWhileAcquireLiveFrameHoldsLeaseLock()
+        {
+            var fake = new FakeSession
+            {
+                LiveFrames = true,
+                AcquireGate = new ManualResetEventSlim(),
+            };
+            Recorder recorder = Started(fake, root);
+            Task acquire = null;
+            try
+            {
+                acquire = Task.Run(() =>
+                {
+                    if (recorder.TryAcquireLatestFrame(out LiveFrame leased)) leased.Dispose();
+                });
+                Assert.IsTrue(fake.AcquireEntered.Wait(5000));
+                // leaseLock is held inside AcquireLiveFrame; main-thread end polling must return immediately.
+                Assert.IsFalse(recorder.TakeSleepEnd(out _));
+                Assert.IsFalse(recorder.TakeFaultEnd(out _));
+            }
+            finally
+            {
+                fake.AcquireGate.Set();
+                if (acquire != null) Assert.IsTrue(acquire.Wait(5000));
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
         public unsafe void AllNativeInteropStructsMatchTheCoreOffsets()
         {
             static long Off(void* root, void* field) => (byte*)field - (byte*)root;
@@ -1871,8 +1900,13 @@ namespace Ml2Rec.Tests
         public int GazeAt(long tNs, NativeGazeSample* sample) => Use();
         public string LastError() => "";
 
+        public readonly ManualResetEventSlim AcquireEntered = new ManualResetEventSlim();
+        public ManualResetEventSlim AcquireGate;
+
         public int AcquireLiveFrame(NativeLiveFrame* frame)
         {
+            AcquireEntered.Set();
+            AcquireGate?.Wait();
             Use();
             if (!LiveFrames) return (int)Status.Unsupported;
             if (Pixels == null)
