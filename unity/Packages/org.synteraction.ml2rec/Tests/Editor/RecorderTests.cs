@@ -953,6 +953,105 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public unsafe void AllNativeInteropStructsMatchTheCoreOffsets()
+        {
+            static long Off(void* root, void* field) => (byte*)field - (byte*)root;
+
+            Assert.AreEqual(48, sizeof(FrameInput));
+            FrameInput fi = default;
+            Assert.AreEqual(0, Off(&fi, &fi.UnityFrameCount));
+            Assert.AreEqual(8, Off(&fi, &fi.UnityRealtimeS));
+            Assert.AreEqual(16, Off(&fi, &fi.UnityDeltaTimeS));
+            Assert.AreEqual(20, Off(&fi, &fi.CpuMainThreadMs));
+            Assert.AreEqual(24, Off(&fi, &fi.CpuRenderThreadMs));
+            Assert.AreEqual(28, Off(&fi, &fi.GpuFrameMs));
+            Assert.AreEqual(32, Off(&fi, &fi.MainThreadCaptureMs));
+            Assert.AreEqual(36, Off(&fi, &fi.Reserved0));
+            Assert.AreEqual(40, Off(&fi, &fi.GcAllocatedBytes));
+
+            Assert.AreEqual(64, sizeof(StreamStats));
+            StreamStats ss = default;
+            Assert.AreEqual(0, Off(&ss, &ss.FramesIn));
+            Assert.AreEqual(8, Off(&ss, &ss.FramesWritten));
+            Assert.AreEqual(16, Off(&ss, &ss.FramesDropped));
+            Assert.AreEqual(24, Off(&ss, &ss.BytesWritten));
+            Assert.AreEqual(32, Off(&ss, &ss.LastTNs));
+            Assert.AreEqual(40, Off(&ss, &ss.Gaps));
+            Assert.AreEqual(48, Off(&ss, &ss.RateHz));
+            Assert.AreEqual(52, Off(&ss, &ss.State));
+            Assert.AreEqual(56, Off(&ss, &ss.FramesWithoutPoses));
+
+            Assert.AreEqual(32, sizeof(XrHandles));
+            XrHandles xr = default;
+            Assert.AreEqual(0, Off(&xr, &xr.Instance));
+            Assert.AreEqual(8, Off(&xr, &xr.Session));
+            Assert.AreEqual(16, Off(&xr, &xr.AppSpace));
+            Assert.AreEqual(24, Off(&xr, &xr.Reserved));
+
+            Assert.AreEqual(24, sizeof(Health));
+            Health h = default;
+            Assert.AreEqual(0, Off(&h, &h.WriterBacklogBytes));
+            Assert.AreEqual(8, Off(&h, &h.WriterLimitBytes));
+
+            Assert.AreEqual(80, sizeof(NativeGazeSample));
+            NativeGazeSample gz = default;
+            Assert.AreEqual(0, Off(&gz, &gz.TNs));
+            Assert.AreEqual(8, Off(&gz, gz.OriginInHeadM));
+            Assert.AreEqual(20, Off(&gz, gz.DirectionInHead));
+            Assert.AreEqual(32, Off(&gz, gz.OriginInWorldM));
+            Assert.AreEqual(44, Off(&gz, gz.DirectionInWorld));
+            Assert.AreEqual(56, Off(&gz, gz.Openness));
+            Assert.AreEqual(64, Off(&gz, gz.PupilDiameter));
+            Assert.AreEqual(72, Off(&gz, &gz.Flags));
+            Assert.AreEqual(76, Off(&gz, &gz.Confidence));
+
+            Assert.AreEqual(256, sizeof(NativeLiveFrame));
+            NativeLiveFrame lf = default;
+            Assert.AreEqual(0, Off(&lf, &lf.TNs));
+            Assert.AreEqual(8, Off(&lf, &lf.RawCaptureTimeNs));
+            Assert.AreEqual(16, Off(&lf, &lf.CaptureMlTimeNs));
+            Assert.AreEqual(24, Off(&lf, &lf.ArrivalTNs));
+            Assert.AreEqual(32, Off(&lf, &lf.FrameNumber));
+            Assert.AreEqual(40, Off(&lf, &lf.Lease));
+            Assert.AreEqual(48, Off(&lf, &lf.Data));
+            Assert.AreEqual(56, Off(&lf, &lf.Width));
+            Assert.AreEqual(60, Off(&lf, &lf.Height));
+            Assert.AreEqual(64, Off(&lf, &lf.CaptureTimeSource));
+            Assert.AreEqual(68, Off(&lf, &lf.IntrinsicsValid));
+            Assert.AreEqual(72, Off(&lf, lf.Intrinsics));
+            Assert.AreEqual(120, Off(&lf, &lf.ExposureS));
+            Assert.AreEqual(128, Off(&lf, &lf.Gain));
+            Assert.AreEqual(136, Off(&lf, &lf.PoseValid));
+            Assert.AreEqual(140, Off(&lf, &lf.Reserved0));
+            Assert.AreEqual(144, Off(&lf, lf.TMlworldCameraTxyzM));
+            Assert.AreEqual(156, Off(&lf, lf.TMlworldCameraQxyzw));
+            Assert.AreEqual(172, Off(&lf, lf.TWorldHeadTxyzM));
+            Assert.AreEqual(184, Off(&lf, lf.TWorldHeadQxyzw));
+            Assert.AreEqual(200, Off(&lf, lf.TMlworldHeadTxyzM));
+            Assert.AreEqual(212, Off(&lf, lf.TMlworldHeadQxyzw));
+            Assert.AreEqual(228, Off(&lf, lf.TWorldCameraTxyzM));
+            Assert.AreEqual(240, Off(&lf, lf.TWorldCameraQxyzw));
+
+            Assert.AreEqual(40, sizeof(LiveFrameStats));
+            LiveFrameStats lfs = default;
+            Assert.AreEqual(0, Off(&lfs, &lfs.FramesIn));
+            Assert.AreEqual(8, Off(&lfs, &lfs.FramesPublished));
+            Assert.AreEqual(16, Off(&lfs, &lfs.FramesSkipped));
+            Assert.AreEqual(24, Off(&lfs, &lfs.FramesUnmatched));
+            ((uint*)((byte*)&lfs + 32))[0] = 1;
+            Assert.IsTrue(lfs.ReaderFailed);
+
+            Assert.AreEqual(32, sizeof(DeviceStatus));
+            DeviceStatus ds = default;
+            Assert.AreEqual(0, Off(&ds, &ds.TNs));
+            Assert.AreEqual(8, Off(&ds, &ds.FreeStorageBytes));
+            Assert.AreEqual(16, Off(&ds, &ds.BatteryPercent));
+            Assert.AreEqual(20, Off(&ds, &ds.BatteryTemperatureDegC));
+            Assert.AreEqual(24, Off(&ds, &ds.Plugged));
+            Assert.AreEqual(28, Off(&ds, &ds.ThermalStatus));
+        }
+
+        [Test]
         public unsafe void StreamStatsMatchTheCore()
         {
             // The size the core's abi_test pins on x86-64, with frames_without_poses last.
