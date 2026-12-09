@@ -79,10 +79,32 @@ TEST_F(RenderedPose, SaysWhenAnotherSpaceWasUsed) {
   start();
   clock_.advanceMs(20);
   fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000, 0x99);
+  fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 40000000, 0x3, 0xdead);
   clock_.advanceMs(20);
   const Rendered r = stopAndRead();
-  ASSERT_EQ(r.inAppSpace.size(), 1u);
+  ASSERT_EQ(r.inAppSpace.size(), 2u);
   EXPECT_FALSE(r.inAppSpace[0]);
+  EXPECT_FALSE(r.inAppSpace[1]);
+}
+
+TEST_F(RenderedPose, ConcurrentSetHandlesAndEndFrameStaySynchronized) {
+  start();
+  std::atomic<bool> done{false};
+  std::thread handles([&] {
+    for (int i = 0; i < 400; ++i) {
+      fake_xr::setHandles(fake_xr::kSession, (i & 1) == 0 ? 0x3 : 0x5);
+    }
+    fake_xr::setHandles(fake_xr::kSession, 0x3);
+    done.store(true, std::memory_order_release);
+  });
+  int64_t i = 0;
+  while (!done.load(std::memory_order_acquire)) {
+    fake_xr::endFrame(ml2rec_clock_monotonic_ns() + 30000000 + (++i) * 1000, 0x3);
+    if ((i & 31) == 0) clock_.advanceMs(2);
+  }
+  handles.join();
+  clock_.advanceMs(20);
+  stopAndRead();
 }
 
 TEST_F(RenderedPose, TheLastFramesAreWrittenAtTheStop) {

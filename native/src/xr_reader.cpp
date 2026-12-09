@@ -59,8 +59,8 @@ XRAPI_ATTR XrResult XRAPI_CALL hookedEndFrame(XrSession session, const XrFrameEn
                             view.fov.angleDown};
       std::memcpy(sample.views[v].fov, fov, sizeof(fov));
     }
-    XrReader::get().onEndFrame(info->displayTime, reinterpret_cast<uint64_t>(projection->space),
-                               &sample);
+    XrReader::get().onEndFrame(reinterpret_cast<uint64_t>(session), info->displayTime,
+                               reinterpret_cast<uint64_t>(projection->space), &sample);
     break;  // the first is the app's own
   }
   return gRuntimeEndFrame(session, info);
@@ -160,17 +160,39 @@ void* XrReader::hookGetInstanceProcAddr(void* runtimeGetInstanceProcAddr) {
 int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace) {
   std::unique_lock<std::shared_mutex> lock(handles_);
   Impl& x = *impl();
-  if (x.instance != reinterpret_cast<XrInstance>(instance) ||
-      x.session != reinterpret_cast<XrSession>(session)) {
-    ++generation_;
-    ++spaceEpoch_;
-    ++appLinkVersion_;
-    predictedDisplayTime_ = 0;  // it was the old session's
-    linkNotBeforeNs_ = 0;       // and so was its change
-  } else if (x.appSpace != reinterpret_cast<XrSpace>(appSpace)) {
-    ++appLinkVersion_;  // before appSpace_ changes: see onEndFrame()
+  const bool instanceChanged = x.instance != reinterpret_cast<XrInstance>(instance);
+  const bool sessionChanged = instanceChanged || x.session != reinterpret_cast<XrSession>(session);
+  const bool appSpaceChanged =
+      !sessionChanged && x.appSpace != reinterpret_cast<XrSpace>(appSpace);
+  const uint64_t nextSession = instance == 0 ? 0 : session;
+  const uint64_t nextAppSpace = instance == 0 ? 0 : appSpace;
+
+  // Publish all handle-linked snapshot fields inside one contiguous seqlock block before any
+  // OpenXR runtime call so onEndFrame() never observes torn (session, generation, appSpace, version).
+  struct SeqGuard {
+    std::atomic<uint64_t>& seq;
+    explicit SeqGuard(std::atomic<uint64_t>& s) : seq(s) {
+      seq.fetch_add(1, std::memory_order_acq_rel);
+    }
+    ~SeqGuard() { seq.fetch_add(1, std::memory_order_release); }
+  };
+  {
+    const SeqGuard seq(handleSeq_);
+    if (sessionChanged) {
+      generation_.fetch_add(1, std::memory_order_relaxed);
+      spaceEpoch_.fetch_add(1, std::memory_order_relaxed);
+      appLinkVersion_.fetch_add(1, std::memory_order_relaxed);
+      predictedDisplayTime_.store(0, std::memory_order_relaxed);
+      linkNotBeforeNs_.store(0, std::memory_order_relaxed);
+      linkNotBeforeXrTime_.store(0, std::memory_order_relaxed);
+    } else if (appSpaceChanged) {
+      appLinkVersion_.fetch_add(1, std::memory_order_relaxed);
+    }
+    session_.store(nextSession, std::memory_order_relaxed);
+    appSpace_.store(nextAppSpace, std::memory_order_relaxed);
   }
-  if (x.instance != reinterpret_cast<XrInstance>(instance)) {
+
+  if (instanceChanged) {
     x = Impl{};
     x.instance = reinterpret_cast<XrInstance>(instance);
     headsetFit_ = 0;  // until the new instance reports it
@@ -179,8 +201,6 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
   }
   if (x.instance == XR_NULL_HANDLE) {
     x = Impl{};
-    session_ = 0;
-    appSpace_ = 0;
     worldReferenceType_ = 0;
     worldType_ = static_cast<uint8_t>(WorldType::kNone);
     return 0;
@@ -215,9 +235,7 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x.worldType = XR_REFERENCE_SPACE_TYPE_MAX_ENUM;
     x.eyeTracker = XR_NULL_HANDLE;
   }
-  session_ = session;
   x.appSpace = reinterpret_cast<XrSpace>(appSpace);
-  appSpace_ = appSpace;
   if (x.session != XR_NULL_HANDLE && x.viewSpace == XR_NULL_HANDLE) {
     x.viewSpace = x.createSpace(XR_REFERENCE_SPACE_TYPE_VIEW);
   }
@@ -257,7 +275,7 @@ XrWorld XrReader::world() {
 }
 
 bool XrReader::appInWorld(XrAppLink* out) {
-  const uint64_t version = appLinkVersion_;
+  const uint64_t version = appLinkVersion_.load(std::memory_order_acquire);
   {
     std::lock_guard<std::mutex> lock(linkMutex_);
     if (link_.version == version && (linkKnown_ || monotonicNs() < nextLinkAttemptNs_)) {
@@ -265,11 +283,12 @@ bool XrReader::appInWorld(XrAppLink* out) {
       return linkKnown_;
     }
   }
-  const int64_t notBefore = linkNotBeforeNs_;
+  const int64_t notBefore = linkNotBeforeNs_.load(std::memory_order_acquire);
+  const int64_t notBeforeXr = linkNotBeforeXrTime_.load(std::memory_order_acquire);
   if (monotonicNs() < notBefore) {
     // Located now, the link would be the old one, kept under the new version.
     std::lock_guard<std::mutex> lock(linkMutex_);
-    link_ = {Pose::unknown(), monotonicNs(), version};
+    link_ = {Pose::unknown(), monotonicNs(), version, notBeforeXr, notBefore};
     linkKnown_ = false;
     nextLinkAttemptNs_ = notBefore;
     *out = link_;
@@ -287,10 +306,10 @@ bool XrReader::appInWorld(XrAppLink* out) {
                        XR_SUCCEEDED(x.locateSpace(x.appSpace, x.worldSpace, xrTime, &location)) &&
                        (location.locationFlags & kLocated) == kLocated;
   std::lock_guard<std::mutex> linkLock(linkMutex_);
-  if (appLinkVersion_ != version) {
+  if (appLinkVersion_.load(std::memory_order_acquire) != version) {
     return false;  // a space changed while it was located, and the hook does not wait for this lock
   }
-  link_ = {located ? toPose(location.pose) : Pose::unknown(), tNs, version};
+  link_ = {located ? toPose(location.pose) : Pose::unknown(), tNs, version, notBeforeXr, notBefore};
   linkKnown_ = located;
   nextLinkAttemptNs_ = tNs + kLinkRetryNs;
   *out = link_;
@@ -306,16 +325,23 @@ void XrReader::captureWorldChanges() {
 
 void XrReader::onSpaceChange(uint64_t session, int32_t referenceSpaceType, int64_t changeXrTime,
                              bool poseValid, const Pose& oldFromNew) {
-  if (session == 0 || session != session_) {
+  if (session == 0 || session != session_.load(std::memory_order_acquire)) {
     return;
   }
   // Read first: a link located after the change is then no older than it.
   const int64_t tNs = monotonicNs();
   const int64_t holdsNs = cachedMonotonicNs(changeXrTime);
-  int64_t notBefore = linkNotBeforeNs_;
-  while (holdsNs > notBefore && !linkNotBeforeNs_.compare_exchange_weak(notBefore, holdsNs)) {
+  int64_t notBefore = linkNotBeforeNs_.load(std::memory_order_relaxed);
+  while (holdsNs > notBefore && !linkNotBeforeNs_.compare_exchange_weak(
+                                    notBefore, holdsNs, std::memory_order_acq_rel,
+                                    std::memory_order_relaxed)) {
   }
-  ++appLinkVersion_;  // the app's space may be of that type
+  int64_t notBeforeXr = linkNotBeforeXrTime_.load(std::memory_order_relaxed);
+  while (changeXrTime > notBeforeXr && !linkNotBeforeXrTime_.compare_exchange_weak(
+                                           notBeforeXr, changeXrTime, std::memory_order_acq_rel,
+                                           std::memory_order_relaxed)) {
+  }
+  appLinkVersion_.fetch_add(1, std::memory_order_release);  // the app's space may be of that type
   if (referenceSpaceType != worldReferenceType_) {
     return;
   }
@@ -466,13 +492,33 @@ void XrReader::pushUserState() {
 
 bool XrReader::nextRendered(XrRenderedSample* out) { return rendered_.pop(out); }
 
-void XrReader::onEndFrame(int64_t displayXrTime, uint64_t space, XrRenderedSample* sample) {
-  sample->generation = generation_;
+void XrReader::onEndFrame(uint64_t session, int64_t displayXrTime, uint64_t space,
+                          XrRenderedSample* sample) {
+  uint64_t snapSession = 0, snapGeneration = 0, snapAppSpace = 0, snapVersion = 0;
+  bool consistent = false;
+  for (int attempt = 0; attempt < 64; ++attempt) {
+    const uint64_t s1 = handleSeq_.load(std::memory_order_acquire);
+    if ((s1 & 1u) != 0) {
+      continue;
+    }
+    snapSession = session_.load(std::memory_order_acquire);
+    snapGeneration = generation_.load(std::memory_order_acquire);
+    snapAppSpace = appSpace_.load(std::memory_order_acquire);
+    snapVersion = appLinkVersion_.load(std::memory_order_acquire);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const uint64_t s2 = handleSeq_.load(std::memory_order_acquire);
+    if (s1 == s2) {
+      consistent = true;
+      break;
+    }
+  }
+  const bool matched = consistent && space != 0 && session != 0 && session == snapSession &&
+                       space == snapAppSpace;
+  sample->generation = consistent ? snapGeneration : generation_.load(std::memory_order_acquire);
   sample->displayXrTime = displayXrTime;
   sample->submitTNs = monotonicNs();
-  // In this order: setHandles() changes the version first, so a new space has a new version.
-  sample->inAppSpace = space == appSpace_;
-  sample->appLinkVersion = appLinkVersion_;
+  sample->inAppSpace = matched;
+  sample->appLinkVersion = matched ? snapVersion : 0;
   if (!rendered_.push(*sample)) {
     ++renderedDrops_;
   }

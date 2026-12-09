@@ -420,7 +420,7 @@ inline PFN_xrPollEvent gHookedPollEvent = nullptr;
 constexpr float kHalfEyeDistanceM = 0.032f;
 
 // The app submits two views for a display time, as it rendered them.
-inline void endFrame(int64_t displayTNs, uint64_t space = 0x3) {
+inline void endFrame(int64_t displayTNs, uint64_t space = 0x3, uint64_t session = kSession) {
   XrCompositionLayerProjectionView views[2]{};
   for (int i = 0; i < 2; ++i) {
     views[i].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
@@ -439,7 +439,7 @@ inline void endFrame(int64_t displayTNs, uint64_t space = 0x3) {
   info.displayTime = displayTNs + gXrOffsetNs;
   info.layerCount = 1;
   info.layers = &base;
-  gHookedEndFrame(nullptr, &info);
+  gHookedEndFrame(reinterpret_cast<XrSession>(session), &info);
 }
 
 // The app polls until there is no event.

@@ -387,4 +387,37 @@ TEST_F(WorldSpace, TheRenderedViewsAreInWorld) {
   EXPECT_FALSE(r.inWorld[1]) << "rendered in a space that was replaced since";
 }
 
+// A space change announced for a future changeTime bumps appLinkVersion immediately. A frame
+// submitted before changeTime and drained after changeTime must not be composed with the new link.
+TEST_F(WorldSpace, FutureSpaceChangeDoesNotMisbindEarlierRenderedFrameOnDelayedDrain) {
+  start(test_config::kRenderedPose);
+  clock_.advanceMs(20);
+  const int64_t now = ml2rec_clock_monotonic_ns();
+  const Pose newAppInWorld = yawed(-0.8f, {-3.0f, 0.5f, 2.0f});
+  // Runtime announces a recentre taking effect 200 ms from now.
+  fake_xr::changeSpace(XR_REFERENCE_SPACE_TYPE_UNBOUNDED_MSFT, kRecentre, true, fake_xr::kSession,
+                       200000000);
+  fake_xr::setAppInWorld(newAppInWorld);
+
+  // Frame 0 is rendered for displayTime = now + 50 ms (strictly before the 200 ms changeTime)
+  // and sits queued without draining until after changeTime passes.
+  const int64_t preChangeDisplay = now + 50000000;
+  fake_xr::endFrame(preChangeDisplay, 0x5);
+
+  // Jump past changeTime in one step so Frame 0 is drained only after the new link is locatable.
+  clock_.advanceMs(250);
+  const int64_t postChangeDisplay = ml2rec_clock_monotonic_ns() + 20000000;
+  fake_xr::endFrame(postChangeDisplay, 0x5);
+  clock_.advanceMs(20);
+  stop();
+
+  const Rendered r = read<Rendered>("rendered_pose");
+  ASSERT_EQ(r.inWorld.size(), 2u);
+  EXPECT_FALSE(r.inWorld[0]) << "pre-change frame must not be bound to post-change world link";
+  EXPECT_TRUE(r.inWorld[1]) << "post-change frame must use the new world link";
+  const Pose postView = yawed(fake_xr::headYaw(postChangeDisplay + fake_xr::gXrOffsetNs),
+                              {-fake_xr::kHalfEyeDistanceM, 1.6f, 0});
+  expectNear(r.left[1], ml2rec::compose(newAppInWorld, postView), "post-change left view");
+}
+
 }  // namespace

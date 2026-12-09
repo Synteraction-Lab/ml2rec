@@ -332,12 +332,16 @@ void RenderedPoseStream::drain() {
     }
     lastXrTime_ = s.displayXrTime;
     counters_.framesIn++;
-    if (s.inAppSpace && !linked) {
+    if (s.inAppSpace && (!linked || link.version != s.appLinkVersion)) {
       linked = xr.appInWorld(&link);  // a runtime call only after a change
     }
-    // Two reference spaces stay put against each other until one changes, so the link of the
-    // submission is the link at the display time.
-    const bool inWorld = s.inAppSpace && linked && link.version == s.appLinkVersion;
+    // Two reference spaces stay put against each other until one changes; also verify the link
+    // already held at this frame's display time so future-dated space changes cannot misbind older frames.
+    const bool linkValidAtDisplay =
+        (link.validFromXrTime <= 0 || s.displayXrTime >= link.validFromXrTime) &&
+        (link.validFromTNs <= 0 || tNs >= link.validFromTNs);
+    const bool inWorld =
+        s.inAppSpace && linked && link.version == s.appLinkVersion && linkValidAtDisplay;
     for (uint32_t v = 0; inWorld && v < 2; ++v) {
       const Pose view = compose(link.worldFromApp, {s.views[v].position, s.views[v].orientation});
       s.views[v].position = view.position;

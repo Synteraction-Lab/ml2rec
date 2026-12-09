@@ -115,6 +115,9 @@ struct XrAppLink {
   Pose worldFromApp;  // T_world_app
   int64_t tNs = 0;    // when it was located
   uint64_t version = 0;
+  // Earliest display time at which this link is valid (0 if no pending space change).
+  int64_t validFromXrTime = 0;
+  int64_t validFromTNs = 0;
 };
 
 class XrReader {
@@ -193,7 +196,8 @@ class XrReader {
   // Called by the hooks. They never wait: the app calls the runtime there.
   void onHeadsetFit(uint8_t fit);
   void onEyeCalibration(uint8_t calibration);
-  void onEndFrame(int64_t displayXrTime, uint64_t space, XrRenderedSample* sample);
+  void onEndFrame(uint64_t session, int64_t displayXrTime, uint64_t space,
+                  XrRenderedSample* sample);
   // `oldFromNew`: the new origin in the old space, if `poseValid`.
   void onSpaceChange(uint64_t session, int32_t referenceSpaceType, int64_t changeXrTime,
                      bool poseValid, const Pose& oldFromNew);
@@ -235,6 +239,8 @@ class XrReader {
   std::atomic<uint64_t> generation_{0};  // changes while handles_ is held exclusively
   std::atomic<uint64_t> spaceEpoch_{0};  // also on a change of `world`, from the hook
   std::atomic<uint64_t> appLinkVersion_{0};  // the same, and on any change of a space
+  // Odd while setHandles() updates (generation_, session_, appSpace_, appLinkVersion_) together.
+  std::atomic<uint64_t> handleSeq_{0};
   // The last link located, for appLinkVersion_ == link_.version.
   std::mutex linkMutex_;
   XrAppLink link_;                 // guarded by linkMutex_
@@ -242,6 +248,7 @@ class XrReader {
   int64_t nextLinkAttemptNs_ = 0;  // the same
   // A change announced ahead of its time holds from then: no link is located before it.
   std::atomic<int64_t> linkNotBeforeNs_{0};
+  std::atomic<int64_t> linkNotBeforeXrTime_{0};
 };
 
 }  // namespace ml2rec
