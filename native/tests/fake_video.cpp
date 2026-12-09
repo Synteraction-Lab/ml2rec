@@ -31,6 +31,7 @@ std::atomic<int> gDequeues{0};
 std::atomic<int> gHeldOutputs{0};
 std::atomic<int> gPoseLookups{0};
 std::atomic<int> gReaderImages{0};
+std::atomic<int> gMlPerceptionPreloads{0};
 std::atomic<int> gCamerasOpened{0};
 std::atomic<int> gCameraOpenAttempts{0};
 std::atomic<int> gFramesAfterEnd{0};
@@ -408,6 +409,7 @@ Install::Install(const Options& options) {
   gHeldOutputs = 0;
   gPoseLookups = 0;
   gReaderImages = 0;
+  gMlPerceptionPreloads = 0;
   gCamerasOpened = 0;
   gCameraOpenAttempts = 0;
   gFramesAfterEnd = 0;
@@ -429,6 +431,7 @@ int dequeues() { return gDequeues; }
 int heldOutputs() { return gHeldOutputs; }
 int poseLookups() { return gPoseLookups; }
 int readerImages() { return gReaderImages; }
+int mlPerceptionPreloads() { return gMlPerceptionPreloads; }
 
 int64_t imageTimestamp(const uint8_t* luma) {
   int64_t ts = 0;
@@ -463,6 +466,7 @@ std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec::Vid
 std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const VideoConfig& config) {
   return std::make_unique<fake_video::FakeReader>(listener, config);
 }
+void preloadMlPerception() { ++fake_video::gMlPerceptionPreloads; }
 void prepareMlPerception() {}
 bool rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orientation) {
   fake_video::lookUp(false);

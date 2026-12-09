@@ -41,6 +41,8 @@ class MlPerception {
  public:
   static MlPerception& get();
 
+  // Loads the library symbols once without starting trackers, so MLTime callbacks never dlopen.
+  void preload();
   // Loads the library and starts the trackers, so the first frame's callback does not have to.
   void prepare();
   // MLTime -> CLOCK_MONOTONIC ns, or 0 when the conversion is unavailable. Does not wait.
@@ -107,6 +109,8 @@ void MlPerception::load() {
     getTransform_ = dlsym(lib_, "MLSnapshotGetTransform");
   });
 }
+
+void MlPerception::preload() { load(); }
 
 int64_t MlPerception::mlTimeToMonotonicNs(int64_t mlTime) {
   load();
@@ -190,6 +194,7 @@ Pose MlPerception::headPose(int64_t mlTime) {
           {t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w}};
 }
 
+void preloadMlPerception() { MlPerception::get().preload(); }
 void prepareMlPerception() { MlPerception::get().prepare(); }
 int64_t mlTimeToMonotonicNs(int64_t mlTime) {
   return MlPerception::get().mlTimeToMonotonicNs(mlTime);

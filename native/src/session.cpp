@@ -14,6 +14,7 @@
 #include "device_status.h"
 #include "live_frames.h"
 #include "logging.h"
+#include "ml_time.h"
 #include "stream_factory.h"
 #include "thread_guard.h"
 #include "thread_name.h"
@@ -225,6 +226,8 @@ int Session::startStreams(const std::string& path) {
     if (role == vrs::ThreadRole::Writer) nameThread("ml2rec-writer");
   });
 
+  // Preload MLTime/perception symbols off sensor and camera callback threads before producers start.
+  preloadMlPerception();
   // Streams start before the file exists, so what they learn on start (an encoder's name) is in
   // their configuration records. Records made meanwhile wait in memory for the writer.
   // Fast streams start before slow cameras so initial state (calibration, world) is captured at t0.

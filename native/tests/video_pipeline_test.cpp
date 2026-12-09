@@ -1116,4 +1116,17 @@ TEST_F(VideoPipeline, ASlowStartDoesNotMarkStatsOrTimePairsLate) {
   EXPECT_TRUE(events(4).empty());
 }
 
+TEST_F(VideoPipeline, PreloadsMlPerceptionBeforeStartingVideoStreams) {
+  ml2rec::ManualClock clock;
+  int preloadsAtEncoderStart = -1;
+  fake_video::Options options;
+  options.onEncoderStart = [&] { preloadsAtEncoderStart = fake_video::mlPerceptionPreloads(); };
+  fake_video::Install fakes(options);
+  create(1);
+  start();
+  EXPECT_GE(preloadsAtEncoderStart, 1);
+  stopWhileTimeGoesOn(clock);
+  destroy();
+}
+
 }  // namespace

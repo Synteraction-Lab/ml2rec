@@ -72,6 +72,8 @@ int heldOutputs();
 int poseLookups();
 // Images the frame reader gave.
 int readerImages();
+// How often Session preloaded MlPerception symbols.
+int mlPerceptionPreloads();
 
 // The luma of a frame reader's image starts with its sensor timestamp, little-endian, then counts up
 // from its last byte.
