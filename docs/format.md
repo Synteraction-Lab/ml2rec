@@ -332,7 +332,7 @@ As `ImuAccelerometer`.
 | `cpu_render_thread_ms` | float32 |  |
 | `gpu_frame_ms` | float32 |  |
 | `main_thread_capture_ms` | float32 | What the app measured around the whole recording call of the frame before. |
-| `last_native_write_frame_ms` | float32 | The native part of it: all of `ml2rec_session_write_frame` of the frame before, its record included. NaN in the first. |
+| `last_native_write_frame_ms` | float32 | The native part of it: `ml2rec_session_write_frame` of the frame before (enqueueing off the main thread; VRS record creation runs asynchronously on housekeeping). NaN in the first. |
 | `gc_allocated_bytes` | int64 | The managed heap's size, read once a second. |
 
 ### StatsConfig (version 1)

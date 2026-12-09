@@ -48,6 +48,8 @@ class FrameDriven {
  public:
   virtual ~FrameDriven() = default;
   virtual void onFrame(const UnityFrame& frame) = 0;
+  // Drains samples queued by onFrame() into VRS; called only on housekeeping or after it joins.
+  virtual void drainQueued() {}
 };
 
 // The session, as a stream sees it. Outlives the streams' threads.

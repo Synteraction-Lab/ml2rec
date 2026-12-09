@@ -184,19 +184,38 @@ class UnityTimeStream : public TimeSyncStream, public FrameDriven {
   UnityTimeStream() : TimeSyncStream("UNITY_REALTIME") {}
   void join(StreamHost& host) override { host.frameDriven.push_back(this); }
   void onFrame(const UnityFrame& frame) override;
+  void drainQueued() override;
 
  private:
+  struct TimePair {
+    int64_t monoNs = 0;
+    int64_t domainNs = 0;
+  };
   int64_t nextNs_ = 0;
+  // Separate 1 Hz anchor queue so 60/120 Hz UnityFrame bursts cannot drop clock anchors.
+  SpscQueue<TimePair, 16> queue_;
 };
 
 class UnityFrameStream : public StreamBase, public FrameDriven {
  public:
+  static constexpr size_t kQueueCapacity = 256;
+
   UnityFrameStream();
   void join(StreamHost& host) override { host.frameDriven.push_back(this); }
   void onFrame(const UnityFrame& frame) override;
+  void drainQueued() override;
   int64_t firstSampleTimeoutNs() const override { return 0; }  // the app's frames write it
 
  private:
+  // By-value copy of UnityFrame so the queue never holds a dangling reference to stack input.
+  struct QueuedFrame {
+    ml2rec_frame_input input{};
+    int64_t tNs = 0;
+    int64_t displayXrTime = 0;
+    int64_t displayTNs = 0;
+    float lastWriteFrameMs = layout::kNaNf;
+  };
+  SpscQueue<QueuedFrame, kQueueCapacity> queue_;
   layout::UnityFrame data_;
 };
 

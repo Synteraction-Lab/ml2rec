@@ -124,6 +124,7 @@ class Session {
   void onDeviceStatus(int32_t thermalStatus, int64_t freeBytes);
   int frameStatus() const;  // what writeFrame returns: a fault, or ML2REC_OK
   void stopStreams();
+  void drainFrameQueues();
   void closeFileAndSync(int* outStatus, bool* outSynced) noexcept;
   void joinCloseThread();
   int closeResult() const;  // under closeMutex_, once closeFinished_

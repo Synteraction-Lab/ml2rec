@@ -525,7 +525,22 @@ void XrTimeStream::tick(When) {
 void UnityTimeStream::onFrame(const UnityFrame& frame) {
   if (frame.tNs >= nextNs_) {
     nextNs_ = frame.tNs + 1000000000LL;
-    write(frame.tNs, static_cast<int64_t>(std::llround(frame.input.unity_realtime_s * 1e9)));
+    const TimePair pair{frame.tNs,
+                        static_cast<int64_t>(std::llround(frame.input.unity_realtime_s * 1e9))};
+    if (!queue_.push(pair)) {
+      counters_.framesIn++;
+      counters_.framesDropped++;
+    }
+  }
+}
+
+void UnityTimeStream::drainQueued() {
+  TimePair pair;
+  while (queue_.pop(&pair)) {
+    if (beforeStart(pair.monoNs)) {
+      continue;
+    }
+    write(pair.monoNs, pair.domainNs);
   }
 }
 
@@ -537,21 +552,36 @@ UnityFrameStream::UnityFrameStream()
 }
 
 void UnityFrameStream::onFrame(const UnityFrame& frame) {
-  const ml2rec_frame_input& in = frame.input;
   counters_.framesIn++;
-  data_.captureTimestampNs.set(frame.tNs);
-  data_.frameCount.set(in.unity_frame_count);
-  data_.unityRealtimeS.set(in.unity_realtime_s);
-  data_.deltaTimeS.set(in.unity_delta_time_s);
-  data_.predictedDisplayTimestampNs.set(frame.displayTNs);
-  data_.predictedDisplayXrTimeNs.set(frame.displayXrTime);
-  data_.cpuMainThreadMs.set(in.cpu_main_thread_ms);
-  data_.cpuRenderThreadMs.set(in.cpu_render_thread_ms);
-  data_.gpuFrameMs.set(in.gpu_frame_ms);
-  data_.mainThreadCaptureMs.set(in.main_thread_capture_ms);
-  data_.lastWriteFrameMs.set(frame.lastWriteFrameMs);
-  data_.gcAllocatedBytes.set(in.gc_allocated_bytes);
-  writeData(frame.tNs, data_);
+  const QueuedFrame queued{frame.input, frame.tNs, frame.displayXrTime, frame.displayTNs,
+                           frame.lastWriteFrameMs};
+  if (!queue_.push(queued)) {
+    counters_.framesDropped++;
+  }
+}
+
+void UnityFrameStream::drainQueued() {
+  QueuedFrame queued;
+  while (queue_.pop(&queued)) {
+    if (beforeStart(queued.tNs)) {
+      counters_.framesDropped++;
+      continue;
+    }
+    const ml2rec_frame_input& in = queued.input;
+    data_.captureTimestampNs.set(queued.tNs);
+    data_.frameCount.set(in.unity_frame_count);
+    data_.unityRealtimeS.set(in.unity_realtime_s);
+    data_.deltaTimeS.set(in.unity_delta_time_s);
+    data_.predictedDisplayTimestampNs.set(queued.displayTNs);
+    data_.predictedDisplayXrTimeNs.set(queued.displayXrTime);
+    data_.cpuMainThreadMs.set(in.cpu_main_thread_ms);
+    data_.cpuRenderThreadMs.set(in.cpu_render_thread_ms);
+    data_.gpuFrameMs.set(in.gpu_frame_ms);
+    data_.mainThreadCaptureMs.set(in.main_thread_capture_ms);
+    data_.lastWriteFrameMs.set(queued.lastWriteFrameMs);
+    data_.gcAllocatedBytes.set(in.gc_allocated_bytes);
+    writeData(queued.tNs, data_);
+  }
 }
 
 // ---- Calibration and fit ----------------------------------------------------------------------

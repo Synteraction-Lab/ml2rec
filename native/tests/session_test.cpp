@@ -20,6 +20,7 @@
 #include "fake_video.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
+#include "no_alloc.h"
 #include "test_config.h"
 
 namespace {
@@ -653,7 +654,8 @@ TEST(Session, IsConfiguredOnceBeforeTheStart) {
   std::remove(path.c_str());
 }
 
-// On the real clock: what a frame's record says the call before it took, against the calls' durations.
+// On the real clock: writeFrame allocates nothing on the main thread, records its own duration,
+// and drains every queued frame at immediate stop without waiting for housekeeping.
 TEST(Session, TimesTheWholeWriteFrameCall) {
   struct Frames : vrs::RecordFormatStreamPlayer {
     std::vector<float> ms;
@@ -668,12 +670,19 @@ TEST(Session, TimesTheWholeWriteFrameCall) {
   ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
   ASSERT_EQ(test_config::Config().apply(s), ML2REC_OK);
   ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  constexpr int kFrames = 200;  // strictly under the 256-slot SPSC queue capacity
   double callsMs = 0;
-  for (int i = 0; i < 500; ++i) {
-    const ml2rec_frame_input in{};
-    const int64_t start = ml2rec_clock_monotonic_ns();
-    ml2rec_session_write_frame(s, &in);
-    if (i < 499) callsMs += static_cast<double>(ml2rec_clock_monotonic_ns() - start) * 1e-6;
+  {
+    const ml2rec::test::ScopedNoAlloc noAlloc;
+    for (int i = 0; i < kFrames; ++i) {
+      ml2rec_frame_input in{};
+      in.unity_frame_count = i + 1;
+      in.unity_realtime_s = 1.0 + i * 0.016;
+      const int64_t start = ml2rec_clock_monotonic_ns();
+      ASSERT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+      if (i < kFrames - 1) callsMs += static_cast<double>(ml2rec_clock_monotonic_ns() - start) * 1e-6;
+    }
+    EXPECT_EQ(noAlloc.allocations(), 0u);
   }
   EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
   ml2rec_session_destroy(s);
@@ -684,12 +693,48 @@ TEST(Session, TimesTheWholeWriteFrameCall) {
   }
   reader.readAllRecords();
   std::remove(path.c_str());
-  ASSERT_EQ(frames.ms.size(), 500u);
+  ASSERT_EQ(frames.ms.size(), static_cast<size_t>(kFrames));
   EXPECT_TRUE(std::isnan(frames.ms[0]));
   double recordedMs = 0;
-  for (size_t i = 1; i < frames.ms.size(); ++i) recordedMs += frames.ms[i];
+  for (size_t i = 1; i < frames.ms.size(); ++i) {
+    EXPECT_GE(frames.ms[i], 0.0f);
+    recordedMs += frames.ms[i];
+  }
   EXPECT_LE(recordedMs, callsMs);
-  EXPECT_GT(recordedMs, 0.42 * callsMs);
+}
+
+TEST(Session, WriteFrameOverflowReconcilesCountersAndPreservesUnityTimeAnchors) {
+  ml2rec::ManualClock clock;
+  const std::string path =
+      ::testing::TempDir() + "ml2rec_frames_overflow" + std::to_string(getpid()) + ".vrs";
+  ml2rec_session* s = nullptr;
+  ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  ASSERT_EQ(test_config::Config().apply(s), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(1);
+  // Burst 500 frames without advancing housekeeping past 500 ms so the 256-slot frame queue overflows.
+  for (int i = 0; i < 500; ++i) {
+    ml2rec_frame_input in{};
+    in.unity_frame_count = i + 1;
+    in.unity_realtime_s = 10.0 + i * 0.001;
+    ASSERT_EQ(ml2rec_session_write_frame(s, &in), ML2REC_OK);
+  }
+  EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+  ml2rec_stream_stats frameStats{}, timeStats{};
+  for (int32_t i = 0; i < ml2rec_session_stream_count(s); ++i) {
+    char label[64];
+    ASSERT_EQ(ml2rec_session_stream_label(s, i, label, sizeof(label)), ML2REC_OK);
+    if (std::string(label) == "unity_frame") ml2rec_session_get_stats(s, i, &frameStats);
+    if (std::string(label) == "time_UNITY_REALTIME") ml2rec_session_get_stats(s, i, &timeStats);
+  }
+  EXPECT_EQ(frameStats.frames_in, 500u);
+  EXPECT_EQ(frameStats.frames_written, 256u);
+  EXPECT_EQ(frameStats.frames_dropped, 244u);
+  EXPECT_EQ(frameStats.frames_in, frameStats.frames_written + frameStats.frames_dropped);
+  EXPECT_EQ(timeStats.frames_written, 1u);
+  EXPECT_EQ(timeStats.frames_dropped, 0u);
+  ml2rec_session_destroy(s);
+  std::remove(path.c_str());
 }
 
 namespace {

@@ -392,6 +392,15 @@ void Session::stopStreams() {
   if (faultStopThread_.joinable()) {
     faultStopThread_.join();
   }
+  // Drain Unity frame queues strictly after producers and housekeeping have joined,
+  // and before StatsStream's final kEnd tick and finishStreams().
+  drainFrameQueues();
+}
+
+void Session::drainFrameQueues() {
+  for (FrameDriven* f : frameDriven_) {
+    f->drainQueued();
+  }
 }
 
 void Session::noteSlowSource(const StreamBase& stream) {
@@ -614,19 +623,30 @@ void Session::housekeeping() {
   // Refresh the cached OpenXR-to-monotonic offset off the caller's thread at session start.
   XrReader::get().monotonicNsToXrTime(monotonicNs());
   tick(Ticked::When::kStart);
-  int64_t dueNs = monotonicNs() + kTickNs;
+  constexpr int64_t kFrameDrainNs = 500000000LL;
+  const int64_t startNs = monotonicNs();
+  int64_t dueNs = startNs + kTickNs;
+  int64_t drainNs = startNs + kFrameDrainNs;
   while (true) {
-    const int64_t leftNs = dueNs - monotonicNs();
+    const int64_t nextWakeNs = std::min(dueNs, drainNs);
+    const int64_t leftNs = nextWakeNs - monotonicNs();
     if (leftNs > 0) wakeHousekeeping_.waitForNs(leftNs);
     wakeHousekeeping_.reset();  // the flags say why: a wake that comes after this is not lost
     if (stopHousekeeping_) break;
     if (pairsWanted_.exchange(false)) tickClocks();
-    if (monotonicNs() < dueNs) continue;
+    const int64_t afterNs = monotonicNs();
+    if (afterNs >= drainNs) {
+      drainFrameQueues();
+      drainNs = afterNs + kFrameDrainNs;
+    }
+    if (afterNs < dueNs) continue;
+    drainFrameQueues();
+    drainNs = afterNs + kFrameDrainNs;
     if (state_ == State::kRunning) {  // streams that are stopping give no data, rightly
       for (auto& s : streams_) {
-        s->updateRate(monotonicNs());
-        s->updateHealth(monotonicNs());
-        if (s->firstSampleLate(monotonicNs())) noteLate(*s);
+        s->updateRate(afterNs);
+        s->updateHealth(afterNs);
+        if (s->firstSampleLate(afterNs)) noteLate(*s);
       }
     }
     backlog_.update();
