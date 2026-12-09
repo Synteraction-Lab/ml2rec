@@ -2,9 +2,11 @@
 #include <functional>
 #include <stdexcept>
 
+#include "fake_file.h"
 #include "fake_sensors.h"
 #include "fake_video.h"
 #include "sampler.h"
+#include "session.h"
 #include "xr_recording.h"
 
 namespace {
@@ -123,6 +125,27 @@ TEST_F(ThreadFailure, OfTheHousekeepingGivesNoCleanStop) {
   const CleanStops stops = read<CleanStops>("stats");
   EXPECT_GE(stops.records, 1);
   EXPECT_EQ(stops.clean, 0);
+}
+
+TEST_F(ThreadFailure, CloseAndSyncFailuresStillReleaseRecordingSlotAndReportIo) {
+  // Throwing during the final disk sync must not terminate closeThread_ or leak the recording slot.
+  fake_file::failSyncs(false);
+  start(test_config::Config().xr(test_config::kTimePairs), 1);
+  clock_.advanceMs(1000);
+  fake_file::throwOnNextSync();
+  EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_ERR_IO);
+  EXPECT_EQ(ml2rec_session_wait_closed(s_), ML2REC_ERR_IO);
+  ml2rec_session_destroy(s_);
+  s_ = nullptr;
+
+  // Verify the global recording slot was released and a new session starts cleanly.
+  const std::string secondPath = path_ + ".next";
+  ml2rec::Session next;
+  ASSERT_EQ(next.configure(test_config::Config().xr(test_config::kTimePairs).json().c_str()),
+            ML2REC_OK);
+  ASSERT_EQ(next.start(secondPath), ML2REC_OK);
+  EXPECT_EQ(next.stop(), ML2REC_OK);
+  std::remove(secondPath.c_str());
 }
 
 }  // namespace

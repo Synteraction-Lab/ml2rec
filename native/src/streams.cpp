@@ -614,8 +614,8 @@ bool DeviceStatusStream::latest(ml2rec_device_status* out) const {
   return true;
 }
 
-void DeviceStatusStream::tick(When) {
-  if (ticks_++ % kInterval != 0) {
+void DeviceStatusStream::tick(When when) {
+  if (when == When::kEnd || ticks_++ % kInterval != 0) {
     return;
   }
   const int64_t tNs = monotonicNs();

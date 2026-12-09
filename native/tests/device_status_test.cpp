@@ -68,6 +68,18 @@ TEST_F(DeviceStatusTest, IsReadAtTheStartAndEveryFiveSeconds) {
   EXPECT_EQ(fake_device_status::reads, 4);
 }
 
+TEST_F(DeviceStatusTest, StopSkipsDeviceStatusReadEvenWhenIntervalLinesUp) {
+  create(test_config::Config().stream("device_status"));
+  fake_device_status::reads = 0;
+  ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
+  clock_.waitForSleepers(1);
+  // kStart was tick 0 (read #1); advance 4 regular ticks (ticks 1..4) so kEnd would be tick 5.
+  clock_.advanceMs(4000);
+  EXPECT_EQ(fake_device_status::reads, 1);
+  stop();
+  EXPECT_EQ(fake_device_status::reads, 1);
+}
+
 TEST_F(DeviceStatusTest, TheLastReadCanBeAskedForWhileRecording) {
   create(test_config::Config().stream("device_status"));
   fake_device_status::reads = 0;

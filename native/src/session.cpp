@@ -188,8 +188,9 @@ int Session::start(const std::string& path) {
     state_ = State::kStopped;
     stopStreams();
     finishStreams();
-    writer_.waitForFileClosed();
-    diskSync_.stop();
+    int ignoredStatus = 0;
+    bool ignoredSynced = false;
+    closeFileAndSync(&ignoredStatus, &ignoredSynced);
     throw;
   }
 }
@@ -423,6 +424,31 @@ int Session::stop() { return end(layout::EndReason::kStopped); }
 
 int Session::stopAfterSleep() { return end(layout::EndReason::kSleep); }
 
+void Session::closeFileAndSync(int* outStatus, bool* outSynced) noexcept {
+  int status = -1;
+  bool synced = false;
+  try {
+    status = writer_.waitForFileClosed();
+  } catch (const std::exception& e) {
+    LOGW("waitForFileClosed failed with exception: %s", e.what());
+    status = -1;
+  } catch (...) {
+    LOGW("waitForFileClosed failed with unknown exception");
+    status = -1;
+  }
+  try {
+    synced = diskSync_.stop();
+  } catch (const std::exception& e) {
+    LOGW("diskSync_.stop failed with exception: %s", e.what());
+    synced = false;
+  } catch (...) {
+    LOGW("diskSync_.stop failed with unknown exception");
+    synced = false;
+  }
+  *outStatus = status;
+  *outSynced = synced;
+}
+
 void Session::joinCloseThread() {
   const std::lock_guard<std::mutex> stopping(stopMutex_);
   if (closeThread_.joinable()) {
@@ -462,8 +488,9 @@ int Session::end(layout::EndReason reason) {
   try {
     closeThread_ = std::thread([this] {
       nameThread("ml2rec-close");
-      const int status = writer_.waitForFileClosed();
-      const bool synced = diskSync_.stop();
+      int status = -1;
+      bool synced = false;
+      closeFileAndSync(&status, &synced);
       releaseRecordingSlot();
       {
         std::lock_guard<std::mutex> lock(closeMutex_);
@@ -475,12 +502,15 @@ int Session::end(layout::EndReason reason) {
     });
     slotHandedToClose = true;
   } catch (...) {
-    const int status = writer_.waitForFileClosed();
-    const bool synced = diskSync_.stop();
-    const std::lock_guard<std::mutex> lock(closeMutex_);
-    closeStatus_ = status;
-    closeSynced_ = synced;
-    closeFinished_ = true;
+    int status = -1;
+    bool synced = false;
+    closeFileAndSync(&status, &synced);
+    {
+      std::lock_guard<std::mutex> lock(closeMutex_);
+      closeStatus_ = status;
+      closeSynced_ = synced;
+      closeFinished_ = true;
+    }
     return closeResult();
   }
 
