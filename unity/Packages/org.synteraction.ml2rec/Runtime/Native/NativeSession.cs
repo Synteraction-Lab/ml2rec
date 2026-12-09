@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace Ml2Rec.Native
 {
@@ -74,8 +75,8 @@ namespace Ml2Rec.Native
         // The core refuses a null session, so a call after this one fails instead of using freed memory.
         public void Destroy()
         {
-            NativeMethods.ml2rec_session_destroy(s);
-            s = IntPtr.Zero;
+            IntPtr handle = Interlocked.Exchange(ref s, IntPtr.Zero);
+            if (handle != IntPtr.Zero) NativeMethods.ml2rec_session_destroy(handle);
         }
     }
 }

@@ -953,6 +953,129 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void DisposeWaitsForWriteFrameUnderWay()
+        {
+            var fake = new FakeSession { WriteFrameGate = new ManualResetEventSlim() };
+            Recorder recorder = Started(fake, root);
+            Task dispose = null;
+            bool disposeBlockedWhileWriting = false;
+            bool destroyedWhileWriting = false;
+            Task bg = Task.Run(() =>
+            {
+                Assert.IsTrue(fake.WriteFrameEntered.Wait(5000));
+                dispose = Task.Run(() => recorder.Dispose());
+                disposeBlockedWhileWriting = !dispose.Wait(200);
+                destroyedWhileWriting = fake.Destroyed;
+                fake.WriteFrameGate.Set();
+            });
+            recorder.WriteFrame();
+            Assert.IsTrue(bg.Wait(5000));
+            Assert.IsTrue(dispose.Wait(5000));
+            Assert.IsTrue(disposeBlockedWhileWriting);
+            Assert.IsFalse(destroyedWhileWriting);
+            Assert.IsTrue(fake.Destroyed);
+            Assert.AreEqual(0, fake.UsedAfterDestroy);
+        }
+
+        [Test]
+        public void StaleWriteFrameFaultDoesNotAffectSessionAfterSleep()
+        {
+            var first = new FakeSession
+            {
+                AsleepNs = 61_250_000_000,
+                WriteFrameGate = new ManualResetEventSlim(),
+                WriteFrameStatus = (int)Status.NoSpace,
+            };
+            var second = new FakeSession();
+            var recorder = new Recorder(first, () => second);
+            try
+            {
+                recorder.SetConsent(Consent.Obtained, "p");
+                recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+                Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
+
+                Task handover = Task.Run(() =>
+                {
+                    Assert.IsTrue(first.WriteFrameEntered.Wait(5000));
+                    recorder.Pause();
+                    recorder.Resume();
+                    Assert.IsTrue(recorder.Stopping.Wait(5000));
+                    first.WriteFrameGate.Set();
+                });
+
+                // Main thread WriteFrame enters first session, stalls while sleep handover swaps to second,
+                // then returns NoSpace from the superseded session.
+                recorder.WriteFrame();
+                Assert.IsTrue(handover.Wait(5000));
+                Assert.IsTrue(recorder.IsRunning);
+                Assert.IsFalse(recorder.FileFailed);
+                CollectionAssert.AreEqual(new[] { "start" }, second.Lifecycle);
+            }
+            finally
+            {
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
+        public void StaleWriteFrameIoErrorDoesNotMarkNewSessionFailed()
+        {
+            var first = new FakeSession
+            {
+                AsleepNs = 61_250_000_000,
+                WriteFrameGate = new ManualResetEventSlim(),
+                WriteFrameStatus = (int)Status.IO,
+            };
+            var second = new FakeSession();
+            var recorder = new Recorder(first, () => second);
+            try
+            {
+                recorder.SetConsent(Consent.Obtained, "p");
+                recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+                Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
+
+                Task handover = Task.Run(() =>
+                {
+                    Assert.IsTrue(first.WriteFrameEntered.Wait(5000));
+                    recorder.Pause();
+                    recorder.Resume();
+                    Assert.IsTrue(recorder.Stopping.Wait(5000));
+                    first.WriteFrameGate.Set();
+                });
+
+                recorder.WriteFrame();
+                Assert.IsTrue(handover.Wait(5000));
+                Assert.IsTrue(recorder.IsRunning);
+                Assert.IsFalse(recorder.FileFailed);
+            }
+            finally
+            {
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
+        public void ExplicitStopReconcilesNativeStorageLowInSessionJson()
+        {
+            var fake = new FakeSession();
+            Health h = default;
+            h.StorageLow = true;
+            fake.HealthValue = h;
+            Recorder recorder = Started(fake, root);
+            try
+            {
+                recorder.Stop();
+                JObject info = Sidecar(recorder.FolderPath);
+                Assert.AreEqual("ended_by_fault", (string)info["status"]);
+                Assert.AreEqual("storage_low", (string)info["recordings"][0]["fault"]);
+            }
+            finally
+            {
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
         public unsafe void AllNativeInteropStructsMatchTheCoreOffsets()
         {
             static long Off(void* root, void* field) => (byte*)field - (byte*)root;
@@ -1621,9 +1744,14 @@ namespace Ml2Rec.Tests
 
         // What WriteFrame returns.
         public int WriteFrameStatus;
+        public readonly ManualResetEventSlim WriteFrameEntered = new ManualResetEventSlim();
+        public ManualResetEventSlim WriteFrameGate;
 
         public int WriteFrame(FrameInput* input)
         {
+            WriteFrameEntered.Set();
+            WriteFrameGate?.Wait();
+            Use();
             RecordedCaptureMs = input->MainThreadCaptureMs;
             if (WriteFrameSleepMs > 0) Thread.Sleep(WriteFrameSleepMs);
             return WriteFrameStatus;
@@ -1721,9 +1849,11 @@ namespace Ml2Rec.Tests
             return 0;
         }
 
+        public Health HealthValue;
+
         public int GetHealth(out Health health)
         {
-            health = default;
+            health = HealthValue;
             return Use();
         }
 

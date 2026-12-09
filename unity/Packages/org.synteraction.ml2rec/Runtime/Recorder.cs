@@ -342,45 +342,68 @@ namespace Ml2Rec
         /// <summary>One call per Unity frame, on the main thread. Allocates nothing.</summary>
         public void WriteFrame()
         {
-            if (!running) return;
-            long start = Stopwatch.GetTimestamp();
-            FrameTimingManager.CaptureFrameTimings();
-            uint n = FrameTimingManager.GetLatestTimings(1, timings);
-            FrameInput input;
-            input.UnityFrameCount = Time.frameCount;
-            input.UnityDeltaTimeS = Time.unscaledDeltaTime;
-            input.CpuMainThreadMs = n > 0 ? (float)timings[0].cpuMainThreadFrameTime : float.NaN;
-            // ML2 reports 0 for these: that means not measured.
-            input.CpuRenderThreadMs = n > 0 && timings[0].cpuRenderThreadFrameTime > 0 ? (float)timings[0].cpuRenderThreadFrameTime : float.NaN;
-            input.GpuFrameMs = n > 0 && timings[0].gpuFrameTime > 0 ? (float)timings[0].gpuFrameTime : float.NaN;
-            input.MainThreadCaptureMs = (float)LastWriteFrameMs;
-            input.Reserved0 = 0;
-            input.GcAllocatedBytes = HeapBytes();
-            // Last, so that it is as close as possible to the core's CLOCK_MONOTONIC read.
-            input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
-            int status = native.WriteFrame(&input);
-            if (status == (int)Status.IO) FileFailed = true;
-            else if (status == (int)Status.NoSpace) EndByFault("storage_low");
-            lastCaptureTicks = Stopwatch.GetTimestamp() - start;
+            if (!running || !Enter()) return;
+            INativeSession faultedSession = null;
+            try
+            {
+                if (!running) return;
+                long start = Stopwatch.GetTimestamp();
+                FrameTimingManager.CaptureFrameTimings();
+                uint n = FrameTimingManager.GetLatestTimings(1, timings);
+                FrameInput input;
+                input.UnityFrameCount = Time.frameCount;
+                input.UnityDeltaTimeS = Time.unscaledDeltaTime;
+                input.CpuMainThreadMs = n > 0 ? (float)timings[0].cpuMainThreadFrameTime : float.NaN;
+                // ML2 reports 0 for these: that means not measured.
+                input.CpuRenderThreadMs = n > 0 && timings[0].cpuRenderThreadFrameTime > 0 ? (float)timings[0].cpuRenderThreadFrameTime : float.NaN;
+                input.GpuFrameMs = n > 0 && timings[0].gpuFrameTime > 0 ? (float)timings[0].gpuFrameTime : float.NaN;
+                input.MainThreadCaptureMs = (float)LastWriteFrameMs;
+                input.Reserved0 = 0;
+                input.GcAllocatedBytes = HeapBytes();
+                // Last, so that it is as close as possible to the core's CLOCK_MONOTONIC read.
+                input.UnityRealtimeS = Time.realtimeSinceStartupAsDouble;
+                INativeSession session = native;
+                int status = session.WriteFrame(&input);
+                if (status == (int)Status.IO)
+                {
+                    lock (lifecycle)
+                    {
+                        if (ReferenceEquals(session, native)) FileFailed = true;
+                    }
+                }
+                else if (status == (int)Status.NoSpace)
+                {
+                    faultedSession = session;
+                }
+                lastCaptureTicks = Stopwatch.GetTimestamp() - start;
+            }
+            finally
+            {
+                Exit();
+            }
+            if (faultedSession != null) EndByFault(faultedSession, "storage_low");
         }
 
         // The core has stopped capture: the file is closed here, as by a stop, and session.json says why it ended.
-        void EndByFault(string fault)
+        void EndByFault(INativeSession faultedSession, string fault)
         {
             lock (lifecycle)
             {
-                if (!running) return;
+                if (!running || !ReferenceEquals(native, faultedSession)) return;
                 running = false;
                 startedNative = false;
                 paused = false;
                 UnityEngine.Debug.LogWarning("ml2rec: free storage ran out; the recording ends");
                 RunStop(late =>
                 {
-                    int status = AfterClose(native, native.Stop(), late);
-                    bool closed = status == (int)Status.Ok && !FileFailed;
-                    TryWriteFolder(closed ? "ended_by_fault" : "failed", withStreams: true, fault: fault);
+                    int status = AfterClose(faultedSession, faultedSession.Stop(), late);
+                    bool healthOk = faultedSession.GetHealth(out Health health) == (int)Status.Ok;
+                    bool fileFailed = FileFailed || (healthOk && health.FileFailed);
+                    if (fileFailed) FileFailed = true;
+                    bool closed = status == (int)Status.Ok && !fileFailed;
+                    TryWriteFolder(faultedSession, closed ? "ended_by_fault" : "failed", withStreams: true, fault: fault);
                     lock (leaseLock) faultEnd = new FaultEnd(fault, closed);
-                    Check(status, "stop after a fault");
+                    Check(faultedSession, status, "stop after a fault");
                 });
             }
         }
@@ -510,8 +533,10 @@ namespace Ml2Rec
         {
             INativeSession slept = native;
             int status = AfterClose(slept, slept.StopAfterSleep(), late);
-            bool closed = status == (int)Status.Ok && !FileFailed;
-            TryWriteFolder(closed ? "ended_by_sleep" : "failed", withStreams: true, asleepS: asleepS);
+            bool healthOk = slept.GetHealth(out Health health) == (int)Status.Ok;
+            bool fileFailed = FileFailed || (healthOk && health.FileFailed);
+            bool closed = status == (int)Status.Ok && !fileFailed;
+            TryWriteFolder(slept, closed ? "ended_by_sleep" : "failed", withStreams: true, asleepS: asleepS);
             bool resumed = resumeAfterSleep && GoOn(late);
             lock (leaseLock) sleepEnd = new SleepEnd(asleepS, closed, resumed);
             if (!resumed && status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
@@ -545,7 +570,7 @@ namespace Ml2Rec
             catch (Exception e)
             {
                 UnityEngine.Debug.LogWarning("ml2rec: the recording does not go on after the sleep: " + e.Message);
-                if (folder != null && folder.Current == System.IO.Path.GetFileName(next)) TryWriteFolder("failed");
+                if (folder != null && folder.Current == System.IO.Path.GetFileName(next)) TryWriteFolder(null, "failed");
                 session?.Destroy();
                 return false;
             }
@@ -567,7 +592,9 @@ namespace Ml2Rec
             }
             if (goOn) return true;
             int stopped = AfterClose(session, session.Stop(), late);
-            TryWriteFolder(stopped == (int)Status.Ok && !FileFailed ? "complete" : "failed", withStreams: true);
+            bool healthOk = session.GetHealth(out Health health) == (int)Status.Ok;
+            bool fileFailed = FileFailed || (healthOk && health.FileFailed);
+            TryWriteFolder(session, stopped == (int)Status.Ok && !fileFailed ? "complete" : "failed", withStreams: true);
             return false;
         }
 
@@ -658,10 +685,10 @@ namespace Ml2Rec
             }
         }
 
-        string ReadLabel(int stream)
+        string ReadLabel(INativeSession session, int stream)
         {
             byte* label = stackalloc byte[128];
-            Check(native.StreamLabel(stream, label, 128), "stream_label");
+            Check(session, session.StreamLabel(stream, label, 128), "stream_label");
             return Marshal.PtrToStringAnsi((IntPtr)label);
         }
 
@@ -671,7 +698,7 @@ namespace Ml2Rec
             if (!Enter()) return "";
             try
             {
-                return ReadLabel(stream);
+                return ReadLabel(native, stream);
             }
             finally
             {
@@ -872,27 +899,37 @@ namespace Ml2Rec
                 {
                     Finish(pendingStart);
                     bool needStop;
+                    INativeSession session;
                     lock (lifecycle)
                     {
                         needStop = startedNative;
                         startedNative = false;
                         running = false;
+                        session = native;
                     }
-                    if (needStop) Ended(late);
+                    if (needStop) Ended(session, late);
                 });
             }
             // While a sleep hands over to the next file, its task: the next file then does not go on.
             if (!running) return stopping ?? Task.CompletedTask;
             running = false;
             startedNative = false;
-            return RunStop(Ended);
+            INativeSession active = native;
+            return RunStop(late => Ended(active, late));
         }
 
-        void Ended(TaskCompletionSource<bool> late)
+        void Ended(INativeSession session, TaskCompletionSource<bool> late)
         {
-            int status = AfterClose(native, native.Stop(), late);
-            TryWriteFolder(status == (int)Status.Ok && !FileFailed ? "complete" : "failed", withStreams: true);
-            Check(status, "stop");
+            int status = AfterClose(session, session.Stop(), late);
+            bool healthOk = session.GetHealth(out Health health) == (int)Status.Ok;
+            bool fileFailed = FileFailed || (healthOk && health.FileFailed);
+            if (fileFailed) FileFailed = true;
+            bool closed = status == (int)Status.Ok && !fileFailed;
+            if (healthOk && health.StorageLow)
+                TryWriteFolder(session, closed ? "ended_by_fault" : "failed", withStreams: true, fault: "storage_low");
+            else
+                TryWriteFolder(session, closed ? "complete" : "failed", withStreams: true);
+            Check(session, status, "stop");
         }
 
         // Runs a stop on a background thread; under lifecycle. Its body completes `late` if the file is still closing
@@ -926,12 +963,12 @@ namespace Ml2Rec
         }
 
         // Sidecar updates may fail on a full or stalled disk; log and carry on so WaitClosed and end events still run.
-        void TryWriteFolder(string status, bool withStreams = false, double? asleepS = null, string fault = null)
+        void TryWriteFolder(INativeSession session, string status, bool withStreams = false, double? asleepS = null, string fault = null)
         {
             if (folder == null) return;
             try
             {
-                folder.Write(status, withStreams ? StreamsInfo() : null, asleepS, fault);
+                folder.Write(status, withStreams && session != null ? StreamsInfo(session) : null, asleepS, fault);
             }
             catch (Exception e)
             {
@@ -947,7 +984,7 @@ namespace Ml2Rec
             if (status != (int)Status.Closing) return status;
             UnityEngine.Debug.LogWarning("ml2rec: the file is still closing after 10 s; the stop waits for it");
             late.TrySetResult(true);
-            if (writeClosing) TryWriteFolder("closing", withStreams: true);
+            if (writeClosing) TryWriteFolder(session, "closing", withStreams: true);
             return session.WaitClosed();
         }
 
@@ -1015,17 +1052,17 @@ namespace Ml2Rec
             if (active && stop.IsCompleted) stop.GetAwaiter().GetResult();
         }
 
-        // Called only from RunStop where stopsRunning > 0 keeps native alive even after Dispose sets Closed.
-        JArray StreamsInfo()
+        // Called only from RunStop where stopsRunning > 0 keeps sessions alive even after Dispose sets Closed.
+        JArray StreamsInfo(INativeSession session)
         {
             var streams = new JArray();
-            int count = native.StreamCount();
+            int count = session.StreamCount();
             for (int i = 0; i < count; ++i)
             {
-                native.GetStats(i, out StreamStats s);
+                session.GetStats(i, out StreamStats s);
                 streams.Add(new JObject
                 {
-                    ["label"] = ReadLabel(i), ["state"] = s.State.ToString(), ["frames_in"] = s.FramesIn, ["frames_written"] = s.FramesWritten,
+                    ["label"] = ReadLabel(session, i), ["state"] = s.State.ToString(), ["frames_in"] = s.FramesIn, ["frames_written"] = s.FramesWritten,
                     ["frames_dropped"] = s.FramesDropped, ["bytes_written"] = s.BytesWritten,
                 });
             }
@@ -1081,9 +1118,11 @@ namespace Ml2Rec
             }
         }
 
-        void Check(int status, string what)
+        void Check(int status, string what) => Check(native, status, what);
+
+        static void Check(INativeSession session, int status, string what)
         {
-            if (status != 0) throw new InvalidOperationException($"ml2rec {what}: {(Status)status} {native.LastError()}");
+            if (status != 0) throw new InvalidOperationException($"ml2rec {what}: {(Status)status} {session.LastError()}");
         }
     }
 
