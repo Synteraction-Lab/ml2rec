@@ -3,10 +3,10 @@
 #pragma once
 
 #include <functional>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gaze_ring.h"
@@ -281,6 +281,10 @@ class EventStream : public StreamBase {
   void updateHealth(int64_t) override {}
   int64_t firstSampleTimeoutNs() const override { return 0; }
 
+  // Strict iterative JSON syntax validation using a stack-backed RapidJSON pool allocator.
+  // If `outHeapFallbacks` is non-null, reports how many times the pool fell back to malloc/realloc.
+  static bool validateJson(std::string_view text, uint64_t* outHeapFallbacks = nullptr);
+
   // Any thread. `payload` is JSON, or null or empty; `tNs` 0 for now. ML2REC_ERR_INVALID_ARG for
   // what is out of limits, ML2REC_ERR_FULL (dropped and counted) for what finds no room.
   int mark(const char* name, const char* payload, int64_t tNs);
@@ -290,7 +294,7 @@ class EventStream : public StreamBase {
   int endSpan(int64_t id, const char* payload, int64_t tNs);
   int state(const char* name, const char* payload);
   // What the recorder did. Any thread, also while the session stops.
-  int recorder(const char* name, const std::string& payload);
+  int recorder(std::string_view name, std::string_view payload);
 
  protected:
   // Even in a storage stall: no later record replaces an event, and the app is told whether it was
@@ -298,11 +302,19 @@ class EventStream : public StreamBase {
   bool mayWrite() const override { return true; }
 
  private:
-  int write(layout::EventKind kind, int64_t spanId, const std::string& name, const char* payload,
-            int64_t tNs);
+  struct OpenSpan {
+    int64_t id = 0;
+    uint16_t nameLen = 0;
+    bool active = false;
+    char name[kMaxName]{};
+  };
+
+  int writeLocked(layout::EventKind kind, int64_t spanId, std::string_view name,
+                  std::string_view payload, int64_t tNs);
 
   std::mutex mutex_;
-  std::map<int64_t, std::string> open_;  // the names of the spans
+  std::vector<OpenSpan> open_;  // flat table of open spans with inline owned names
+  size_t openCount_ = 0;
   int64_t nextId_ = 1;
   layout::Event data_;
 };

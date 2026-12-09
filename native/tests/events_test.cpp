@@ -1,6 +1,12 @@
 #include <algorithm>
+#include <cstring>
+#include <set>
+#include <string_view>
 #include <thread>
 
+#include "no_alloc.h"
+#include "streams.h"
+#include "writer_backlog.h"
 #include "xr_recording.h"
 
 namespace {
@@ -224,6 +230,114 @@ TEST_F(EventsTest, ComeFromAnyThread) {
   std::set<int64_t> ids;
   for (const auto& e : all) ids.insert(e.span);
   EXPECT_EQ(ids.size(), 400u);
+}
+
+TEST(EventJsonValidation, UsesStackBufferWithoutHeapFallbackForTypicalAndNestedJson) {
+  const std::string nested40 = std::string(40, '[') + "1" + std::string(40, ']');
+  const std::string nested200 = std::string(200, '[') + "1" + std::string(200, ']');
+  const char embeddedNul[] = "{}\0x";
+
+  {
+    const ml2rec::test::ScopedNoAlloc noAlloc;
+    uint64_t fallbacks = 99;
+    EXPECT_TRUE(ml2rec::EventStream::validateJson(
+        "{\"trial\": 42, \"ok\": true, \"tags\": [\"a\", \"b\"]}", &fallbacks));
+    EXPECT_EQ(fallbacks, 0u);
+
+    EXPECT_TRUE(ml2rec::EventStream::validateJson(nested40, &fallbacks));
+    EXPECT_EQ(fallbacks, 0u);
+
+    EXPECT_FALSE(ml2rec::EventStream::validateJson("{} x", &fallbacks));
+    EXPECT_EQ(fallbacks, 0u);
+
+    EXPECT_FALSE(ml2rec::EventStream::validateJson(
+        std::string_view(embeddedNul, sizeof(embeddedNul) - 1), &fallbacks));
+    EXPECT_EQ(fallbacks, 0u);
+  }
+
+  // Deep nesting beyond the 1024 B stack pool still validates cleanly via heap fallback.
+  uint64_t fallbacks = 0;
+  EXPECT_TRUE(ml2rec::EventStream::validateJson(nested200, &fallbacks));
+  EXPECT_GT(fallbacks, 0u);
+}
+
+TEST_F(EventsTest, InvalidArgumentsDoNotIncrementFramesIn) {
+  start();
+  const int64_t now = ml2rec_clock_monotonic_ns();
+  int64_t id = 0;
+  EXPECT_EQ(ml2rec_session_mark(s_, "", "{}", 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", "{bad", 0), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_mark(s_, "a", "{}", now + 2000000000LL), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_begin_span(s_, "a", "{bad", 0, &id), ML2REC_ERR_INVALID_ARG);
+  EXPECT_EQ(ml2rec_session_end_span(s_, 999, "{}", 0), ML2REC_ERR_INVALID_ARG);
+  const ml2rec_stream_stats st = stats("events");
+  EXPECT_EQ(st.frames_in, 0u);
+  EXPECT_EQ(st.frames_written, 0u);
+  EXPECT_EQ(st.frames_dropped, 0u);
+}
+
+TEST_F(EventsTest, OpenSpanTableCopiesNameAndDoesNotAliasModuloCapacity) {
+  start();
+  char mutableName[32] = "alpha";
+  int64_t first = 0;
+  ASSERT_EQ(ml2rec_session_begin_span(s_, mutableName, "{}", 0, &first), ML2REC_OK);
+  std::strcpy(mutableName, "ZZZZZ");
+
+  // Advance span IDs by kMaxOpenSpans (4096) while `first` remains open so the wrapped span
+  // shares the same (id % 4096) residue as `first`.
+  for (size_t i = 0; i < ml2rec::EventStream::kMaxOpenSpans - 1; ++i) {
+    int64_t tmp = 0;
+    ASSERT_EQ(ml2rec_session_begin_span(s_, "other", nullptr, 0, &tmp), ML2REC_OK);
+    ASSERT_EQ(ml2rec_session_end_span(s_, tmp, nullptr, 0), ML2REC_OK);
+  }
+  int64_t wrapped = 0;
+  ASSERT_EQ(ml2rec_session_begin_span(s_, "beta", nullptr, 0, &wrapped), ML2REC_OK);
+  ASSERT_EQ(wrapped, first + static_cast<int64_t>(ml2rec::EventStream::kMaxOpenSpans));
+  ASSERT_EQ(ml2rec_session_end_span(s_, wrapped, nullptr, 0), ML2REC_OK);
+  ASSERT_EQ(ml2rec_session_end_span(s_, first, nullptr, 0), ML2REC_OK);
+  stop();
+
+  const auto all = read<Events>("events").all;
+  ASSERT_GE(all.size(), 4u);
+  const auto findEnd = [&](int64_t id) -> std::string {
+    for (const auto& e : all) {
+      if (e.kind == 2 && e.span == id) return e.name;
+    }
+    return {};
+  };
+  EXPECT_EQ(findEnd(wrapped), "beta");
+  EXPECT_EQ(findEnd(first), "alpha");
+}
+
+TEST(EventStreamHotPath, SteadyStateStagingAndSpansAllocateNothing) {
+  class ProbeEventStream : public ml2rec::EventStream {
+   protected:
+    bool mayWrite() const override { return false; }
+  };
+
+  ml2rec::ManualClock clock;
+  ml2rec::WriterBacklog backlog{{64 << 20, 64 << 20, 64 << 20},
+                                ml2rec::WriterBacklog::kProdHoldNs,
+                                [] { return uint64_t{0}; }};
+  ProbeEventStream events;
+  events.setConfigTime(ml2rec::monotonicNs());
+  events.setBacklog(&backlog);
+  events.start();
+
+  // Warm up VRS DataLayout varData_ buffer once.
+  int64_t id = 0;
+  ASSERT_EQ(events.beginSpan("warmup_span", "{\"n\": 123, \"label\": \"steady\"}", 0, &id),
+            ML2REC_OK);
+  ASSERT_EQ(events.endSpan(id, "{\"ok\": true}", 0), ML2REC_OK);
+
+  const ml2rec::test::ScopedNoAlloc noAlloc;
+  for (int i = 0; i < 100; ++i) {
+    ASSERT_EQ(events.mark("stimulus", "{\"n\": 1}", 0), ML2REC_OK);
+    ASSERT_EQ(events.beginSpan("trial", "{\"k\": [1, 2]}", 0, &id), ML2REC_OK);
+    ASSERT_EQ(events.endSpan(id, "{\"ok\": true}", 0), ML2REC_OK);
+    ASSERT_EQ(events.state("pause", nullptr), ML2REC_OK);
+    ASSERT_EQ(events.recorder("note", "{\"v\": 0}"), ML2REC_OK);
+  }
 }
 
 }  // namespace

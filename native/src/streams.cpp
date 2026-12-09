@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstring>
 
+#include <rapidjson/allocators.h>
+#include <rapidjson/memorystream.h>
 #include <rapidjson/reader.h>
 
 #include "clock.h"
@@ -33,13 +35,31 @@ constexpr int64_t kHeadPoseMaxAgeNs = 450000000;
 // Poses asked for in one wake, so that catching up does not keep the eye tracker waiting.
 constexpr int kHeadPoseReads = 16;
 
-// Checks the syntax only, with no document built. Iterative: deep nesting cannot overflow the
-// stack.
-bool isJson(const char* text) {
-  rapidjson::Reader reader;
-  rapidjson::StringStream stream(text);
-  rapidjson::BaseReaderHandler<> ignore;
-  return !reader.Parse<rapidjson::kParseIterativeFlag>(stream, ignore).IsError();
+struct CountingCrtAllocator {
+  static const bool kNeedFree = true;
+  uint64_t* fallbacks = nullptr;
+  void* Malloc(size_t size) {
+    if (fallbacks != nullptr) ++(*fallbacks);
+    return rapidjson::CrtAllocator().Malloc(size);
+  }
+  void* Realloc(void* originalPtr, size_t originalSize, size_t newSize) {
+    if (fallbacks != nullptr) ++(*fallbacks);
+    return rapidjson::CrtAllocator().Realloc(originalPtr, originalSize, newSize);
+  }
+  static void Free(void* ptr) { rapidjson::CrtAllocator::Free(ptr); }
+};
+
+std::string_view viewOrEmpty(const char* text) {
+  return text != nullptr ? std::string_view(text) : std::string_view{};
+}
+
+bool validName(std::string_view name) {
+  return !name.empty() && name.size() <= EventStream::kMaxName;
+}
+
+bool validPayload(std::string_view payload) {
+  return payload.empty() ||
+         (payload.size() <= EventStream::kMaxPayload && EventStream::validateJson(payload));
 }
 
 }  // namespace
@@ -690,56 +710,118 @@ EventStream::EventStream()
     : StreamBase(RecordableTypeId::EventRecordableClass, "ml2rec/events", "events", kMonotonic) {
   setTag("timestamp_meaning", "the event's own time, as the app gave it, or when it was written");
   addLayout(Record::Type::DATA, data_);
+  data_.name.stagedValue().reserve(kMaxName);
+  data_.payloadJson.stagedValue().reserve(kMaxPayload);
+  open_.reserve(64);
+}
+
+bool EventStream::validateJson(std::string_view text, uint64_t* outHeapFallbacks) {
+  if (outHeapFallbacks != nullptr) *outHeapFallbacks = 0;
+  // Stack-backed MemoryPoolAllocator avoids per-event heap allocation for typical payloads while
+  // still allowing RapidJSON's iterative parser to fall back to heap for deeply nested JSON.
+  alignas(8) char stackBuf[1024];
+  CountingCrtAllocator base{outHeapFallbacks};
+  rapidjson::MemoryPoolAllocator<CountingCrtAllocator> alloc(stackBuf, sizeof(stackBuf), 1024,
+                                                             &base);
+  rapidjson::GenericReader<rapidjson::UTF8<>, rapidjson::UTF8<>,
+                           rapidjson::MemoryPoolAllocator<CountingCrtAllocator>>
+      reader(&alloc, 512);
+  rapidjson::MemoryStream stream(text.data(), text.size());
+  rapidjson::BaseReaderHandler<> ignore;
+  return !reader.Parse<rapidjson::kParseIterativeFlag>(stream, ignore).IsError() &&
+         stream.Tell() == text.size();
 }
 
 int EventStream::mark(const char* name, const char* payload, int64_t tNs) {
+  const std::string_view nameView = viewOrEmpty(name);
+  const std::string_view payloadView = viewOrEmpty(payload);
+  if (!validName(nameView) || !validPayload(payloadView)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
   std::lock_guard<std::mutex> lock(mutex_);
-  return write(layout::EventKind::kMark, 0, name, payload, tNs);
+  return writeLocked(layout::EventKind::kMark, 0, nameView, payloadView, tNs);
 }
 
 int EventStream::beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId) {
+  const std::string_view nameView = viewOrEmpty(name);
+  const std::string_view payloadView = viewOrEmpty(payload);
+  if (!validName(nameView) || !validPayload(payloadView)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
   std::lock_guard<std::mutex> lock(mutex_);
-  const int status = write(layout::EventKind::kSpanBegin, nextId_, name, payload, tNs);
+  const int status = writeLocked(layout::EventKind::kSpanBegin, nextId_, nameView, payloadView, tNs);
   if (status == ML2REC_OK) {
-    open_[nextId_] = name;
+    OpenSpan* slot = nullptr;
+    if (openCount_ < open_.size()) {
+      for (OpenSpan& candidate : open_) {
+        if (!candidate.active) {
+          slot = &candidate;
+          break;
+        }
+      }
+    }
+    if (slot == nullptr) {
+      open_.emplace_back();
+      slot = &open_.back();
+    }
+    slot->id = nextId_;
+    slot->nameLen = static_cast<uint16_t>(nameView.size());
+    std::memcpy(slot->name, nameView.data(), nameView.size());
+    slot->active = true;
+    ++openCount_;
     *outId = nextId_++;
   }
   return status;
 }
 
 int EventStream::endSpan(int64_t id, const char* payload, int64_t tNs) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  const auto span = open_.find(id);
-  if (span == open_.end()) {
+  const std::string_view payloadView = viewOrEmpty(payload);
+  if (!validPayload(payloadView)) {
     return ML2REC_ERR_INVALID_ARG;
   }
-  const int status = write(layout::EventKind::kSpanEnd, id, span->second, payload, tNs);
+  std::lock_guard<std::mutex> lock(mutex_);
+  OpenSpan* slot = nullptr;
+  for (OpenSpan& candidate : open_) {
+    if (candidate.active && candidate.id == id) {
+      slot = &candidate;
+      break;
+    }
+  }
+  if (slot == nullptr) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  const std::string_view spanName(slot->name, slot->nameLen);
+  const int status = writeLocked(layout::EventKind::kSpanEnd, id, spanName, payloadView, tNs);
   if (status == ML2REC_OK) {
-    open_.erase(span);
+    slot->active = false;
+    --openCount_;
   }
   return status;
 }
 
 int EventStream::state(const char* name, const char* payload) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return write(layout::EventKind::kState, 0, name, payload, 0);
-}
-
-int EventStream::recorder(const char* name, const std::string& payload) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return write(layout::EventKind::kRecorder, 0, name, payload.c_str(), 0);
-}
-
-int EventStream::write(layout::EventKind kind, int64_t spanId, const std::string& name,
-                       const char* payload, int64_t tNs) {
-  const int64_t now = monotonicNs();
-  if (tNs == 0) tNs = now;
-  if (name.empty() || name.size() > kMaxName || tNs < now - kMaxOffsetNs ||
-      tNs > now + kMaxOffsetNs || beforeStart(tNs)) {
+  const std::string_view nameView = viewOrEmpty(name);
+  const std::string_view payloadView = viewOrEmpty(payload);
+  if (!validName(nameView) || !validPayload(payloadView)) {
     return ML2REC_ERR_INVALID_ARG;
   }
-  if (payload != nullptr && payload[0] != '\0' &&
-      (std::strlen(payload) > kMaxPayload || !isJson(payload))) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return writeLocked(layout::EventKind::kState, 0, nameView, payloadView, 0);
+}
+
+int EventStream::recorder(std::string_view name, std::string_view payload) {
+  if (!validName(name) || !validPayload(payload)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  return writeLocked(layout::EventKind::kRecorder, 0, name, payload, 0);
+}
+
+int EventStream::writeLocked(layout::EventKind kind, int64_t spanId, std::string_view name,
+                             std::string_view payload, int64_t tNs) {
+  const int64_t now = monotonicNs();
+  if (tNs == 0) tNs = now;
+  if (tNs < now - kMaxOffsetNs || tNs > now + kMaxOffsetNs || beforeStart(tNs)) {
     return ML2REC_ERR_INVALID_ARG;
   }
   counters_.framesIn++;
@@ -747,14 +829,15 @@ int EventStream::write(layout::EventKind kind, int64_t spanId, const std::string
   data_.writeTimestampNs.set(now);
   data_.kind.set(static_cast<uint8_t>(kind));
   data_.spanId.set(spanId);
-  data_.name.stage(name);
-  data_.payloadJson.stage(payload != nullptr ? payload : "");
-  if ((kind == layout::EventKind::kSpanBegin && open_.size() >= kMaxOpenSpans) ||
-      !backlog_->takeEventBytes(WriterBacklog::heldRecordBytes(vrs::DataSource(data_).getDataSize()))) {
+  data_.name.stagedValue().assign(name.data(), name.size());
+  data_.payloadJson.stagedValue().assign(payload.data(), payload.size());
+  const vrs::DataSource source(data_);
+  if ((kind == layout::EventKind::kSpanBegin && openCount_ >= kMaxOpenSpans) ||
+      !backlog_->takeEventBytes(WriterBacklog::heldRecordBytes(source.getDataSize()))) {
     counters_.framesDropped++;
     return ML2REC_ERR_FULL;
   }
-  writeData(tNs, data_);
+  writeDataSource(tNs, 1, layout::Event::kVersion, source);
   return ML2REC_OK;
 }
 

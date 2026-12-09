@@ -169,6 +169,26 @@ class StreamBase : public vrs::Recordable {
   // Whether the writer's backlog has room for a record of this stream.
   virtual bool mayWrite() const { return backlog_->smallMayWrite(); }
 
+  // Writes an already-constructed DataSource and counts it as written, or dropped if full.
+  void writeDataSource(int64_t tNs, uint64_t samples, uint32_t formatVersion,
+                       const vrs::DataSource& source) {
+    if (!mayWrite()) {
+      counters_.framesDropped += samples;
+      return;
+    }
+    createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, formatVersion, source);
+    backlog_->added(WriterBacklog::heldRecordBytes(source.getDataSize()));
+    if (periodNs_ > 0 && counters_.lastTNs > 0 && tNs - counters_.lastTNs > periodNs_ * 3 / 2) {
+      ++counters_.gaps;
+    }
+    counters_.framesWritten += samples;  // before the state: see updateHealth()
+    changeState(ML2REC_STREAM_WAITING, ML2REC_STREAM_RUNNING);
+    changeState(ML2REC_STREAM_LATE, ML2REC_STREAM_RUNNING);
+    changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
+    counters_.bytesWritten += source.getDataSize();
+    counters_.lastTNs = tNs;
+  }
+
   // Writes a data record of the layout, then the chunks, and counts it as written, or as dropped if
   // the backlog has no room.
   template <typename Layout, typename... Chunks>
@@ -183,17 +203,7 @@ class StreamBase : public vrs::Recordable {
       return;
     }
     const vrs::DataSource source(layout, chunks...);
-    createRecord(nsToSeconds(tNs), vrs::Record::Type::DATA, Layout::kVersion, source);
-    backlog_->added(WriterBacklog::heldRecordBytes(source.getDataSize()));
-    if (periodNs_ > 0 && counters_.lastTNs > 0 && tNs - counters_.lastTNs > periodNs_ * 3 / 2) {
-      ++counters_.gaps;
-    }
-    counters_.framesWritten += samples;  // before the state: see updateHealth()
-    changeState(ML2REC_STREAM_WAITING, ML2REC_STREAM_RUNNING);
-    changeState(ML2REC_STREAM_LATE, ML2REC_STREAM_RUNNING);
-    changeState(ML2REC_STREAM_LOST, ML2REC_STREAM_RUNNING);
-    counters_.bytesWritten += source.getDataSize();
-    counters_.lastTNs = tNs;
+    writeDataSource(tNs, samples, Layout::kVersion, source);
   }
 
   // A sensor sample taken before the session started would sort ahead of the configuration
