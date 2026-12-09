@@ -91,7 +91,7 @@ namespace Ml2Rec
             if (GazeArrived != null && r.TryGetLatestGaze(out GazeSample gaze) && gaze.TNs != lastGazeNs)
             {
                 lastGazeNs = gaze.TNs;
-                GazeArrived(gaze);
+                GazeArrived?.Invoke(gaze);
                 if (!ReferenceEquals(Recorder, r)) return;
             }
             if (r.IsRunning && Time.realtimeSinceStartupAsDouble >= nextCheck)
@@ -114,7 +114,7 @@ namespace Ml2Rec
             else if (now != alertedThermal)
             {
                 alertedThermal = now;
-                ThermalAlert(now);
+                ThermalAlert?.Invoke(now);
             }
         }
 
@@ -127,7 +127,7 @@ namespace Ml2Rec
                 if (!ReferenceEquals(Recorder, r) || !r.IsRunning) return;
                 StreamState before = states[i], now = r.GetStats(i).State;
                 states[i] = now;
-                if (now != before) StreamChanged(r.GetLabel(i), before, now);
+                if (now != before) StreamChanged?.Invoke(r.GetLabel(i), before, now);
             }
         }
 

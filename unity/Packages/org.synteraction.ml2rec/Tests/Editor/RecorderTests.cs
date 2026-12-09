@@ -1192,6 +1192,34 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void UnsubscribingStreamChangedInsideCallbackDoesNotThrow()
+        {
+            var fake = new FakeSession { Streams = 2, State = StreamState.Running };
+            Recorder recorder = Started(fake, root);
+            var go = new UnityEngine.GameObject("driver");
+            try
+            {
+                var driver = go.AddComponent<RecorderDriver>();
+                driver.Recorder = recorder;
+                int calls = 0;
+                Action<string, StreamState, StreamState> handler = null;
+                handler = (_, __, ___) =>
+                {
+                    ++calls;
+                    driver.StreamChanged -= handler;
+                };
+                driver.StreamChanged += handler;
+                Assert.DoesNotThrow(() => Call(driver, "Update"));
+                Assert.AreEqual(1, calls);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
         public unsafe void AllNativeInteropStructsMatchTheCoreOffsets()
         {
             static long Off(void* root, void* field) => (byte*)field - (byte*)root;
