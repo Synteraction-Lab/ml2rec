@@ -267,7 +267,6 @@ bool fixSps(const uint8_t* nal, size_t size, uint32_t width, uint32_t height,
 HevcFix fixHevcSps(const uint8_t* data, size_t size, uint32_t width, uint32_t height,
                    std::vector<uint8_t>& out) {
   out.clear();
-  out.reserve(size + 64);
   HevcFix result = HevcFix::kNoSps;
   size_t copied = 0;
   size_t i = 0;
@@ -288,18 +287,21 @@ HevcFix fixHevcSps(const uint8_t* data, size_t size, uint32_t width, uint32_t he
     }
     if (type == kNalSps) {
       std::vector<uint8_t> fixed;
-      if (fixSps(data + start, end - start, width, height, fixed)) {
-        out.insert(out.end(), data + copied, data + start);
-        out.insert(out.end(), fixed.begin(), fixed.end());
-        copied = end;
-        if (result == HevcFix::kNoSps) result = HevcFix::kFixed;
-      } else {
-        result = HevcFix::kUnsupported;
+      if (!fixSps(data + start, end - start, width, height, fixed)) {
+        out.clear();
+        return HevcFix::kUnsupported;
       }
+      if (result == HevcFix::kNoSps) {
+        out.reserve(size + 64);
+        result = HevcFix::kFixed;
+      }
+      out.insert(out.end(), data + copied, data + start);
+      out.insert(out.end(), fixed.begin(), fixed.end());
+      copied = end;
     }
     i = end;
   }
-  if (size > 0) {
+  if (result == HevcFix::kFixed) {
     out.insert(out.end(), data + copied, data + size);
   }
   return result;

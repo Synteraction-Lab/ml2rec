@@ -35,6 +35,7 @@ struct Options {
   bool syncRequestIgnored = false;  // asking for a keyframe does nothing, as a refused request
   bool cameraForbidsRuntimeCalls = false;  // counted in fake_xr::gForbiddenCalls; one camera only
   uint32_t frameBytes = 4096;
+  std::vector<uint8_t> keyframeParameterSets;  // Annex-B data put before every keyframe's picture
   bool readerOpenFails = false;  // the main camera's frame reader
   bool readerImagesFirst = false;  // the reader gets a frame before the CV camera's result of it
   int64_t readerCloseNs = 0;       // how long the frame reader takes to close

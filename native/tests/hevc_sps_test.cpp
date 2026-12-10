@@ -5,35 +5,14 @@
 #include <string>
 #include <vector>
 
+#include "hevc_samples.h"
 #include "hevc_sps.h"
 
 using ml2rec::fixHevcSps;
 using ml2rec::HevcFix;
+using namespace hevc_samples;
 
 namespace {
-
-// Parameter sets only, no picture data. ML2's encoder at 1440x1080, and libx265 at 640x480.
-const char* kMl2Vps = "40010c01ffff216000000300b000000300000300992c09";
-const char* kMl2Sps = "420101216000000300b00000030000030099a002e0801107cbb2e4908444b9948101010040";
-const char* kMl2SpsFixed =
-    "420101216000000300b00000030000030099a002e080110708cbb2e4908444b9958283028040";
-const char* kMl2Pps = "4401e0f7c0cc90";
-const char* kX265Sps =
-    "42010101600000030090000003000003005aa0050201e165959a4932b9a830303020000003002000000303c1";
-// kX265Sps-like, with video_signal_type_present_flag and vui_parameters_present_flag cleared.
-const char* kX265SpsNoSignalType = "42010101600000030090000003000003005aa0050201e165959a4932bc04a004";
-const char* kX265SpsNoVui = "42010101600000030090000003000003005aa0050201e165959a4932b405a004";
-
-std::vector<uint8_t> annexB(const std::vector<const char*>& nals) {
-  std::vector<uint8_t> out;
-  for (const char* hex : nals) {
-    out.insert(out.end(), {0, 0, 0, 1});
-    for (const char* p = hex; *p != 0; p += 2) {
-      out.push_back(static_cast<uint8_t>(std::stoi(std::string(p, 2), nullptr, 16)));
-    }
-  }
-  return out;
-}
 
 HevcFix fix(const std::vector<uint8_t>& in, std::vector<uint8_t>& out, uint32_t w = 1440,
             uint32_t h = 1080) {
@@ -90,12 +69,14 @@ TEST(HevcSps, FixesEverySpsAndKeepsTheRest) {
   EXPECT_TRUE(std::equal(slice.begin(), slice.end(), out.end() - slice.size()));
 }
 
+// Nothing is copied, nor any room reserved, for data the caller keeps as it is.
 TEST(HevcSps, LeavesOtherDataAlone) {
   for (const auto& nals : {std::vector<const char*>{kMl2Vps, kMl2Pps}, {"2601af12345678"}}) {
     const std::vector<uint8_t> in = annexB(nals);
     std::vector<uint8_t> out;
     EXPECT_EQ(fix(in, out), HevcFix::kNoSps);
-    EXPECT_EQ(out, in);
+    EXPECT_TRUE(out.empty());
+    EXPECT_EQ(out.capacity(), 0u);
   }
   std::vector<uint8_t> out;
   EXPECT_EQ(fixHevcSps(nullptr, 0, 1440, 1080, out), HevcFix::kNoSps);
@@ -103,18 +84,25 @@ TEST(HevcSps, LeavesOtherDataAlone) {
 }
 
 TEST(HevcSps, KeepsAnSpsItCannotFix) {
-  std::vector<uint8_t> out;
+  const auto expectUnsupported = [](const std::vector<uint8_t>& in, uint32_t w, uint32_t h) {
+    std::vector<uint8_t> out;
+    EXPECT_EQ(fix(in, out, w, h), HevcFix::kUnsupported) << w << "x" << h;
+    EXPECT_TRUE(out.empty());
+    EXPECT_EQ(out.capacity(), 0u);
+  };
   for (const char* sps : {kX265SpsNoSignalType, kX265SpsNoVui}) {
-    const std::vector<uint8_t> in = annexB({sps});
-    EXPECT_EQ(fix(in, out, 640, 480), HevcFix::kUnsupported);
-    EXPECT_EQ(out, in);
+    expectUnsupported(annexB({sps}), 640, 480);
   }
   // A picture larger than the coded size cannot be cropped to.
-  const std::vector<uint8_t> in = annexB({kMl2Sps});
-  EXPECT_EQ(fix(in, out, 1600, 1080), HevcFix::kUnsupported);
-  EXPECT_EQ(out, in);
-  EXPECT_EQ(fix(in, out, 1441, 1080), HevcFix::kUnsupported);  // an odd number of chroma columns
-  EXPECT_EQ(out, in);
+  expectUnsupported(annexB({kMl2Sps}), 1600, 1080);
+  expectUnsupported(annexB({kMl2Sps}), 1441, 1080);  // an odd number of chroma columns
+}
+
+TEST(HevcSps, OneSpsItCannotFixKeepsTheWholeData) {
+  const std::vector<uint8_t> in = annexB({kMl2Vps, kMl2Sps, kMl2Pps, kX265SpsNoVui, kMl2Pps});
+  std::vector<uint8_t> out = {1, 2, 3};
+  EXPECT_EQ(fix(in, out), HevcFix::kUnsupported);
+  EXPECT_TRUE(out.empty());
 }
 
 TEST(HevcSps, SurvivesTruncatedAndCorruptData) {

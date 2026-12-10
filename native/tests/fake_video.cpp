@@ -175,6 +175,10 @@ class FakeEncoder : public ml2rec::Encoder {
         data_.assign(opt.frameBytes, 0xab);
         const uint8_t nal[] = {0, 0, 0, 1, static_cast<uint8_t>((out.keyframe ? 32 : 1) << 1), 1};
         std::memcpy(data_.data(), nal, sizeof(nal));
+        if (out.keyframe) {
+          data_.insert(data_.begin(), opt.keyframeParameterSets.begin(),
+                       opt.keyframeParameterSets.end());
+        }
         out.data = data_.data();
         out.size = data_.size();
         ++gHeldOutputs;

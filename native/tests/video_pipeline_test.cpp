@@ -18,6 +18,7 @@
 #include "camera_rig.h"
 #include "fake_openxr.h"
 #include "fake_video.h"
+#include "hevc_samples.h"
 #include "manual_clock.h"
 #include "ml2rec/ml2rec.h"
 #include "test_config.h"
@@ -240,6 +241,71 @@ TEST_F(VideoPipeline, WritesAFrameWhenItComes) {
   }
   EXPECT_GE(stats(0).frames_written, 28u);
   stopWhileTimeGoesOn(clock);
+}
+
+// The first keyframe the encoder gives, as recorded, with these parameter sets before its picture.
+std::vector<uint8_t> recordedKeyframe(const std::vector<uint8_t>& parameterSets) {
+  struct FirstImage : vrs::RecordFormatStreamPlayer {
+    std::vector<uint8_t> bytes;
+    bool onImageRead(const vrs::CurrentRecord& r, size_t, const vrs::ContentBlock& cb) override {
+      std::vector<uint8_t> image(cb.getBlockSize());
+      if (r.reader->read(image.data(), image.size()) == 0 && bytes.empty()) bytes = image;
+      return true;
+    }
+  };
+  fake_video::Options options;
+  options.frameBytes = 16;
+  options.keyframeParameterSets = parameterSets;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  const std::string path =
+      ::testing::TempDir() + "ml2rec_pipeline_sps" + std::to_string(getpid()) + ".vrs";
+  ml2rec_session* s = nullptr;
+  EXPECT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+  EXPECT_EQ(test_config::Config().video(test_config::kCv, "camera2", 1440, 1080).apply(s),
+            ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(200);
+  std::atomic<bool> stopped{false};
+  std::thread stopper([&] {
+    EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
+    stopped = true;
+  });
+  while (!stopped) {
+    clock.advanceMs(1);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  stopper.join();
+  ml2rec_session_destroy(s);
+  FirstImage player;
+  vrs::RecordFileReader reader;
+  EXPECT_EQ(reader.openFile(path), 0);
+  for (auto id : reader.getStreams()) {
+    if (reader.getTag(id, "label") == test_config::kCv) reader.setStreamPlayer(id, &player);
+  }
+  reader.readAllRecords();
+  std::remove(path.c_str());
+  return player.bytes;
+}
+
+TEST_F(VideoPipeline, KeepsTheEncoderBytesUnlessAnSpsWasFixed) {
+  using namespace hevc_samples;
+  std::vector<uint8_t> picture(16, 0xab);
+  picture[0] = picture[1] = picture[2] = 0;
+  picture[3] = 1;
+  picture[4] = 32 << 1;
+  picture[5] = 1;
+  const auto withPicture = [&](std::vector<uint8_t> v) {
+    v.insert(v.end(), picture.begin(), picture.end());
+    return v;
+  };
+  EXPECT_EQ(recordedKeyframe(annexB({kMl2Vps, kMl2Sps, kMl2Pps})),
+            withPicture(annexB({kMl2Vps, kMl2SpsFixed, kMl2Pps})));
+  const std::vector<uint8_t> noSps = annexB({kMl2Vps, kMl2Pps});
+  EXPECT_EQ(recordedKeyframe(noSps), withPicture(noSps));
+  const std::vector<uint8_t> unsupported = annexB({kMl2Vps, kMl2Sps, kMl2Pps, kX265SpsNoVui});
+  EXPECT_EQ(recordedKeyframe(unsupported), withPicture(unsupported));
 }
 
 TEST_F(VideoPipeline, StopsWhileACameraIsOpening) {
