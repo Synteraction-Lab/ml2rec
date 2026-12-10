@@ -35,8 +35,14 @@ if [ -z "$BUILD_ID" ]; then
   echo "$LIB has no NT_GNU_BUILD_ID note" >&2
   exit 1
 fi
-ADDR=$("$LLVM_BIN/llvm-nm" -D --defined-only "$LIB" |
-  awk '$3 == "ml2rec_abi_version" { print $1 }')
+EXPORTS=$("$LLVM_BIN/llvm-nm" -D --defined-only "$LIB")
+LEAKED=$(printf '%s\n' "$EXPORTS" | awk 'NF && $3 !~ /^ml2rec_/')
+if [ -n "$LEAKED" ]; then
+  echo "$LIB exports unexpected symbols:" >&2
+  printf '%s\n' "$LEAKED" >&2
+  exit 1
+fi
+ADDR=$(printf '%s\n' "$EXPORTS" | awk '$3 == "ml2rec_abi_version" { print $1 }')
 if [ -z "$ADDR" ]; then
   echo "$LIB does not export ml2rec_abi_version" >&2
   exit 1
