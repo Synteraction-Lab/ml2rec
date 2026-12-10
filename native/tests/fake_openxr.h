@@ -262,13 +262,18 @@ inline XrResult XRAPI_CALL staticData(XrEyeTrackerML, const XrEyeTrackerStaticDa
 // The eyes' openness and pupils are not valid, while the gaze is.
 inline std::atomic<bool> gEyeDataInvalid{false};
 
+inline int64_t pinnedOrSample(const std::atomic<int64_t>& pinned) {
+  const int64_t t = pinned.load();
+  return t != 0 ? t : trackerSampleTime();
+}
+
 inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometricDataGetInfoML*,
                                      uint32_t cap, uint32_t* count, XrEyeTrackerGeometricDataML* d) {
   countCall();
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
-    d[i].time = gGeometricTime != 0 ? gGeometricTime.load() : trackerSampleTime();
+    d[i].time = pinnedOrSample(gGeometricTime);
     d[i].valid = gEyeDataInvalid ? XR_FALSE : XR_TRUE;
     d[i].eyeOpenness = 0.9f;
     d[i].eyeInSkullPosition = {0.1f, -0.1f};
@@ -282,7 +287,7 @@ inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetI
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
-    d[i].time = gPupilTime != 0 ? gPupilTime.load() : trackerSampleTime();
+    d[i].time = pinnedOrSample(gPupilTime);
     d[i].valid = gEyeDataInvalid ? XR_FALSE : XR_TRUE;
     d[i].pupilDiameter = 0.004f;
   }
@@ -306,7 +311,7 @@ inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehavi
 inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoML* info,
                                  XrEyeTrackerPosesML* out) {
   countCall();
-  XrTime sampleTime = gNoSampleTime ? 0 : gPoseTime != 0 ? gPoseTime.load() : trackerSampleTime();
+  XrTime sampleTime = gNoSampleTime ? 0 : pinnedOrSample(gPoseTime);
   // The call for every pose can give an older sample than the one for the gaze alone, just before it.
   if (gEveryThirdReadIsOld > 0 && (info->poseFlags & XR_EYE_TRACKER_POSE_LEFT_BIT_ML) != 0 &&
       ++gReads % 3 == 0) {
