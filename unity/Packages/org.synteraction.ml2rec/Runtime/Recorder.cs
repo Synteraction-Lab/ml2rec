@@ -71,8 +71,8 @@ namespace Ml2Rec
         bool destroyWhenStopped;
         // Leaf lock for sleep/fault end notifications, decoupled from leaseLock so per-frame Update never blocks on leases.
         readonly object endLock = new object();
-        volatile bool hasSleepEnd;
-        volatile bool hasFaultEnd;
+        bool hasSleepEnd;
+        bool hasFaultEnd;
         SleepEnd? sleepEnd;  // under endLock
         FaultEnd? faultEnd;  // under endLock
         volatile bool fileFailed;
@@ -424,7 +424,7 @@ namespace Ml2Rec
                     lock (endLock)
                     {
                         faultEnd = new FaultEnd(fault, closed);
-                        hasFaultEnd = true;
+                        Volatile.Write(ref hasFaultEnd, true);
                     }
                     Check(faultedSession, status, "stop after a fault");
                 });
@@ -565,7 +565,7 @@ namespace Ml2Rec
                 lock (endLock)
                 {
                     faultEnd = new FaultEnd("storage_low", closed);
-                    hasFaultEnd = true;
+                    Volatile.Write(ref hasFaultEnd, true);
                 }
                 if (status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
                 return;
@@ -576,7 +576,7 @@ namespace Ml2Rec
             lock (endLock)
             {
                 sleepEnd = new SleepEnd(asleepS, closed, resumed);
-                hasSleepEnd = true;
+                Volatile.Write(ref hasSleepEnd, true);
             }
             if (!resumed && status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
         }
@@ -645,37 +645,24 @@ namespace Ml2Rec
         }
 
         /// <summary>How a sleep ended the recording, once its file is closed; once. RecorderDriver raises EndedBySleep with it.</summary>
-        internal bool TakeSleepEnd(out SleepEnd end)
-        {
-            if (!hasSleepEnd)
-            {
-                end = default;
-                return false;
-            }
-            lock (endLock)
-            {
-                end = sleepEnd ?? default;
-                bool taken = sleepEnd.HasValue && !discarded;
-                sleepEnd = null;
-                hasSleepEnd = false;
-                return taken;
-            }
-        }
+        internal bool TakeSleepEnd(out SleepEnd end) => TakeEnd(ref hasSleepEnd, ref sleepEnd, out end);
 
         /// <summary>How a fault ended the recording, once its file is closed; once. RecorderDriver raises Faulted with it.</summary>
-        internal bool TakeFaultEnd(out FaultEnd end)
+        internal bool TakeFaultEnd(out FaultEnd end) => TakeEnd(ref hasFaultEnd, ref faultEnd, out end);
+
+        bool TakeEnd<T>(ref bool hasEnd, ref T? slot, out T end) where T : struct
         {
-            if (!hasFaultEnd)
+            if (!Volatile.Read(ref hasEnd))
             {
                 end = default;
                 return false;
             }
             lock (endLock)
             {
-                end = faultEnd ?? default;
-                bool taken = faultEnd.HasValue && !discarded;
-                faultEnd = null;
-                hasFaultEnd = false;
+                end = slot.GetValueOrDefault();
+                bool taken = slot.HasValue && !discarded;
+                slot = null;
+                Volatile.Write(ref hasEnd, false);
                 return taken;
             }
         }

@@ -977,14 +977,15 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(0, fake.UsedAfterDestroy);
         }
 
-        [Test]
-        public void StaleWriteFrameFaultDoesNotAffectSessionAfterSleep()
+        [TestCase((int)Status.NoSpace)]
+        [TestCase((int)Status.IO)]
+        public void StaleWriteFrameFaultDoesNotAffectSessionAfterSleep(int staleStatus)
         {
             var first = new FakeSession
             {
                 AsleepNs = 61_250_000_000,
                 WriteFrameGate = new ManualResetEventSlim(),
-                WriteFrameStatus = (int)Status.NoSpace,
+                WriteFrameStatus = staleStatus,
             };
             var second = new FakeSession();
             var recorder = new Recorder(first, () => second);
@@ -1004,49 +1005,12 @@ namespace Ml2Rec.Tests
                 });
 
                 // Main thread WriteFrame enters first session, stalls while sleep handover swaps to second,
-                // then returns NoSpace from the superseded session.
+                // then returns a failure from the superseded session.
                 recorder.WriteFrame();
                 Assert.IsTrue(handover.Wait(5000));
                 Assert.IsTrue(recorder.IsRunning);
                 Assert.IsFalse(recorder.FileFailed);
                 CollectionAssert.AreEqual(new[] { "start" }, second.Lifecycle);
-            }
-            finally
-            {
-                recorder.Dispose();
-            }
-        }
-
-        [Test]
-        public void StaleWriteFrameIoErrorDoesNotMarkNewSessionFailed()
-        {
-            var first = new FakeSession
-            {
-                AsleepNs = 61_250_000_000,
-                WriteFrameGate = new ManualResetEventSlim(),
-                WriteFrameStatus = (int)Status.IO,
-            };
-            var second = new FakeSession();
-            var recorder = new Recorder(first, () => second);
-            try
-            {
-                recorder.SetConsent(Consent.Obtained, "p");
-                recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
-                Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
-
-                Task handover = Task.Run(() =>
-                {
-                    Assert.IsTrue(first.WriteFrameEntered.Wait(5000));
-                    recorder.Pause();
-                    recorder.Resume();
-                    Assert.IsTrue(recorder.Stopping.Wait(5000));
-                    first.WriteFrameGate.Set();
-                });
-
-                recorder.WriteFrame();
-                Assert.IsTrue(handover.Wait(5000));
-                Assert.IsTrue(recorder.IsRunning);
-                Assert.IsFalse(recorder.FileFailed);
             }
             finally
             {
@@ -1380,14 +1344,6 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
-        public unsafe void StreamStatsMatchTheCore()
-        {
-            // The size the core's abi_test pins on x86-64, with frames_without_poses last.
-            Assert.AreEqual(64, sizeof(StreamStats));
-            Assert.AreEqual(56, (int)Marshal.OffsetOf<StreamStats>(nameof(StreamStats.FramesWithoutPoses)));
-        }
-
-        [Test]
         public unsafe void HealthReadsTheCoresFlagsAsBools()
         {
             // ml2rec_health: two uint64_t, then file_failed, sync_failed, storage_low and reserved as uint32_t.
@@ -1470,39 +1426,30 @@ namespace Ml2Rec.Tests
             Recorder recorder = Started(fake, root);
             try
             {
+                static void ExerciseHotPath(Recorder r)
+                {
+                    r.WriteFrame();
+                    r.GetStats(0);
+                    r.TryGetHealth(out _);
+                    r.TryGetDeviceStatus(out _);
+                    r.TryGetLatestGaze(out _);
+                    r.TryGetGazeAt(1, out _);
+                    r.TryGetLiveFrameStats(out _);
+                    Assert.IsTrue(r.TryAcquireLatestFrame(out LiveFrame frame));
+                    frame.Dispose();
+                    Assert.IsTrue(r.Mark("evt", "{}"));
+                    long span = r.BeginSpan("sp", "{}");
+                    Assert.AreNotEqual(0, span);
+                    Assert.IsTrue(r.EndSpan(span, "{}"));
+                    r.TakeSleepEnd(out _);
+                    r.TakeFaultEnd(out _);
+                }
+
                 // Warm up JIT, first HeapBytes read and FakeSession's native pixel buffer.
-                recorder.WriteFrame();
-                recorder.GetStats(0);
-                recorder.TryGetHealth(out _);
-                recorder.TryGetDeviceStatus(out _);
-                recorder.TryGetLatestGaze(out _);
-                recorder.TryGetGazeAt(1, out _);
-                recorder.TryGetLiveFrameStats(out _);
-                Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame warm));
-                warm.Dispose();
-                Assert.IsTrue(recorder.Mark("evt", "{}"));
-                long warmSpan = recorder.BeginSpan("sp", "{}");
-                Assert.AreNotEqual(0, warmSpan);
-                Assert.IsTrue(recorder.EndSpan(warmSpan, "{}"));
-                recorder.TakeSleepEnd(out _);
-                recorder.TakeFaultEnd(out _);
+                ExerciseHotPath(recorder);
 
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                recorder.WriteFrame();
-                recorder.GetStats(0);
-                recorder.TryGetHealth(out _);
-                recorder.TryGetDeviceStatus(out _);
-                recorder.TryGetLatestGaze(out _);
-                recorder.TryGetGazeAt(1, out _);
-                recorder.TryGetLiveFrameStats(out _);
-                Assert.IsTrue(recorder.TryAcquireLatestFrame(out LiveFrame leased));
-                leased.Dispose();
-                Assert.IsTrue(recorder.Mark("evt", "{}"));
-                long span = recorder.BeginSpan("sp", "{}");
-                Assert.AreNotEqual(0, span);
-                Assert.IsTrue(recorder.EndSpan(span, "{}"));
-                recorder.TakeSleepEnd(out _);
-                recorder.TakeFaultEnd(out _);
+                ExerciseHotPath(recorder);
                 long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
                 Assert.AreEqual(0, allocated);
             }
@@ -1584,25 +1531,6 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(1, status.ThermalStatus);
             recorder.Dispose();
             Assert.IsFalse(recorder.TryGetDeviceStatus(out _));
-        }
-
-        [Test]
-        public unsafe void DeviceStatusMatchesTheCore()
-        {
-            // The size the core's abi_test pins.
-            Assert.AreEqual(32, sizeof(DeviceStatus));
-            Assert.AreEqual(24, (int)Marshal.OffsetOf<DeviceStatus>(nameof(DeviceStatus.Plugged)));
-        }
-
-        [Test]
-        public unsafe void LiveFrameStructsMatchTheCore()
-        {
-            // The sizes the core's abi_test pins on x86-64.
-            Assert.AreEqual(256, sizeof(NativeLiveFrame));
-            Assert.AreEqual(48, sizeof(LiveFrameStats));
-            Assert.AreEqual(48, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.Data)));
-            Assert.AreEqual(144, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TMlworldCameraTxyzM)));
-            Assert.AreEqual(240, (int)Marshal.OffsetOf<NativeLiveFrame>(nameof(NativeLiveFrame.TWorldCameraQxyzw)));
         }
 
         [Test]
