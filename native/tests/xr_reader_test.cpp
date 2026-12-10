@@ -83,6 +83,67 @@ TEST(XrReader, SkipsTimeConversionsForRepeatedGazeBehavior) {
   EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 4);
 }
 
+TEST(XrReader, ConvertsATimeTheEyeReadSharesOnce) {
+  fake_xr::install();
+  XrReader& xr = XrReader::get();
+  const int64_t t = 7000000000LL;
+  fake_xr::gPoseTime = t + fake_xr::kXrOffsetNs;
+  fake_xr::gGeometricTime = t + fake_xr::kXrOffsetNs;
+  fake_xr::gPupilTime = t + fake_xr::kXrOffsetNs;
+  XrEyeSample eye;
+  ASSERT_TRUE(
+      xr.readEye(xr.generation(), xr.monotonicNsToXrTime(ml2rec_clock_monotonic_ns()), &eye));
+  EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 1);
+  for (const XrPoseSample* p : {&eye.gaze, &eye.left, &eye.right, &eye.fixation}) {
+    EXPECT_EQ(p->tNs, t);
+  }
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_EQ(eye.geometricTNs[i], t);
+    EXPECT_EQ(eye.pupilTNs[i], t);
+  }
+  fake_xr::install();
+}
+
+TEST(XrReader, ConvertsEveryDistinctTimeOfAnEyeRead) {
+  fake_xr::install();
+  XrReader& xr = XrReader::get();
+  const int64_t t = 7000000000LL;
+  fake_xr::gPoseTime = t + fake_xr::kXrOffsetNs;
+  fake_xr::gGeometricTime = t + 1000 + fake_xr::kXrOffsetNs;
+  fake_xr::gPupilTime = t + 2000 + fake_xr::kXrOffsetNs;
+  XrEyeSample eye;
+  ASSERT_TRUE(
+      xr.readEye(xr.generation(), xr.monotonicNsToXrTime(ml2rec_clock_monotonic_ns()), &eye));
+  EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 3);
+  EXPECT_EQ(eye.gaze.tNs, t);
+  EXPECT_EQ(eye.fixation.tNs, t);
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_EQ(eye.geometricTNs[i], t + 1000);
+    EXPECT_EQ(eye.pupilTNs[i], t + 2000);
+  }
+  fake_xr::install();
+}
+
+TEST(XrReader, RetriesAFailedEyeTimeConversion) {
+  fake_xr::install();
+  XrReader& xr = XrReader::get();
+  const int64_t t = 7000000000LL;
+  fake_xr::gPoseTime = t + fake_xr::kXrOffsetNs;
+  fake_xr::gGeometricTime = t + fake_xr::kXrOffsetNs;
+  fake_xr::gPupilTime = t + fake_xr::kXrOffsetNs;
+  const int64_t now = xr.monotonicNsToXrTime(ml2rec_clock_monotonic_ns());
+  fake_xr::gTimeToTimespecFailures = 1;
+  XrEyeSample eye;
+  ASSERT_TRUE(xr.readEye(xr.generation(), now, &eye));
+  EXPECT_EQ(fake_xr::gTimeToTimespecCalls.load(), 2);
+  EXPECT_EQ(eye.gaze.tNs, 0);
+  EXPECT_EQ(eye.left.tNs, t);
+  EXPECT_EQ(eye.fixation.tNs, t);
+  EXPECT_EQ(eye.geometricTNs[1], t);
+  EXPECT_EQ(eye.pupilTNs[1], t);
+  fake_xr::install();
+}
+
 TEST(XrReader, RefreshesCachedOffsetOnReverseConversion) {
   struct RestoreOffset {
     ~RestoreOffset() { fake_xr::gXrOffsetNs = fake_xr::kXrOffsetNs; }

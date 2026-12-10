@@ -52,6 +52,10 @@ inline std::atomic<int> gEveryThirdReadIsOld{0};
 inline std::atomic<int> gEveryThirdBehaviorIsOld{0};
 inline std::atomic<int> gReads{0};
 inline std::atomic<int> gBehaviorReads{0};
+// When not 0, the times the tracker gives its poses, both eyes' geometric data and both pupils.
+inline std::atomic<int64_t> gPoseTime{0};
+inline std::atomic<int64_t> gGeometricTime{0};
+inline std::atomic<int64_t> gPupilTime{0};
 constexpr uintptr_t kViewSpace = 0x51;
 constexpr uintptr_t kUnboundedSpace = 0x52;
 constexpr uintptr_t kLocalSpace = 0x53;
@@ -200,10 +204,16 @@ inline XrResult XRAPI_CALL locateSpace(XrSpace space, XrSpace base, XrTime t,
 
 inline std::atomic<int> gTimeToTimespecCalls{0};
 inline std::atomic<bool> gTimeToTimespecFails{false};
+// The next conversions fail, this many of them.
+inline std::atomic<int> gTimeToTimespecFailures{0};
 inline XrResult XRAPI_CALL timeToTimespec(XrInstance, XrTime t, timespec* ts) {
   countCall();
   ++gTimeToTimespecCalls;
   if (gTimeToTimespecFails) return XR_ERROR_TIME_INVALID;
+  if (gTimeToTimespecFailures > 0) {
+    --gTimeToTimespecFailures;
+    return XR_ERROR_TIME_INVALID;
+  }
   const int64_t ns = t - gXrOffsetNs;
   ts->tv_sec = ns / 1000000000LL;
   ts->tv_nsec = ns % 1000000000LL;
@@ -258,7 +268,7 @@ inline XrResult XRAPI_CALL geometric(XrEyeTrackerML, const XrEyeTrackerGeometric
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
-    d[i].time = trackerSampleTime();
+    d[i].time = gGeometricTime != 0 ? gGeometricTime.load() : trackerSampleTime();
     d[i].valid = gEyeDataInvalid ? XR_FALSE : XR_TRUE;
     d[i].eyeOpenness = 0.9f;
     d[i].eyeInSkullPosition = {0.1f, -0.1f};
@@ -272,7 +282,7 @@ inline XrResult XRAPI_CALL pupil(XrEyeTrackerML, const XrEyeTrackerPupilDataGetI
   *count = 2;
   for (uint32_t i = 0; i < cap && i < 2; ++i) {
     d[i].eye = i == 0 ? XR_EYE_LEFT_ML : XR_EYE_RIGHT_ML;
-    d[i].time = trackerSampleTime();
+    d[i].time = gPupilTime != 0 ? gPupilTime.load() : trackerSampleTime();
     d[i].valid = gEyeDataInvalid ? XR_FALSE : XR_TRUE;
     d[i].pupilDiameter = 0.004f;
   }
@@ -296,7 +306,7 @@ inline XrResult XRAPI_CALL behavior(XrEyeTrackerML, const XrEyeTrackerGazeBehavi
 inline XrResult XRAPI_CALL poses(XrEyeTrackerML, const XrEyeTrackerPosesGetInfoML* info,
                                  XrEyeTrackerPosesML* out) {
   countCall();
-  XrTime sampleTime = gNoSampleTime ? 0 : trackerSampleTime();
+  XrTime sampleTime = gNoSampleTime ? 0 : gPoseTime != 0 ? gPoseTime.load() : trackerSampleTime();
   // The call for every pose can give an older sample than the one for the gaze alone, just before it.
   if (gEveryThirdReadIsOld > 0 && (info->poseFlags & XR_EYE_TRACKER_POSE_LEFT_BIT_ML) != 0 &&
       ++gReads % 3 == 0) {
@@ -485,6 +495,10 @@ inline void changeCalibration(XrEyeCalibrationStatusML calibration) {
 inline PFN_xrWaitFrame install() {
   gTimeToTimespecCalls = 0;
   gTimeToTimespecFails = false;
+  gTimeToTimespecFailures = 0;
+  gPoseTime = 0;
+  gGeometricTime = 0;
+  gPupilTime = 0;
   auto hooked = reinterpret_cast<PFN_xrGetInstanceProcAddr>(
       ml2rec_xr_hook_get_instance_proc_addr(reinterpret_cast<void*>(&getInstanceProcAddr)));
   PFN_xrVoidFunction wait = nullptr;

@@ -561,6 +561,22 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
     return false;
   }
   *out = XrEyeSample{};
+  // The poses, eyes and pupils of one tracker sample share its XrTime: convert each distinct time
+  // once per read. Only exact, successful conversions are reused; nothing outlives this call.
+  struct Converted {
+    int64_t xrTime;
+    int64_t monoNs;
+  };
+  Converted converted[4];
+  int convertedCount = 0;
+  const auto toMonotonic = [&](int64_t t) {
+    for (int i = 0; i < convertedCount; ++i) {
+      if (converted[i].xrTime == t) return converted[i].monoNs;
+    }
+    const int64_t monoNs = toMonotonicNs(t);
+    if (t > 0 && monoNs != 0 && convertedCount < 4) converted[convertedCount++] = {t, monoNs};
+    return monoNs;
+  };
 
   XrEyeTrackerPosesML poses;
   out->posesResult =
@@ -576,7 +592,7 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
       targets[i]->position = toVec(p.pose.position);
       targets[i]->orientation = toQuat(p.pose.orientation);
       targets[i]->xrTime = p.time;
-      targets[i]->tNs = toMonotonicNs(p.time);
+      targets[i]->tNs = toMonotonic(p.time);
       targets[i]->confidence = static_cast<uint8_t>(p.confidence);
     }
     if (x.worldSpace != XR_NULL_HANDLE) {
@@ -604,7 +620,7 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
       for (uint32_t i = 0; i < count && i < 2; ++i) {
         const int eye = geo[i].eye == XR_EYE_RIGHT_ML ? 1 : 0;
         out->geometricValid[eye] = geo[i].valid == XR_TRUE;
-        out->geometricTNs[eye] = toMonotonicNs(geo[i].time);
+        out->geometricTNs[eye] = toMonotonic(geo[i].time);
         out->openness[eye] = geo[i].eyeOpenness;
         out->eyeInSkull[eye][0] = geo[i].eyeInSkullPosition.x;
         out->eyeInSkull[eye][1] = geo[i].eyeInSkullPosition.y;
@@ -621,7 +637,7 @@ bool XrReader::readEye(uint64_t generation, int64_t xrTime, XrEyeSample* out) {
       for (uint32_t i = 0; i < count && i < 2; ++i) {
         const int eye = pupil[i].eye == XR_EYE_RIGHT_ML ? 1 : 0;
         out->pupilValid[eye] = pupil[i].valid == XR_TRUE;
-        out->pupilTNs[eye] = toMonotonicNs(pupil[i].time);
+        out->pupilTNs[eye] = toMonotonic(pupil[i].time);
         out->pupilDiameter[eye] = pupil[i].pupilDiameter;
       }
     }
