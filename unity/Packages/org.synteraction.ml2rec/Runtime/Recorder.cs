@@ -419,10 +419,7 @@ namespace Ml2Rec
                 RunStop(late =>
                 {
                     int status = AfterClose(faultedSession, faultedSession.Stop(), late);
-                    bool healthOk = faultedSession.GetHealth(out Health health) == (int)Status.Ok;
-                    bool failed = FileFailed || (healthOk && health.FileFailed);
-                    if (failed) FileFailed = true;
-                    bool closed = status == (int)Status.Ok && !failed;
+                    bool closed = ClosedCleanly(faultedSession, status, out Health _, propagateFailure: true);
                     TryWriteFolder(faultedSession, closed ? "ended_by_fault" : "failed", withStreams: true, fault: fault);
                     lock (endLock)
                     {
@@ -560,11 +557,22 @@ namespace Ml2Rec
         {
             INativeSession slept = active.Session;
             int status = AfterClose(slept, slept.StopAfterSleep(), late);
-            bool healthOk = slept.GetHealth(out Health health) == (int)Status.Ok;
-            bool failed = FileFailed || (healthOk && health.FileFailed);
-            bool closed = status == (int)Status.Ok && !failed;
+            bool closed = ClosedCleanly(slept, status, out Health health);
+            if (health.StorageLow)
+            {
+                if (health.FileFailed) FileFailed = true;
+                TryWriteFolder(slept, closed ? "ended_by_fault" : "failed", withStreams: true, fault: "storage_low");
+                lock (endLock)
+                {
+                    faultEnd = new FaultEnd("storage_low", closed);
+                    hasFaultEnd = true;
+                }
+                if (status != 0) throw new InvalidOperationException($"ml2rec stop after a sleep: {(Status)status} {slept.LastError()}");
+                return;
+            }
             TryWriteFolder(slept, closed ? "ended_by_sleep" : "failed", withStreams: true, asleepS: asleepS);
             bool resumed = resumeAfterSleep && GoOn(late);
+            if (!resumed && ReferenceEquals(active.Session, slept) && health.FileFailed) FileFailed = true;
             lock (endLock)
             {
                 sleepEnd = new SleepEnd(asleepS, closed, resumed);
@@ -623,9 +631,11 @@ namespace Ml2Rec
             }
             if (goOn) return true;
             int stopped = AfterClose(session, session.Stop(), late);
-            bool healthOk = session.GetHealth(out Health health) == (int)Status.Ok;
-            bool failed = FileFailed || (healthOk && health.FileFailed);
-            TryWriteFolder(session, stopped == (int)Status.Ok && !failed ? "complete" : "failed", withStreams: true);
+            bool stoppedClosed = ClosedCleanly(session, stopped, out Health stoppedHealth, propagateFailure: true);
+            if (stoppedHealth.StorageLow)
+                TryWriteFolder(session, stoppedClosed ? "ended_by_fault" : "failed", withStreams: true, fault: "storage_low");
+            else
+                TryWriteFolder(session, stoppedClosed ? "complete" : "failed", withStreams: true);
             return false;
         }
 
@@ -984,14 +994,19 @@ namespace Ml2Rec
             return RunStop(late => Ended(current, late));
         }
 
+        bool ClosedCleanly(INativeSession session, int status, out Health health, bool propagateFailure = false)
+        {
+            if (session.GetHealth(out health) != (int)Status.Ok) health = default;
+            bool failed = FileFailed || health.FileFailed;
+            if (propagateFailure && failed) FileFailed = true;
+            return status == (int)Status.Ok && !failed;
+        }
+
         void Ended(INativeSession session, TaskCompletionSource<bool> late)
         {
             int status = AfterClose(session, session.Stop(), late);
-            bool healthOk = session.GetHealth(out Health health) == (int)Status.Ok;
-            bool failed = FileFailed || (healthOk && health.FileFailed);
-            if (failed) FileFailed = true;
-            bool closed = status == (int)Status.Ok && !failed;
-            if (healthOk && health.StorageLow)
+            bool closed = ClosedCleanly(session, status, out Health health, propagateFailure: true);
+            if (health.StorageLow)
                 TryWriteFolder(session, closed ? "ended_by_fault" : "failed", withStreams: true, fault: "storage_low");
             else
                 TryWriteFolder(session, closed ? "complete" : "failed", withStreams: true);

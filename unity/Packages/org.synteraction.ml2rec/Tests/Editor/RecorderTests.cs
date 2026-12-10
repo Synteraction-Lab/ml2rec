@@ -1076,6 +1076,66 @@ namespace Ml2Rec.Tests
         }
 
         [Test]
+        public void SleepHandoverReconcilesNativeStorageLowAndDoesNotResume()
+        {
+            var first = new FakeSession { AsleepNs = 61_250_000_000 };
+            Health h = default;
+            h.StorageLow = true;
+            first.HealthValue = h;
+            var second = new FakeSession();
+            var recorder = new Recorder(first, () => second);
+            recorder.SetConsent(Consent.Obtained, "p");
+            recorder.Configure(new RecordingConfig().Enable(Streams.HeadPose).ResumeAfterSleep().Resolve());
+            Assert.AreEqual(Status.Ok, recorder.StartSession(root, "x"));
+            try
+            {
+                recorder.Pause();
+                recorder.Resume();
+                Assert.IsTrue(recorder.Stopping.Wait(5000));
+                Assert.IsFalse(recorder.IsRunning);
+                Assert.IsFalse(recorder.TakeSleepEnd(out _));
+                Assert.IsTrue(recorder.TakeFaultEnd(out FaultEnd fault));
+                Assert.AreEqual("storage_low", fault.Reason);
+                Assert.IsTrue(fault.Closed);
+                CollectionAssert.IsEmpty(second.Lifecycle);
+                JObject info = Sidecar(recorder.FolderPath);
+                Assert.AreEqual("ended_by_fault", (string)info["status"]);
+                Assert.AreEqual(1, ((JArray)info["recordings"]).Count);
+                Assert.AreEqual("storage_low", (string)info["recordings"][0]["fault"]);
+            }
+            finally
+            {
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
+        public void SleepHandoverWithoutResumeLatchesFileFailedFromHealth()
+        {
+            var fake = new FakeSession { AsleepNs = 61_250_000_000 };
+            Health h = default;
+            h.FileFailed = true;
+            fake.HealthValue = h;
+            Recorder recorder = Started(fake, root);
+            try
+            {
+                recorder.Pause();
+                recorder.Resume();
+                Assert.IsTrue(recorder.Stopping.Wait(5000));
+                Assert.IsTrue(recorder.FileFailed);
+                Assert.IsTrue(recorder.TakeSleepEnd(out SleepEnd end));
+                Assert.IsFalse(end.Closed);
+                Assert.IsFalse(end.Resumed);
+                JObject info = Sidecar(recorder.FolderPath);
+                Assert.AreEqual("failed", (string)info["status"]);
+            }
+            finally
+            {
+                recorder.Dispose();
+            }
+        }
+
+        [Test]
         public void EndPollingDoesNotBlockWhileAcquireLiveFrameHoldsLeaseLock()
         {
             var fake = new FakeSession
