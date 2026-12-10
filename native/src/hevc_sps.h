@@ -18,8 +18,8 @@ enum class HevcFix {
 //    a conformance window, so players show the padding;
 //  - the colours are full range BT.601, as the camera's are. The encoder says limited range and
 //    leaves the standard unspecified, whatever it is asked for.
-// `out` is filled only when it returns kFixed. Otherwise it is left empty, and nothing is reserved
-// or copied: the caller keeps `data` as it is.
+// `out` is filled only when it returns kFixed; otherwise it is left empty (nothing is reserved
+// or copied when no SPS is rewritten), and the caller keeps `data` as it is.
 HevcFix fixHevcSps(const uint8_t* data, size_t size, uint32_t width, uint32_t height,
                    std::vector<uint8_t>& out);
 

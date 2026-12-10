@@ -32,14 +32,15 @@ constexpr int kPerVideo = 2;
 
 class VideoPipeline : public ::testing::Test {
  protected:
-  void create(int videos, const std::string& source = "camera2", uint32_t xrStreams = 0) {
+  void create(int videos, const std::string& source = "camera2", uint32_t xrStreams = 0,
+              uint32_t width = 64, uint32_t height = 64) {
     path_ = ::testing::TempDir() + "ml2rec_pipeline" + std::to_string(getpid()) + ".vrs";
     ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
     test_config::Config config;
     config.xr(xrStreams);
     if (withEvents_) config.stream("events");
     for (const char* name : {test_config::kCv, test_config::kMr}) {
-      if (videos-- > 0) config.video(name, source);
+      if (videos-- > 0) config.video(name, source, width, height);
     }
     ASSERT_EQ(config.apply(s_), ML2REC_OK);
   }
@@ -145,6 +146,39 @@ class VideoPipeline : public ::testing::Test {
     ml2rec_session_destroy(s_);
     s_ = nullptr;
   }
+
+  // The first keyframe the encoder gives, as recorded, with these parameter sets before its picture.
+  std::vector<uint8_t> recordedKeyframe(const std::vector<uint8_t>& parameterSets) {
+    struct FirstImage : vrs::RecordFormatStreamPlayer {
+      std::vector<uint8_t> bytes;
+      bool onImageRead(const vrs::CurrentRecord& r, size_t, const vrs::ContentBlock& cb) override {
+        if (!bytes.empty()) return true;
+        std::vector<uint8_t> image(cb.getBlockSize());
+        if (r.reader->read(image.data(), image.size()) == 0) bytes = std::move(image);
+        return true;
+      }
+    };
+    fake_video::Options options;
+    options.frameBytes = 16;
+    options.keyframeParameterSets = parameterSets;
+    fake_video::Install fakes(options);
+    ml2rec::ManualClock clock;
+    create(1, "camera2", 0, 1440, 1080);
+    start();
+    clock.waitForSleepers(kHousekeeping + kPerVideo);
+    clock.advanceMs(200);
+    stopWhileTimeGoesOn(clock);
+    destroy();
+    FirstImage player;
+    vrs::RecordFileReader reader;
+    EXPECT_EQ(reader.openFile(path_), 0);
+    for (auto id : reader.getStreams()) {
+      if (reader.getTag(id, "label") == test_config::kCv) reader.setStreamPlayer(id, &player);
+    }
+    reader.readAllRecords();
+    std::remove(path_.c_str());
+    return player.bytes;
+  }
   void TearDown() override {
     if (s_ != nullptr) destroy();
     std::remove(path_.c_str());
@@ -241,52 +275,6 @@ TEST_F(VideoPipeline, WritesAFrameWhenItComes) {
   }
   EXPECT_GE(stats(0).frames_written, 28u);
   stopWhileTimeGoesOn(clock);
-}
-
-// The first keyframe the encoder gives, as recorded, with these parameter sets before its picture.
-std::vector<uint8_t> recordedKeyframe(const std::vector<uint8_t>& parameterSets) {
-  struct FirstImage : vrs::RecordFormatStreamPlayer {
-    std::vector<uint8_t> bytes;
-    bool onImageRead(const vrs::CurrentRecord& r, size_t, const vrs::ContentBlock& cb) override {
-      std::vector<uint8_t> image(cb.getBlockSize());
-      if (r.reader->read(image.data(), image.size()) == 0 && bytes.empty()) bytes = image;
-      return true;
-    }
-  };
-  fake_video::Options options;
-  options.frameBytes = 16;
-  options.keyframeParameterSets = parameterSets;
-  fake_video::Install fakes(options);
-  ml2rec::ManualClock clock;
-  const std::string path =
-      ::testing::TempDir() + "ml2rec_pipeline_sps" + std::to_string(getpid()) + ".vrs";
-  ml2rec_session* s = nullptr;
-  EXPECT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-  EXPECT_EQ(test_config::Config().video(test_config::kCv, "camera2", 1440, 1080).apply(s),
-            ML2REC_OK);
-  EXPECT_EQ(ml2rec_session_start(s, path.c_str()), ML2REC_OK);
-  clock.waitForSleepers(kHousekeeping + kPerVideo);
-  clock.advanceMs(200);
-  std::atomic<bool> stopped{false};
-  std::thread stopper([&] {
-    EXPECT_EQ(ml2rec_session_stop(s), ML2REC_OK);
-    stopped = true;
-  });
-  while (!stopped) {
-    clock.advanceMs(1);
-    std::this_thread::sleep_for(std::chrono::microseconds(200));
-  }
-  stopper.join();
-  ml2rec_session_destroy(s);
-  FirstImage player;
-  vrs::RecordFileReader reader;
-  EXPECT_EQ(reader.openFile(path), 0);
-  for (auto id : reader.getStreams()) {
-    if (reader.getTag(id, "label") == test_config::kCv) reader.setStreamPlayer(id, &player);
-  }
-  reader.readAllRecords();
-  std::remove(path.c_str());
-  return player.bytes;
 }
 
 TEST_F(VideoPipeline, KeepsTheEncoderBytesUnlessAnSpsWasFixed) {

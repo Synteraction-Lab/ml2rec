@@ -69,7 +69,6 @@ TEST(HevcSps, FixesEverySpsAndKeepsTheRest) {
   EXPECT_TRUE(std::equal(slice.begin(), slice.end(), out.end() - slice.size()));
 }
 
-// Nothing is copied, nor any room reserved, for data the caller keeps as it is.
 TEST(HevcSps, LeavesOtherDataAlone) {
   for (const auto& nals : {std::vector<const char*>{kMl2Vps, kMl2Pps}, {"2601af12345678"}}) {
     const std::vector<uint8_t> in = annexB(nals);
