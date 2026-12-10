@@ -33,6 +33,8 @@ if(ANDROID)
   # The NDK toolchain's Release flags carry no -g; unity/build_native.sh archives the unstripped
   # library by build ID so simpleperf and llvm-symbolizer resolve file:line.
   add_compile_options(-g)
+  # Android links with -z now, so calls through the GOT need no lazy-binding PLT stubs.
+  add_compile_options(-fno-plt $<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>)
 endif()
 if(ANDROID AND ANDROID_ABI STREQUAL "x86_64")
   # ML2 is AMD Zen 2; the NDK default targets SSE4.2 only. Its dependencies build for it too.
