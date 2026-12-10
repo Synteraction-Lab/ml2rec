@@ -117,10 +117,10 @@ flamegraphs without Development-build overhead:
 
 1. **Build a temporary profileable Release APK.** Add `<profileable android:shell="true"/>` inside
    `<application>` during Gradle manifest generation (`ManifestPermissions.cs`), rebuild a Release
-   APK (`ProjectSetup.BuildApk`), and install it. Keep the unstripped
-   `native/build/android/libml2rec.so` (it already has `.debug_*` and `.symtab` matching the
-   stripped library's `NT_GNU_BUILD_ID`). Revert the manifest change and reinstall a normal Release
-   APK once profiling is done.
+   APK (`ProjectSetup.BuildApk`), and install it. `unity/build_native.sh` archives the unstripped
+   library, with DWARF `.debug_*` and `.symtab`, at `artifacts/symbols/<build-id>/libml2rec.so`,
+   keyed by the stripped library's `NT_GNU_BUILD_ID`. Revert the manifest change and reinstall a
+   normal Release APK once profiling is done.
 2. **Prepare the headset once:**
 
        adb push "$NDK/simpleperf/bin/android/x86_64/simpleperf" /data/local/tmp/simpleperf
@@ -139,11 +139,12 @@ flamegraphs without Development-build overhead:
 
 4. **Symbolize and render an HTML flamegraph.** Run from `artifacts/flamegraph/` so `binary_cache/`
    stays inside `artifacts/`. On Apple Silicon, point `HOST_NDK` at a host-arch NDK (such as r29)
-   because Unity's bundled NDK r23b only ships `darwin/x86_64/libsimpleperf_report.dylib`:
+   because Unity's bundled NDK r23b only ships `darwin/x86_64/libsimpleperf_report.dylib`. Pass the
+   archived symbols of the installed build as `-lib`:
 
        (cd artifacts/flamegraph && \
          python3 "$HOST_NDK/simpleperf/binary_cache_builder.py" -i perf.data \
-           -lib ../../native/build/android --disable_adb_root --ndk_path "$HOST_NDK" && \
+           -lib ../symbols/<build-id> --disable_adb_root --ndk_path "$HOST_NDK" && \
          python3 "$HOST_NDK/simpleperf/report_html.py" -i perf.data -o flamegraph.html \
            --add_source_code --source_dirs ../../native/src --binary_filter libml2rec.so \
            --ndk_path "$HOST_NDK" --no_browser)

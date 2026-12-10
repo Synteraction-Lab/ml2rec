@@ -29,6 +29,12 @@ if(ML2REC_SANITIZE)
   add_link_options(-fsanitize=${ML2REC_SANITIZE})
 endif()
 
+if(ANDROID)
+  # The NDK toolchain's Release flags carry no -g; unity/build_native.sh archives the unstripped
+  # library by build ID so simpleperf and llvm-symbolizer resolve file:line.
+  add_compile_options(-g)
+endif()
+
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
 include(VrsCore)
@@ -89,7 +95,7 @@ if(ANDROID)
   # Export only the C ABI.
   target_link_options(ml2rec PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map"
-    -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+    -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--build-id=sha1)
   set_target_properties(ml2rec PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map)
 endif()
 
