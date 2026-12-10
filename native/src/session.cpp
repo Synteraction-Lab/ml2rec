@@ -632,9 +632,7 @@ void Session::housekeeping() {
   int64_t dueNs = startNs + kTickNs;
   int64_t drainNs = startNs + kFrameDrainNs;
   while (true) {
-    const int64_t nextWakeNs = std::min(dueNs, drainNs);
-    const int64_t leftNs = nextWakeNs - monotonicNs();
-    if (leftNs > 0) wakeHousekeeping_.waitForNs(leftNs);
+    wakeHousekeeping_.waitUntilNs(std::min(dueNs, drainNs));
     wakeHousekeeping_.reset();  // the flags say why: a wake that comes after this is not lost
     if (stopHousekeeping_) break;
     if (pairsWanted_.exchange(false)) tickClocks();

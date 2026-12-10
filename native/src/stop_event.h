@@ -14,6 +14,9 @@ class StopEvent {
   void reset();
   // Waits until set() or for the time given, on the clock of monotonicNs(). Returns whether it was set.
   bool waitForNs(int64_t ns);
+  // Waits until set() or until the absolute deadline on the clock of monotonicNs(). Returns whether
+  // it was set.
+  bool waitUntilNs(int64_t deadlineNs);
 
  private:
   std::mutex mutex_;

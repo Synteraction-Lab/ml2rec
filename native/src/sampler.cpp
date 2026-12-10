@@ -1,6 +1,7 @@
 #include "sampler.h"
 
 #include <algorithm>
+#include <limits>
 
 #include "clock.h"
 #include "thread_guard.h"
@@ -46,7 +47,7 @@ void Sampler::stop() {
 
 void Sampler::run() {
   nameThread("ml2rec-sampler");
-  int64_t sleepNs = 0;
+  int64_t deadlineNs = 0;
   do {
     const SampleTime now = SampleTime::now();
     int64_t nextNs = now.tNs + kMaxSleepNs;
@@ -62,8 +63,12 @@ void Sampler::run() {
         nextNs = std::min(nextNs, entry.dueNs);
       }
     }
-    sleepNs = std::max(nextNs - monotonicNs(), kMinSleepNs);
-  } while (!stop_.waitForNs(sleepNs));
+    const int64_t nowNs = monotonicNs();
+    const int64_t minDeadlineNs = nowNs > std::numeric_limits<int64_t>::max() - kMinSleepNs
+                                      ? std::numeric_limits<int64_t>::max()
+                                      : nowNs + kMinSleepNs;
+    deadlineNs = std::max(nextNs, minDeadlineNs);
+  } while (!stop_.waitUntilNs(deadlineNs));
 }
 
 }  // namespace ml2rec

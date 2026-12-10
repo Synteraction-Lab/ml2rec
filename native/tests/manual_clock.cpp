@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -74,6 +75,42 @@ void waitOrAbort(std::unique_lock<std::mutex>& lock, const char* what, Predicate
   }
 }
 
+template <typename IsSet>
+bool waitRealNs(std::unique_lock<std::mutex>& lock, int64_t ns, IsSet isSet) {
+  // Clamp huge caller timeouts so steady_clock::now() + duration cannot overflow signed int64_t.
+  constexpr int64_t kMaxWaitNs = 3600LL * 1000000000LL;
+  const int64_t clamped = ns > kMaxWaitNs ? kMaxWaitNs : (ns < 0 ? 0 : ns);
+  state().changed.wait_for(lock, std::chrono::nanoseconds(clamped), isSet);
+  return isSet();
+}
+
+// Sleeps on the manual clock until the deadline, set() or the end of the ManualClock.
+template <typename IsSet>
+bool sleepUntil(std::unique_lock<std::mutex>& lock, const StopEvent* event, int64_t deadlineNs,
+                IsSet isSet) {
+  State& s = state();
+  Sleeper me;
+  me.event = event;
+  me.deadlineNs = deadlineNs;
+  s.sleepers.insert(&me);
+  gThisThread.setRunning(false);
+  s.changed.notify_all();
+  s.changed.wait(lock, [&] { return isSet() || me.awake || !s.manual; });
+  s.sleepers.erase(&me);
+  if (!me.awake) {
+    gThisThread.setRunning(true);
+  } else {
+    gThisThread.running = true;  // counted by whoever woke it
+  }
+  char name[64] = {};
+  pthread_getname_np(pthread_self(), name, sizeof(name));
+  if (!s.failing.empty() && s.failing == name) {
+    s.failing.clear();
+    throw std::runtime_error("a failure the test asked for");
+  }
+  return isSet();
+}
+
 }  // namespace
 
 int64_t monotonicNs() {
@@ -112,36 +149,29 @@ void StopEvent::reset() {
 bool StopEvent::waitForNs(int64_t ns) {
   State& s = state();
   std::unique_lock<std::mutex> lock(s.mutex);
+  const auto isSet = [this] { return set_; };
+  if (!s.manual) return waitRealNs(lock, ns, isSet);
+  if (set_) return true;
+  const int64_t deadlineNs = ns > std::numeric_limits<int64_t>::max() - s.nowNs
+                                 ? std::numeric_limits<int64_t>::max()
+                                 : s.nowNs + ns;
+  return sleepUntil(lock, this, deadlineNs, isSet);
+}
+
+bool StopEvent::waitUntilNs(int64_t deadlineNs) {
+  State& s = state();
+  std::unique_lock<std::mutex> lock(s.mutex);
+  const auto isSet = [this] { return set_; };
   if (!s.manual) {
-    // Clamp huge caller timeouts so steady_clock::now() + duration cannot overflow signed int64_t.
-    constexpr int64_t kMaxWaitNs = 3600LL * 1000000000LL;
-    const int64_t clamped = ns > kMaxWaitNs ? kMaxWaitNs : (ns < 0 ? 0 : ns);
-    s.changed.wait_for(lock, std::chrono::nanoseconds(clamped), [&] { return set_; });
-    return set_;
+    if (set_) return true;
+    if (deadlineNs <= 0) return false;
+    const int64_t remainingNs = deadlineNs - readClock(CLOCK_MONOTONIC);
+    if (remainingNs <= 0) return false;
+    return waitRealNs(lock, remainingNs, isSet);
   }
-  if (set_) {
-    return true;
-  }
-  Sleeper me;
-  me.event = this;
-  me.deadlineNs = s.nowNs + ns;
-  s.sleepers.insert(&me);
-  gThisThread.setRunning(false);
-  s.changed.notify_all();
-  s.changed.wait(lock, [&] { return set_ || me.awake || !s.manual; });
-  s.sleepers.erase(&me);
-  if (!me.awake) {
-    gThisThread.setRunning(true);
-  } else {
-    gThisThread.running = true;  // counted by whoever woke it
-  }
-  char name[64] = {};
-  pthread_getname_np(pthread_self(), name, sizeof(name));
-  if (!s.failing.empty() && s.failing == name) {
-    s.failing.clear();
-    throw std::runtime_error("a failure the test asked for");
-  }
-  return set_;
+  if (set_) return true;
+  if (deadlineNs <= s.nowNs) return false;
+  return sleepUntil(lock, this, deadlineNs, isSet);
 }
 
 ManualClock::ManualClock() {

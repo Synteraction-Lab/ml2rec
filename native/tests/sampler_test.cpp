@@ -83,6 +83,53 @@ TEST_F(SamplerTest, DoesNotSpinForATimeInThePast) {
   EXPECT_LE(past.calls().size(), 201u);
 }
 
+// Asks for the next point of a fixed grid, which is not a whole period after the wake.
+class OnAGrid : public Sampled {
+ public:
+  OnAGrid(int64_t originNs, int64_t periodNs) : originNs_(originNs), periodNs_(periodNs) {}
+  void sampleFailed() override {}
+  int64_t sample(const SampleTime& now) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    calls_.push_back(now.tNs);
+    return originNs_ + ((now.tNs - originNs_) / periodNs_ + 1) * periodNs_;
+  }
+  std::vector<int64_t> calls() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return calls_;
+  }
+
+ private:
+  const int64_t originNs_;
+  const int64_t periodNs_;
+  std::mutex mutex_;
+  std::vector<int64_t> calls_;
+};
+
+TEST_F(SamplerTest, WakesAtTheAbsoluteTimeAStreamAsksFor) {
+  const int64_t originNs = monotonicNs() + 1300000;
+  OnAGrid stream(originNs, 3000000);
+  sampler_.add(&stream);
+  sampler_.start();
+  clock_.waitForSleepers(1);
+  clock_.advanceMs(60);
+  sampler_.stop();
+  const std::vector<int64_t> calls = stream.calls();
+  ASSERT_EQ(calls.size(), 20u);
+  for (size_t i = 1; i < calls.size(); ++i) {
+    EXPECT_EQ((calls[i] - originNs) % 3000000, 0) << i;
+  }
+}
+
+TEST_F(SamplerTest, SleepsAtLeastHalfAMillisecondToCatchUp) {
+  Recorded past(-1000000000LL);
+  run({&past}, 100);
+  const std::vector<SampleTime> calls = past.calls();
+  ASSERT_EQ(calls.size(), 201u);
+  for (size_t i = 1; i < calls.size(); ++i) {
+    EXPECT_EQ(calls[i].tNs - calls[i - 1].tNs, 500000) << i;
+  }
+}
+
 TEST_F(SamplerTest, StartsAgainAfterAStop) {
   Recorded stream(4000000);
   run({&stream}, 40);
