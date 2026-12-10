@@ -570,11 +570,11 @@ UnityFrameStream::UnityFrameStream()
 }
 
 void UnityFrameStream::onFrame(const UnityFrame& frame) {
-  counters_.framesIn++;
+  counters_.framesIn.fetch_add(1, std::memory_order_relaxed);
   const QueuedFrame queued{frame.input, frame.tNs, frame.displayXrTime, frame.displayTNs,
                            frame.lastWriteFrameMs};
   if (!queue_.push(queued)) {
-    counters_.framesDropped++;
+    counters_.framesDropped.fetch_add(1, std::memory_order_relaxed);
   }
 }
 
@@ -582,7 +582,7 @@ void UnityFrameStream::drainQueued() {
   QueuedFrame queued;
   while (queue_.pop(&queued)) {
     if (beforeStart(queued.tNs)) {
-      counters_.framesDropped++;
+      counters_.framesDropped.fetch_add(1, std::memory_order_relaxed);
       continue;
     }
     const ml2rec_frame_input& in = queued.input;
@@ -731,14 +731,17 @@ bool EventStream::validateJson(std::string_view text, uint64_t* outHeapFallbacks
   return !reader.Parse<kFlags>(stream, ignore).IsError() && stream.Tell() == text.size();
 }
 
-int EventStream::mark(const char* name, const char* payload, int64_t tNs) {
-  const std::string_view nameView = viewOrEmpty(name);
-  const std::string_view payloadView = viewOrEmpty(payload);
-  if (!validName(nameView) || !validPayload(payloadView)) {
+int EventStream::writeEvent(layout::EventKind kind, std::string_view name, std::string_view payload,
+                            int64_t tNs) {
+  if (!validName(name) || !validPayload(payload)) {
     return ML2REC_ERR_INVALID_ARG;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  return writeLocked(layout::EventKind::kMark, 0, nameView, payloadView, tNs);
+  return writeLocked(kind, 0, name, payload, tNs);
+}
+
+int EventStream::mark(const char* name, const char* payload, int64_t tNs) {
+  return writeEvent(layout::EventKind::kMark, viewOrEmpty(name), viewOrEmpty(payload), tNs);
 }
 
 int EventStream::beginSpan(const char* name, const char* payload, int64_t tNs, int64_t* outId) {
@@ -803,21 +806,11 @@ int EventStream::endSpan(int64_t id, const char* payload, int64_t tNs) {
 }
 
 int EventStream::state(const char* name, const char* payload) {
-  const std::string_view nameView = viewOrEmpty(name);
-  const std::string_view payloadView = viewOrEmpty(payload);
-  if (!validName(nameView) || !validPayload(payloadView)) {
-    return ML2REC_ERR_INVALID_ARG;
-  }
-  std::lock_guard<std::mutex> lock(mutex_);
-  return writeLocked(layout::EventKind::kState, 0, nameView, payloadView, 0);
+  return writeEvent(layout::EventKind::kState, viewOrEmpty(name), viewOrEmpty(payload), 0);
 }
 
 int EventStream::recorder(std::string_view name, std::string_view payload) {
-  if (!validName(name) || !validPayload(payload)) {
-    return ML2REC_ERR_INVALID_ARG;
-  }
-  std::lock_guard<std::mutex> lock(mutex_);
-  return writeLocked(layout::EventKind::kRecorder, 0, name, payload, 0);
+  return writeEvent(layout::EventKind::kRecorder, name, payload, 0);
 }
 
 int EventStream::writeLocked(layout::EventKind kind, int64_t spanId, std::string_view name,
@@ -827,7 +820,7 @@ int EventStream::writeLocked(layout::EventKind kind, int64_t spanId, std::string
   if (tNs < now - kMaxOffsetNs || tNs > now + kMaxOffsetNs || beforeStart(tNs)) {
     return ML2REC_ERR_INVALID_ARG;
   }
-  counters_.framesIn++;
+  counters_.framesIn.fetch_add(1, std::memory_order_relaxed);
   data_.captureTimestampNs.set(tNs);
   data_.writeTimestampNs.set(now);
   data_.kind.set(static_cast<uint8_t>(kind));

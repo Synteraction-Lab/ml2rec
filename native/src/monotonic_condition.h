@@ -53,12 +53,7 @@ class MonotonicCondition {
   bool waitUntilNs(std::unique_lock<std::mutex>& lock, int64_t deadlineNs, Predicate predicate) {
     if (predicate()) return true;
     if (deadlineNs <= 0) return false;
-    while (!predicate()) {
-      if (!waitUntil(lock, deadlineNs)) {
-        return predicate();
-      }
-    }
-    return true;
+    return waitUntilLoop(lock, deadlineNs, predicate);
   }
 
   // Waits until the predicate holds or for the duration given. Returns the predicate.
@@ -69,10 +64,19 @@ class MonotonicCondition {
     const int64_t now = nowNs();
     const int64_t maxNs = std::numeric_limits<int64_t>::max();
     const int64_t endNs = (ns > maxNs - now) ? maxNs : now + ns;
-    return waitUntilNs(lock, endNs, predicate);
+    return waitUntilLoop(lock, endNs, predicate);
   }
 
  private:
+  template <typename Predicate>
+  bool waitUntilLoop(std::unique_lock<std::mutex>& lock, int64_t endNs, Predicate& predicate) {
+    do {
+      if (!waitUntil(lock, endNs)) {
+        return predicate();
+      }
+    } while (!predicate());
+    return true;
+  }
   static timespec toTimespec(int64_t ns) {
     if (ns <= 0) return {0, 0};
     return {static_cast<time_t>(ns / 1000000000LL), static_cast<long>(ns % 1000000000LL)};

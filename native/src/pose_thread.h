@@ -73,10 +73,8 @@ class PoseThread {
   };
   void run();
   void count(const FramePoses& poses);
-  bool useEventFd() const;
   void signalWake();
   void waitForRequest();
-  void drainWakeFd();
 
   std::function<void()> failed_;
   // About 530 ms of frames at 30 fps (270 ms at 60 fps): absorbs brief runtime lookup stalls.

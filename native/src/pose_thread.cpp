@@ -21,6 +21,15 @@ constexpr int64_t kIdleWaitNs = 20000000;
 #if defined(__linux__)
 // Bounded poll() watchdog timeout so an unexpected signal cannot stall wakeups indefinitely.
 constexpr int kPollWatchdogMs = 200;
+
+void drainEventFd(int fd) {
+  if (fd < 0) return;
+  uint64_t value = 0;
+  ssize_t rc = 0;
+  do {
+    rc = ::read(fd, &value, sizeof(value));
+  } while (rc < 0 && errno == EINTR);
+}
 #endif
 // How long the drain waits for a lookup under way: lookups took at most 5.1 ms on the desk.
 constexpr int64_t kTakeWaitNs = 10000000;
@@ -47,25 +56,6 @@ PoseThread::~PoseThread() {
 #endif
 }
 
-bool PoseThread::useEventFd() const {
-#if defined(__linux__)
-  return wakeFd_ >= 0;
-#else
-  return false;
-#endif
-}
-
-void PoseThread::drainWakeFd() {
-#if defined(__linux__)
-  if (wakeFd_ < 0) return;
-  uint64_t value = 0;
-  ssize_t rc = 0;
-  do {
-    rc = ::read(wakeFd_, &value, sizeof(value));
-  } while (rc < 0 && errno == EINTR);
-#endif
-}
-
 void PoseThread::signalWake() {
 #if defined(__linux__)
   if (wakeFd_ >= 0) {
@@ -79,7 +69,6 @@ void PoseThread::signalWake() {
   }
 #endif
   {
-    // Non-Linux hosts and Linux EMFILE degraded fallback.
     std::lock_guard<std::mutex> lock(wakeMutex_);
   }
   requested_.notifyOne();
@@ -90,7 +79,7 @@ void PoseThread::waitForRequest() {
   if (wakeFd_ >= 0) {
     // Drain the eventfd BEFORE the final queue/stopping check so a wake posted right after the
     // initial pop() is never swallowed before sleeping in poll().
-    drainWakeFd();
+    drainEventFd(wakeFd_);
     if (stopping_.load(std::memory_order_acquire) || !requests_.empty()) {
       return;
     }
@@ -98,7 +87,7 @@ void PoseThread::waitForRequest() {
     pfd.fd = wakeFd_;
     pfd.events = POLLIN;
     (void)::poll(&pfd, 1, kPollWatchdogMs);
-    drainWakeFd();
+    drainEventFd(wakeFd_);
     return;
   }
 #endif
@@ -117,7 +106,7 @@ void PoseThread::start() {
       LOGW("pose thread eventfd unavailable (errno=%d); using degraded mutex wake", errno);
     }
   }
-  drainWakeFd();
+  drainEventFd(wakeFd_);
 #endif
   // Drain stale requests and reset take state so a stopped PoseThread can be safely restarted.
   Request stale;
@@ -137,16 +126,8 @@ void PoseThread::start() {
 
 void PoseThread::stop() {
   closed_.store(true, std::memory_order_release);
-  if (useEventFd()) {
-    stopping_.store(true, std::memory_order_release);
-    signalWake();
-  } else {
-    {
-      std::lock_guard<std::mutex> lock(wakeMutex_);
-      stopping_.store(true, std::memory_order_release);
-    }
-    requested_.notifyOne();
-  }
+  stopping_.store(true, std::memory_order_release);
+  signalWake();
   {
     std::lock_guard<std::mutex> lock(mutex_);
   }
@@ -231,7 +212,7 @@ void PoseThread::run() {
         results_.push({r.ptsUs, poses});  // drops the oldest, which was never taken
       }
     }
-    looked_.notifyAll();
+    looked_.notifyOne();
   }
 }
 

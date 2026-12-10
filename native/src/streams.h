@@ -309,6 +309,8 @@ class EventStream : public StreamBase {
     char name[kMaxName]{};
   };
 
+  int writeEvent(layout::EventKind kind, std::string_view name, std::string_view payload,
+                 int64_t tNs);
   int writeLocked(layout::EventKind kind, int64_t spanId, std::string_view name,
                   std::string_view payload, int64_t tNs);
 

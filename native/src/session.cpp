@@ -639,13 +639,11 @@ void Session::housekeeping() {
     if (stopHousekeeping_) break;
     if (pairsWanted_.exchange(false)) tickClocks();
     const int64_t afterNs = monotonicNs();
-    if (afterNs >= drainNs) {
+    if (afterNs >= drainNs || afterNs >= dueNs) {
       drainFrameQueues();
       drainNs = afterNs + kFrameDrainNs;
     }
     if (afterNs < dueNs) continue;
-    drainFrameQueues();
-    drainNs = afterNs + kFrameDrainNs;
     if (state_ == State::kRunning) {  // streams that are stopping give no data, rightly
       for (auto& s : streams_) {
         s->updateRate(afterNs);
