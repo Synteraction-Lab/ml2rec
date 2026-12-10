@@ -2,7 +2,7 @@
 
 **Time-synced multimodal sensor recording and analysis tools for Magic Leap 2 — eye tracking, egocentric and MR video, spatial, IMU, audio, and interaction streams for HCI research.**
 
-![Status](https://img.shields.io/badge/status-v0.1.0-blue) ![Platform](https://img.shields.io/badge/platform-Magic%20Leap%202-blue) ![Unity](https://img.shields.io/badge/Unity-6000.0-black) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+![Status](https://img.shields.io/badge/status-v0.1.1-blue) ![Platform](https://img.shields.io/badge/platform-Magic%20Leap%202-blue) ![Unity](https://img.shields.io/badge/Unity-6000.0-black) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
 A research data recorder for Magic Leap 2. It captures ML2 sensor streams through the SDK, stamps every sample on one clock, and writes them to [VRS](https://github.com/facebookresearch/vrs) files.
 
@@ -10,14 +10,14 @@ ml2rec is inspired by Meta's [Project Aria](https://www.projectaria.com/). I was
 
 ml2rec refactors and expands my earlier internal ML2 capture code, part of my project at [Synteraction Lab](https://synteraction.org/), into a standalone project that is easier to maintain. Maintained by Zirui Xiao (<ziruixiao2-c@my.cityu.edu.hk>) — feel free to reach out or open an issue if you have any questions.
 
-**Status: v0.1.0.** Tested on Magic Leap 2 through 10-minute worn and 30-minute 4 GiB rollover runs ([results](docs/measurements/device-2026-12-05.md)).
+**Status: v0.1.1.** Tested on Magic Leap 2 through 10-minute worn and 30-minute 4 GiB rollover runs ([results](docs/measurements/device-2026-12-05.md)) plus `v0.1.1` A/B desk and `simpleperf` runs ([results](docs/measurements/desk-2026-12-10.md)).
 
 ## Features
 
 Made for HCI research: eye-tracking studies, mixed reality interaction, usability tests and egocentric datasets. 🚧 marks what is still in development.
 
 - **Time-synced at the sample level.** Every stream shares one nanosecond clock. Gaze is stamped when the eye tracker sampled it and video at the centre of each frame's exposure, and every frame stays paired with its own metadata. OpenXR's time is the monotonic clock exactly, and camera times convert to it within 2 µs for 99 % of frames (155 µs at worst). Gaze-to-video sync has a target of 5 ms or better (🚧 validation).
-- **High performance.** A native C++ core does the work, and pixels never enter C#. Recording two videos with gaze and head pose takes a median of 0.02 ms per frame on Unity's main thread, and the whole test app uses 0.38 cores (0.074 cores in ml2rec's own threads across 30 minutes).
+- **High performance.** A native C++ core does the work, and pixels never enter C#. Recording two videos with gaze and head pose takes a median of 0.01 ms per frame on Unity's main thread, and the whole test app uses 0.35–0.38 cores (0.074 cores in ml2rec's own threads across 30 minutes).
 - **Hardware-encoded video.** H.265 on the AMD encoder, up to 40 Mb/s per stream; it hits its target bitrate exactly from 4.7 to 40 Mb/s.
 - **The real world and the mixed reality view, together.** Record the clean camera image and what the wearer actually saw, with virtual content, at the same time.
 - **Gaze projection.** 3D gaze rays are recorded in the head and world frames, and every video frame carries its intrinsics, distortion and camera pose. Each frame also records the head's pose that links the camera to the gaze, and the Python tools project gaze onto the video (🚧 not yet verified on the headset).

@@ -242,7 +242,8 @@ typedef struct ml2rec_image_frame {
  * as in ml2rec_session_get_stats. Called on the camera's thread. Copies the frame into an encoder
  * input buffer and returns; if none is free the frame is dropped and counted. ERR_STATE for a video
  * stream with another source and when not recording, ERR_INVALID_ARG for a stream that is not a
- * video. */
+ * video or for a malformed frame (null/wrong dimensions/invalid plane layout or lengths, which is
+ * not counted in frames_in or frames_dropped). */
 ML2REC_API int32_t ml2rec_video_submit_frame(ml2rec_session* s, int32_t stream,
                                              const ml2rec_image_frame* frame);
 

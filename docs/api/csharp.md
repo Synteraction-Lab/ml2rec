@@ -67,7 +67,7 @@ recording. Its events come on the main thread, from the driver's `Update`.
 | `EndedBySleep(SleepEnd)` | A sleep of the headset ended the file, after the resume. `SleepEnd` has `AsleepS`, `Closed` (the file closed cleanly) and `Resumed` (the recording goes on in the next file). Without `Resumed` the recorder has stopped: dispose it. With it, span ids start again in the next file, so spans begun before cannot be ended there. |
 | `ThermalAlert(int)` | The headset is hot: Android's thermal status (read every 5 s) rose to 2, moderate, or above, or changed while there; 5 is an emergency, 6 a shutdown. The recording goes on. Checked once a second. |
 | `LowMemory()` | Android said memory is low. The recording goes on; the events stream has `low_memory`. |
-| `Faulted(FaultEnd)` | Free storage fell under 128 MiB, so the recording ended. The core stopped capture at once; the recorder stopped at the next frame and closed the file. `FaultEnd` has `Reason` (`storage_low`) and `Closed` (the file closed cleanly). `session.json` says `ended_by_fault`. Dispose the recorder. |
+| `Faulted(FaultEnd)` | Free storage fell under 128 MiB, so the recording ended. The core stopped capture at once; the recorder stopped at the next frame or during sleep hand-over (firing `Faulted` instead of `EndedBySleep`) and closed the file. `FaultEnd` has `Reason` (`storage_low`) and `Closed` (the file closed cleanly). `session.json` says `ended_by_fault`. Dispose the recorder. |
 
 ## Configuration
 

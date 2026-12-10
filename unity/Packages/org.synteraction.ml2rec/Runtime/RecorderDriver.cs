@@ -36,7 +36,8 @@ namespace Ml2Rec
 
         /// <summary>
         /// A fault ended the recording: free storage fell under 128 MiB. The core stopped capture at once; the
-        /// recorder has stopped, its file is closed, and session.json says "ended_by_fault". On the main thread.
+        /// recorder stopped on the next frame or during sleep hand-over (in place of EndedBySleep), its file is
+        /// closed, and session.json says "ended_by_fault". On the main thread.
         /// </summary>
         public event Action<FaultEnd> Faulted;
 
