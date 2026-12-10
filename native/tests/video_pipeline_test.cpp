@@ -617,10 +617,21 @@ TEST_F(VideoPipeline, AcceptsNothingOnceItStops) {
     start();
     std::atomic<bool> stopped{false};
     std::thread camera([&] {
+      std::vector<uint8_t> y(64 * 64, 0x80);
+      std::vector<uint8_t> uv(64 * 32, 0x80);
       int32_t status = ML2REC_OK;
       while (!stopped || status != ML2REC_ERR_STATE) {
         ml2rec_image_frame f{};
         f.width = f.height = 64;
+        f.pixel_format = ML2REC_PIXEL_NV12;
+        f.plane_data[0] = y.data();
+        f.plane_data[1] = uv.data();
+        f.plane_row_stride[0] = 64;
+        f.plane_row_stride[1] = 64;
+        f.plane_pixel_stride[0] = 1;
+        f.plane_pixel_stride[1] = 2;
+        f.plane_data_length[0] = static_cast<uint32_t>(y.size());
+        f.plane_data_length[1] = static_cast<uint32_t>(uv.size());
         f.raw_capture_time_ns = ml2rec_clock_monotonic_ns();
         status = ml2rec_video_submit_frame(s_, 0, &f);
         std::this_thread::sleep_for(std::chrono::microseconds(50));
@@ -650,6 +661,58 @@ TEST_F(VideoPipeline, AcceptsNothingOnceItStops) {
     EXPECT_EQ(before[0].frames_in, before[0].frames_written + before[0].frames_dropped);
     destroy();
   }
+}
+
+TEST_F(VideoPipeline, RejectsInvalidSubmittedFramesWithoutCountingDrops) {
+  fake_video::Install fakes;
+  fake_xr::install();
+  create(1, "buffer", test_config::kHeadPose);
+  start();
+
+  std::vector<uint8_t> y(64 * 64, 0x80);
+  std::vector<uint8_t> uv(64 * 32, 0x80);
+  auto validFrame = [&] {
+    ml2rec_image_frame f{};
+    f.width = f.height = 64;
+    f.pixel_format = ML2REC_PIXEL_NV12;
+    f.plane_data[0] = y.data();
+    f.plane_data[1] = uv.data();
+    f.plane_row_stride[0] = 64;
+    f.plane_row_stride[1] = 64;
+    f.plane_pixel_stride[0] = 1;
+    f.plane_pixel_stride[1] = 2;
+    f.plane_data_length[0] = static_cast<uint32_t>(y.size());
+    f.plane_data_length[1] = static_cast<uint32_t>(uv.size());
+    f.raw_capture_time_ns = ml2rec_clock_monotonic_ns();
+    return f;
+  };
+
+  ml2rec_image_frame nullPlanes{};
+  nullPlanes.width = nullPlanes.height = 64;
+  nullPlanes.pixel_format = ML2REC_PIXEL_NV12;
+  nullPlanes.raw_capture_time_ns = ml2rec_clock_monotonic_ns();
+  EXPECT_EQ(ml2rec_video_submit_frame(s_, 0, &nullPlanes), ML2REC_ERR_INVALID_ARG);
+
+  ml2rec_image_frame wrongSize = validFrame();
+  wrongSize.width = 32;
+  EXPECT_EQ(ml2rec_video_submit_frame(s_, 0, &wrongSize), ML2REC_ERR_INVALID_ARG);
+
+  ml2rec_image_frame truncated = validFrame();
+  truncated.plane_data_length[1] -= 1;
+  EXPECT_EQ(ml2rec_video_submit_frame(s_, 0, &truncated), ML2REC_ERR_INVALID_ARG);
+
+  const ml2rec_stream_stats beforeValid = stats(0);
+  EXPECT_EQ(beforeValid.frames_in, 0u);
+  EXPECT_EQ(beforeValid.frames_dropped, 0u);
+
+  const ml2rec_image_frame good = validFrame();
+  EXPECT_EQ(ml2rec_video_submit_frame(s_, 0, &good), ML2REC_OK);
+  EXPECT_EQ(ml2rec_session_stop(s_), ML2REC_OK);
+  const ml2rec_stream_stats afterStop = stats(0);
+  EXPECT_EQ(afterStop.frames_in, 1u);
+  EXPECT_EQ(afterStop.frames_written, 1u);
+  EXPECT_EQ(afterStop.frames_dropped, 0u);
+  destroy();
 }
 
 TEST_F(VideoPipeline, ACameraThatDoesNotOpenFails) {

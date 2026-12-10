@@ -8,9 +8,9 @@ namespace {
 
 bool isInterleavedYuv420(const ml2rec_image_frame& f) {
   return f.pixel_format == ML2REC_PIXEL_YUV_420_888 && f.plane_data[1] != nullptr &&
-         f.plane_data[2] != nullptr && f.plane_pixel_stride[1] == 2 &&
-         f.plane_pixel_stride[2] == 2 && f.plane_row_stride[1] == f.plane_row_stride[2] &&
-         f.plane_data[2] == f.plane_data[1] + 1;
+         f.plane_data[2] != nullptr && f.plane_data_length[1] > 0 && f.plane_data_length[2] > 0 &&
+         f.plane_pixel_stride[1] == 2 && f.plane_pixel_stride[2] == 2 &&
+         f.plane_row_stride[1] == f.plane_row_stride[2] && f.plane_data[2] == f.plane_data[1] + 1;
 }
 
 }  // namespace

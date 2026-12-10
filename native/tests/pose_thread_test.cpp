@@ -194,9 +194,20 @@ TEST_F(VideoPoses, TheCallersFramesGetTheirPosesElsewhere) {
   create("buffer");
   {
     fake_xr::ForbidCalls forbid;
+    std::vector<uint8_t> y(64 * 64, 0x80);
+    std::vector<uint8_t> uv(64 * 32, 0x80);
     for (int i = 0; i < 20; ++i) {
       ml2rec_image_frame f{};
       f.width = f.height = 64;
+      f.pixel_format = ML2REC_PIXEL_NV12;
+      f.plane_data[0] = y.data();
+      f.plane_data[1] = uv.data();
+      f.plane_row_stride[0] = 64;
+      f.plane_row_stride[1] = 64;
+      f.plane_pixel_stride[0] = 1;
+      f.plane_pixel_stride[1] = 2;
+      f.plane_data_length[0] = static_cast<uint32_t>(y.size());
+      f.plane_data_length[1] = static_cast<uint32_t>(uv.size());
       f.time_source = ML2REC_TIME_MLTIME;
       f.raw_capture_time_ns = ml2rec_clock_monotonic_ns() + fake_video::kMlTimeOffsetNs;
       EXPECT_EQ(ml2rec_video_submit_frame(s_, 0, &f), ML2REC_OK);

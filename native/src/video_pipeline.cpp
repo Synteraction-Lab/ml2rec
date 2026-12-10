@@ -10,6 +10,7 @@
 #include "hevc_sps.h"
 #include "logging.h"
 #include "ml_time.h"
+#include "nv12.h"
 #include "thread_guard.h"
 #include "thread_name.h"
 
@@ -255,10 +256,16 @@ void VideoPipeline::drain() {
 }
 
 int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
+  if (state_ != State::kRunning) {
+    return ML2REC_ERR_STATE;
+  }
+  if (f.width != cfg_.width || f.height != cfg_.height || !validNv12Input(f)) {
+    return ML2REC_ERR_INVALID_ARG;
+  }
   StreamCounters& c = stream_.counters();
-  c.framesIn++;
-  if (state_ != State::kRunning || encoderFailed_ || f.width != cfg_.width || f.height != cfg_.height) {
-    c.framesDropped++;
+  c.framesIn.fetch_add(1, std::memory_order_relaxed);
+  if (encoderFailed_) {
+    c.framesDropped.fetch_add(1, std::memory_order_relaxed);
     return ML2REC_ERR_STATE;
   }
   FrameMeta meta;
