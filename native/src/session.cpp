@@ -192,9 +192,7 @@ int Session::start(const std::string& path) {
     state_ = State::kStopped;
     stopStreams();
     finishStreams();
-    int ignoredStatus = 0;
-    bool ignoredSynced = false;
-    closeFileAndSync(&ignoredStatus, &ignoredSynced);
+    (void)closeFileAndSync();
     throw;
   }
 }
@@ -445,29 +443,23 @@ int Session::stop() { return end(layout::EndReason::kStopped); }
 
 int Session::stopAfterSleep() { return end(layout::EndReason::kSleep); }
 
-void Session::closeFileAndSync(int* outStatus, bool* outSynced) noexcept {
-  int status = -1;
-  bool synced = false;
+Session::CloseOutcome Session::closeFileAndSync() noexcept {
+  CloseOutcome outcome;
   try {
-    status = writer_.waitForFileClosed();
+    outcome.status = writer_.waitForFileClosed();
   } catch (const std::exception& e) {
     LOGW("waitForFileClosed failed with exception: %s", e.what());
-    status = -1;
   } catch (...) {
     LOGW("waitForFileClosed failed with unknown exception");
-    status = -1;
   }
   try {
-    synced = diskSync_.stop();
+    outcome.synced = diskSync_.stop();
   } catch (const std::exception& e) {
     LOGW("diskSync_.stop failed with exception: %s", e.what());
-    synced = false;
   } catch (...) {
     LOGW("diskSync_.stop failed with unknown exception");
-    synced = false;
   }
-  *outStatus = status;
-  *outSynced = synced;
+  return outcome;
 }
 
 void Session::joinCloseThread() {
@@ -487,12 +479,20 @@ int Session::end(layout::EndReason reason) {
     state_ = State::kStopped;
   }
   bool slotHandedToClose = false;
+  bool fileClosed = false;
   struct SlotGuard {
+    Session& session;
     bool& handed;
+    bool& closed;
     ~SlotGuard() {
-      if (!handed) releaseRecordingSlot();
+      if (!handed) {
+        if (!closed) {
+          (void)session.closeFileAndSync();
+        }
+        releaseRecordingSlot();
+      }
     }
-  } slotGuard{slotHandedToClose};
+  } slotGuard{*this, slotHandedToClose, fileClosed};
 
   // After a sleep the file is closed at once: ML2's mixed reality camera then took 7.9 s to close.
   closeBoundNs_ = reason == layout::EndReason::kSleep ? 0 : kCameraCloseBoundNs;
@@ -509,29 +509,24 @@ int Session::end(layout::EndReason reason) {
   try {
     closeThread_ = std::thread([this] {
       nameThread("ml2rec-close");
-      int status = -1;
-      bool synced = false;
-      closeFileAndSync(&status, &synced);
+      const CloseOutcome outcome = closeFileAndSync();
       releaseRecordingSlot();
       {
         std::lock_guard<std::mutex> lock(closeMutex_);
-        closeStatus_ = status;
-        closeSynced_ = synced;
+        closeStatus_ = outcome.status;
+        closeSynced_ = outcome.synced;
         closeFinished_ = true;
       }
       closeDone_.notifyAll();
     });
     slotHandedToClose = true;
   } catch (...) {
-    int status = -1;
-    bool synced = false;
-    closeFileAndSync(&status, &synced);
-    {
-      std::lock_guard<std::mutex> lock(closeMutex_);
-      closeStatus_ = status;
-      closeSynced_ = synced;
-      closeFinished_ = true;
-    }
+    const CloseOutcome outcome = closeFileAndSync();
+    fileClosed = true;
+    std::lock_guard<std::mutex> lock(closeMutex_);
+    closeStatus_ = outcome.status;
+    closeSynced_ = outcome.synced;
+    closeFinished_ = true;
     return closeResult();
   }
 
