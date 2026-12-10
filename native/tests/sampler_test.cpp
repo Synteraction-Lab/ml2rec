@@ -36,8 +36,8 @@ class Recorded : public Sampled {
 class SamplerTest : public ::testing::Test {
  protected:
   SamplerTest() { fake_xr::install(); }
-  void run(std::vector<Recorded*> streams, int64_t ms) {
-    for (Recorded* s : streams) sampler_.add(s);
+  void run(std::vector<Sampled*> streams, int64_t ms) {
+    for (Sampled* s : streams) sampler_.add(s);
     sampler_.start();
     clock_.waitForSleepers(1);
     clock_.advanceMs(ms);
@@ -108,11 +108,7 @@ class OnAGrid : public Sampled {
 TEST_F(SamplerTest, WakesAtTheAbsoluteTimeAStreamAsksFor) {
   const int64_t originNs = monotonicNs() + 1300000;
   OnAGrid stream(originNs, 3000000);
-  sampler_.add(&stream);
-  sampler_.start();
-  clock_.waitForSleepers(1);
-  clock_.advanceMs(60);
-  sampler_.stop();
+  run({&stream}, 60);
   const std::vector<int64_t> calls = stream.calls();
   ASSERT_EQ(calls.size(), 20u);
   for (size_t i = 1; i < calls.size(); ++i) {

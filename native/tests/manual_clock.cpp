@@ -75,19 +75,16 @@ void waitOrAbort(std::unique_lock<std::mutex>& lock, const char* what, Predicate
   }
 }
 
-template <typename IsSet>
-bool waitRealNs(std::unique_lock<std::mutex>& lock, int64_t ns, IsSet isSet) {
+bool waitRealNs(std::unique_lock<std::mutex>& lock, int64_t ns, const bool& set) {
   // Clamp huge caller timeouts so steady_clock::now() + duration cannot overflow signed int64_t.
   constexpr int64_t kMaxWaitNs = 3600LL * 1000000000LL;
   const int64_t clamped = ns > kMaxWaitNs ? kMaxWaitNs : (ns < 0 ? 0 : ns);
-  state().changed.wait_for(lock, std::chrono::nanoseconds(clamped), isSet);
-  return isSet();
+  return state().changed.wait_for(lock, std::chrono::nanoseconds(clamped), [&] { return set; });
 }
 
 // Sleeps on the manual clock until the deadline, set() or the end of the ManualClock.
-template <typename IsSet>
 bool sleepUntil(std::unique_lock<std::mutex>& lock, const StopEvent* event, int64_t deadlineNs,
-                IsSet isSet) {
+                const bool& set) {
   State& s = state();
   Sleeper me;
   me.event = event;
@@ -95,7 +92,7 @@ bool sleepUntil(std::unique_lock<std::mutex>& lock, const StopEvent* event, int6
   s.sleepers.insert(&me);
   gThisThread.setRunning(false);
   s.changed.notify_all();
-  s.changed.wait(lock, [&] { return isSet() || me.awake || !s.manual; });
+  s.changed.wait(lock, [&] { return set || me.awake || !s.manual; });
   s.sleepers.erase(&me);
   if (!me.awake) {
     gThisThread.setRunning(true);
@@ -108,7 +105,7 @@ bool sleepUntil(std::unique_lock<std::mutex>& lock, const StopEvent* event, int6
     s.failing.clear();
     throw std::runtime_error("a failure the test asked for");
   }
-  return isSet();
+  return set;
 }
 
 }  // namespace
@@ -149,29 +146,26 @@ void StopEvent::reset() {
 bool StopEvent::waitForNs(int64_t ns) {
   State& s = state();
   std::unique_lock<std::mutex> lock(s.mutex);
-  const auto isSet = [this] { return set_; };
-  if (!s.manual) return waitRealNs(lock, ns, isSet);
+  if (!s.manual) return waitRealNs(lock, ns, set_);
   if (set_) return true;
   const int64_t deadlineNs = ns > std::numeric_limits<int64_t>::max() - s.nowNs
                                  ? std::numeric_limits<int64_t>::max()
                                  : s.nowNs + ns;
-  return sleepUntil(lock, this, deadlineNs, isSet);
+  return sleepUntil(lock, this, deadlineNs, set_);
 }
 
 bool StopEvent::waitUntilNs(int64_t deadlineNs) {
   State& s = state();
   std::unique_lock<std::mutex> lock(s.mutex);
-  const auto isSet = [this] { return set_; };
+  if (set_) return true;
   if (!s.manual) {
-    if (set_) return true;
     if (deadlineNs <= 0) return false;
     const int64_t remainingNs = deadlineNs - readClock(CLOCK_MONOTONIC);
     if (remainingNs <= 0) return false;
-    return waitRealNs(lock, remainingNs, isSet);
+    return waitRealNs(lock, remainingNs, set_);
   }
-  if (set_) return true;
   if (deadlineNs <= s.nowNs) return false;
-  return sleepUntil(lock, this, deadlineNs, isSet);
+  return sleepUntil(lock, this, deadlineNs, set_);
 }
 
 ManualClock::ManualClock() {

@@ -1,7 +1,6 @@
 #include "sampler.h"
 
 #include <algorithm>
-#include <limits>
 
 #include "clock.h"
 #include "thread_guard.h"
@@ -63,11 +62,7 @@ void Sampler::run() {
         nextNs = std::min(nextNs, entry.dueNs);
       }
     }
-    const int64_t nowNs = monotonicNs();
-    const int64_t minDeadlineNs = nowNs > std::numeric_limits<int64_t>::max() - kMinSleepNs
-                                      ? std::numeric_limits<int64_t>::max()
-                                      : nowNs + kMinSleepNs;
-    deadlineNs = std::max(nextNs, minDeadlineNs);
+    deadlineNs = std::max(nextNs, monotonicNs() + kMinSleepNs);
   } while (!stop_.waitUntilNs(deadlineNs));
 }
 
