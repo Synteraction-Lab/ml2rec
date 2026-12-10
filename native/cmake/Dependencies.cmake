@@ -82,7 +82,7 @@ file(GLOB ML2REC_ZSTD_SOURCES
   ${zstd_SOURCE_DIR}/lib/decompress/*.c)
 add_library(ml2rec_zstd STATIC ${ML2REC_ZSTD_SOURCES})
 target_include_directories(ml2rec_zstd PUBLIC ${zstd_SOURCE_DIR}/lib)
-target_compile_definitions(ml2rec_zstd PRIVATE ZSTD_DISABLE_ASM ZSTD_MULTITHREAD=0)
+target_compile_definitions(ml2rec_zstd PRIVATE ZSTD_DISABLE_ASM)
 
 FetchContent_GetProperties(xxhash)
 if(NOT xxhash_POPULATED)
