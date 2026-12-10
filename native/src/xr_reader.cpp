@@ -173,11 +173,16 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     std::atomic<uint64_t>& seq;
     explicit SeqGuard(std::atomic<uint64_t>& s) : seq(s) {
       seq.fetch_add(1, std::memory_order_acq_rel);
+      // Order relaxed payload writes after the odd-sequence store on weak architectures (e.g. arm64).
+      std::atomic_thread_fence(std::memory_order_release);
     }
     ~SeqGuard() { seq.fetch_add(1, std::memory_order_release); }
   };
   {
     const SeqGuard seq(handleSeq_);
+    if (instanceChanged) {
+      xrMinusMonotonicNs_.store(kNoOffset, std::memory_order_relaxed);
+    }
     if (sessionChanged) {
       generation_.fetch_add(1, std::memory_order_relaxed);
       spaceEpoch_.fetch_add(1, std::memory_order_relaxed);
@@ -197,7 +202,6 @@ int XrReader::setHandles(uint64_t instance, uint64_t session, uint64_t appSpace)
     x.instance = reinterpret_cast<XrInstance>(instance);
     headsetFit_ = 0;  // until the new instance reports it
     eyeCalibration_ = 0;
-    xrMinusMonotonicNs_ = kNoOffset;
   }
   if (x.instance == XR_NULL_HANDLE) {
     x = Impl{};
