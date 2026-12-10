@@ -136,7 +136,8 @@ bool MlPerception::startTrackers() {
   }
   // Trackers can fail to start until permissions are granted, and the head's static data right after
   // its tracker starts; retry once a second.
-  const bool headFrameMissing = !headFrameKnown_ && headStaticData_ != nullptr;
+  const bool headFrameMissing =
+      !headFrameKnown_.load(std::memory_order_relaxed) && headStaticData_ != nullptr;
   if ((head_ == 0 || cv_ == 0 || headFrameMissing) && monotonicNs() >= nextTrackerAttemptNs_) {
     nextTrackerAttemptNs_ = monotonicNs() + 1000000000LL;
     if (head_ == 0) {
@@ -146,7 +147,7 @@ bool MlPerception::startTrackers() {
     if (head_ != 0 && headFrameMissing &&
         reinterpret_cast<StaticDataFn>(headStaticData_)(head_, &data) == 0) {
       headFrame_ = data.coord_frame_head;
-      headFrameKnown_ = true;
+      headFrameKnown_.store(true, std::memory_order_release);
     }
     if (cv_ == 0) {
       if (reinterpret_cast<CreateFn>(cvCreate_)(&cv_) != 0) cv_ = 0;
@@ -172,12 +173,16 @@ bool MlPerception::rgbCameraPose(int64_t mlTime, Vec3f* position, Quatf* orienta
 }
 
 Pose MlPerception::headPose(int64_t mlTime) {
-  {
+  // headFrameKnown_ is released once, after load() set the symbols and startTrackers() headFrame_,
+  // and never cleared: seeing it with acquire makes both visible, so the steady state takes no
+  // lock. rgbCameraPose keeps mutex_, which serializes MLCVCameraGetFramePose on the same handles.
+  if (!headFrameKnown_.load(std::memory_order_acquire)) {
     std::lock_guard<std::mutex> lock(mutex_);
     load();
     startTrackers();
+    if (!headFrameKnown_.load(std::memory_order_relaxed)) return Pose::unknown();
   }
-  if (!headFrameKnown_ || getSnapshot_ == nullptr || releaseSnapshot_ == nullptr || getTransform_ == nullptr) {
+  if (getSnapshot_ == nullptr || releaseSnapshot_ == nullptr || getTransform_ == nullptr) {
     return Pose::unknown();
   }
   MLSnapshot* snapshot = nullptr;
