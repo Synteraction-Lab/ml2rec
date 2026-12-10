@@ -35,16 +35,13 @@ if [ -z "$BUILD_ID" ]; then
   echo "$LIB has no NT_GNU_BUILD_ID note" >&2
   exit 1
 fi
-SYMBOLS="artifacts/symbols/$BUILD_ID"
-mkdir -p "$SYMBOLS"
-cp "$LIB" "$SYMBOLS/libml2rec.so"
-
-OUT=unity/Packages/org.synteraction.ml2rec/Runtime/Plugins/Android/x86_64
-"$LLVM_BIN/llvm-strip" -o "$OUT/libml2rec.so" "$LIB"
-
-ADDR=$("$LLVM_BIN/llvm-nm" -D --defined-only "$SYMBOLS/libml2rec.so" |
+ADDR=$("$LLVM_BIN/llvm-nm" -D --defined-only "$LIB" |
   awk '$3 == "ml2rec_abi_version" { print $1 }')
-WHERE=$("$LLVM_BIN/llvm-symbolizer" --obj="$SYMBOLS/libml2rec.so" "0x$ADDR")
+if [ -z "$ADDR" ]; then
+  echo "$LIB does not export ml2rec_abi_version" >&2
+  exit 1
+fi
+WHERE=$("$LLVM_BIN/llvm-symbolizer" --functions=none --obj="$LIB" "0x$ADDR")
 case "$WHERE" in
   *capi.cpp:[1-9]*) ;;
   *)
@@ -53,6 +50,13 @@ case "$WHERE" in
     ;;
 esac
 
+SYMBOLS="artifacts/symbols/$BUILD_ID"
+mkdir -p "$SYMBOLS"
+cp "$LIB" "$SYMBOLS/libml2rec.so"
+
+OUT=unity/Packages/org.synteraction.ml2rec/Runtime/Plugins/Android/x86_64
+"$LLVM_BIN/llvm-strip" -o "$OUT/libml2rec.so" "$LIB"
+
 echo "Symbols: $SYMBOLS/libml2rec.so ($(wc -c < "$SYMBOLS/libml2rec.so" | tr -d ' ') bytes)"
-echo "ml2rec_abi_version:" $WHERE
+echo "ml2rec_abi_version: $WHERE"
 echo "Stripped: $OUT/libml2rec.so ($(wc -c < "$OUT/libml2rec.so" | tr -d ' ') bytes)"
