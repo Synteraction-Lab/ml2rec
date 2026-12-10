@@ -109,6 +109,53 @@ with:
   second, poll-minus-sample latency, and whether the runtime's gaze in the world is placed with the head
   pose at the sample time.
 
+## Profiling on the headset (simpleperf)
+
+Magic Leap 2 OS 1.12.0 is an Android 10 `user` build where `simpleperf` cannot attach to a plain
+Release APK even with `security.perf_harden=0`. To collect hardware PMU profiles and HTML
+flamegraphs without Development-build overhead:
+
+1. **Build a temporary profileable Release APK.** Add `<profileable android:shell="true"/>` inside
+   `<application>` during Gradle manifest generation (`ManifestPermissions.cs`), rebuild a Release
+   APK (`ProjectSetup.BuildApk`), and install it. Keep the unstripped
+   `native/build/android/libml2rec.so` (it already has `.debug_*` and `.symtab` matching the
+   stripped library's `NT_GNU_BUILD_ID`). Revert the manifest change and reinstall a normal Release
+   APK once profiling is done.
+2. **Prepare the headset once:**
+
+       adb push "$NDK/simpleperf/bin/android/x86_64/simpleperf" /data/local/tmp/simpleperf
+       adb shell chmod +x /data/local/tmp/simpleperf
+       adb shell setprop security.perf_harden 0
+
+3. **Record during steady state.** Start a normal `tools/device/run.sh` capture (for example
+   `duration 90`), wait ~15 s, then capture hardware PMU `cpu-cycles` with DWARF call graphs (other
+   supported events include `instructions`, `branch-misses`, `cache-references`,
+   `stalled-cycles-frontend`, and `stalled-cycles-backend`):
+
+       mkdir -p artifacts/flamegraph
+       adb shell /data/local/tmp/simpleperf record --app org.synteraction.ml2rec.sample \
+         -e cpu-cycles -f 2000 --call-graph dwarf --duration 45 -o /data/local/tmp/perf.data
+       adb pull /data/local/tmp/perf.data artifacts/flamegraph/perf.data
+
+4. **Symbolize and render an HTML flamegraph.** Run from `artifacts/flamegraph/` so `binary_cache/`
+   stays inside `artifacts/`. On Apple Silicon, point `HOST_NDK` at a host-arch NDK (such as r29)
+   because Unity's bundled NDK r23b only ships `darwin/x86_64/libsimpleperf_report.dylib`:
+
+       (cd artifacts/flamegraph && \
+         python3 "$HOST_NDK/simpleperf/binary_cache_builder.py" -i perf.data \
+           -lib ../../native/build/android --disable_adb_root --ndk_path "$HOST_NDK" && \
+         python3 "$HOST_NDK/simpleperf/report_html.py" -i perf.data -o flamegraph.html \
+           --add_source_code --source_dirs ../../native/src --binary_filter libml2rec.so \
+           --ndk_path "$HOST_NDK" --no_browser)
+
+5. **Restore the headset** (and revert `<profileable/>`):
+
+       adb shell rm -f /data/local/tmp/simpleperf /data/local/tmp/perf.data
+       adb shell setprop security.perf_harden 1
+
+For quick per-thread CPU comparisons without PMU sampling, diff `/proc/<pid>/task/*/stat` (`comm`,
+`utime`, `stime`) across a steady-state window of a normal Release run.
+
 ## Known gaps
 
 - Frame poses come from `MLCVCameraGetFramePose` in ML's perception world, which is not `world`,
