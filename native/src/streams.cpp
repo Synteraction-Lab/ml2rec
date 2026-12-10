@@ -748,9 +748,10 @@ int EventStream::beginSpan(const char* name, const char* payload, int64_t tNs, i
     return ML2REC_ERR_INVALID_ARG;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  const int status = writeLocked(layout::EventKind::kSpanBegin, nextId_, nameView, payloadView, tNs);
-  if (status == ML2REC_OK) {
-    OpenSpan* slot = nullptr;
+  // Acquire or grow the span slot before writing kSpanBegin so bad_alloc cannot leave a
+  // written record with an unadvanced nextId_.
+  OpenSpan* slot = nullptr;
+  if (openCount_ < kMaxOpenSpans) {
     if (openCount_ < open_.size()) {
       for (OpenSpan& candidate : open_) {
         if (!candidate.active) {
@@ -763,6 +764,9 @@ int EventStream::beginSpan(const char* name, const char* payload, int64_t tNs, i
       open_.emplace_back();
       slot = &open_.back();
     }
+  }
+  const int status = writeLocked(layout::EventKind::kSpanBegin, nextId_, nameView, payloadView, tNs);
+  if (status == ML2REC_OK) {
     slot->id = nextId_;
     slot->nameLen = static_cast<uint16_t>(nameView.size());
     std::memcpy(slot->name, nameView.data(), nameView.size());
