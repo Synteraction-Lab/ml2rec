@@ -35,6 +35,10 @@ if(ANDROID)
   add_compile_options(-g)
   # Android links with -z now, so calls through the GOT need no lazy-binding PLT stubs.
   add_compile_options(-fno-plt $<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>)
+  # ThinLTO across ml2rec and its static dependencies (CMAKE_AR is llvm-ar, which keeps the bitcode).
+  # LTO emits the emulated-TLS variables of VRS's thread_locals after lld applies ml2rec.map and
+  # --exclude-libs, so only hidden visibility at compile time keeps them out of the exports.
+  add_compile_options(-flto=thin -fvisibility=hidden)
 endif()
 if(ANDROID AND ANDROID_ABI STREQUAL "x86_64")
   # ML2 is AMD Zen 2; the NDK default targets SSE4.2 only. Its dependencies build for it too.
@@ -102,7 +106,9 @@ if(ANDROID)
   # Export only the C ABI.
   target_link_options(ml2rec PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map"
-    -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--build-id=sha1)
+    -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--build-id=sha1
+    # Folds identical functions whose address is never taken; a profile names one of the folded.
+    -flto=thin -Wl,--icf=safe)
   set_target_properties(ml2rec PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ml2rec.map)
 endif()
 
