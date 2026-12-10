@@ -35,18 +35,17 @@ constexpr int64_t kHeadPoseMaxAgeNs = 450000000;
 // Poses asked for in one wake, so that catching up does not keep the eye tracker waiting.
 constexpr int kHeadPoseReads = 16;
 
-struct CountingCrtAllocator {
-  static const bool kNeedFree = true;
+struct CountingCrtAllocator : rapidjson::CrtAllocator {
   uint64_t* fallbacks = nullptr;
+  explicit CountingCrtAllocator(uint64_t* outFallbacks = nullptr) : fallbacks(outFallbacks) {}
   void* Malloc(size_t size) {
     if (fallbacks != nullptr) ++(*fallbacks);
-    return rapidjson::CrtAllocator().Malloc(size);
+    return rapidjson::CrtAllocator::Malloc(size);
   }
   void* Realloc(void* originalPtr, size_t originalSize, size_t newSize) {
     if (fallbacks != nullptr) ++(*fallbacks);
-    return rapidjson::CrtAllocator().Realloc(originalPtr, originalSize, newSize);
+    return rapidjson::CrtAllocator::Realloc(originalPtr, originalSize, newSize);
   }
-  static void Free(void* ptr) { rapidjson::CrtAllocator::Free(ptr); }
 };
 
 std::string_view viewOrEmpty(const char* text) {
@@ -719,7 +718,7 @@ bool EventStream::validateJson(std::string_view text, uint64_t* outHeapFallbacks
   // Stack-backed MemoryPoolAllocator avoids per-event heap allocation for typical payloads while
   // still allowing RapidJSON's iterative parser to fall back to heap for deeply nested JSON.
   alignas(8) char stackBuf[1024];
-  CountingCrtAllocator base{outHeapFallbacks};
+  CountingCrtAllocator base(outHeapFallbacks);
   rapidjson::MemoryPoolAllocator<CountingCrtAllocator> alloc(stackBuf, sizeof(stackBuf), 1024,
                                                              &base);
   rapidjson::GenericReader<rapidjson::UTF8<>, rapidjson::UTF8<>,
@@ -727,8 +726,9 @@ bool EventStream::validateJson(std::string_view text, uint64_t* outHeapFallbacks
       reader(&alloc, 512);
   rapidjson::MemoryStream stream(text.data(), text.size());
   rapidjson::BaseReaderHandler<> ignore;
-  return !reader.Parse<rapidjson::kParseIterativeFlag>(stream, ignore).IsError() &&
-         stream.Tell() == text.size();
+  constexpr unsigned kFlags =
+      rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag;
+  return !reader.Parse<kFlags>(stream, ignore).IsError() && stream.Tell() == text.size();
 }
 
 int EventStream::mark(const char* name, const char* payload, int64_t tNs) {

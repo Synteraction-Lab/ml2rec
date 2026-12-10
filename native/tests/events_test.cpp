@@ -253,6 +253,10 @@ TEST(EventJsonValidation, UsesStackBufferWithoutHeapFallbackForTypicalAndNestedJ
     EXPECT_FALSE(ml2rec::EventStream::validateJson(
         std::string_view(embeddedNul, sizeof(embeddedNul) - 1), &fallbacks));
     EXPECT_EQ(fallbacks, 0u);
+
+    EXPECT_FALSE(ml2rec::EventStream::validateJson("\"\xff\"", &fallbacks));
+    EXPECT_EQ(fallbacks, 0u);
+    EXPECT_EQ(noAlloc.allocations(), 0u);
   }
 
   // Deep nesting beyond the 1024 B stack pool still validates cleanly via heap fallback.
@@ -338,6 +342,7 @@ TEST(EventStreamHotPath, SteadyStateStagingAndSpansAllocateNothing) {
     ASSERT_EQ(events.state("pause", nullptr), ML2REC_OK);
     ASSERT_EQ(events.recorder("note", "{\"v\": 0}"), ML2REC_OK);
   }
+  EXPECT_EQ(noAlloc.allocations(), 0u);
 }
 
 }  // namespace
