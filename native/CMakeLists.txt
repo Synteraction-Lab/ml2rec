@@ -34,6 +34,11 @@ if(ANDROID)
   # library by build ID so simpleperf and llvm-symbolizer resolve file:line.
   add_compile_options(-g)
 endif()
+if(ANDROID AND ANDROID_ABI STREQUAL "x86_64")
+  # ML2 is AMD Zen 2; the NDK default targets SSE4.2 only. Its dependencies build for it too.
+  # Contraction stays off so poses round as before: no FMA reassociation, never -ffast-math.
+  add_compile_options(-march=znver2 -ffp-contract=off)
+endif()
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
