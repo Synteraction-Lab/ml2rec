@@ -18,6 +18,7 @@
 //     cues=1                     eye test: hold still, turn, nod, a third of the duration each
 //     live=N                     live frames: every Nth CV frame, taken and returned on every Unity frame
 //     raw=N                      with live: every Nth live frame also saved raw, for frame_accuracy_check.py
+//     hold_live=S                with live: hold 4 distinct live leases for S seconds mid-run (backpressure)
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -45,7 +46,12 @@ namespace Ml2Rec.DeviceTest
         bool headTracking = true;
         bool liveSubscriber;
         long liveFramesTaken;
+        bool loggedFirstLiveFrame;
         byte lastLuma;
+        float holdLiveS;
+        bool holdLiveDone;
+        double holdReleaseAt;
+        readonly List<LiveFrame> heldLiveFrames = new List<LiveFrame>(4);
         Thread rawSaver;
         volatile bool rawSaving;
 
@@ -227,6 +233,12 @@ namespace Ml2Rec.DeviceTest
             driver.StreamChanged += (label, before, now) => Log($"{label}: {before} -> {now}");
             startedAt = Time.realtimeSinceStartupAsDouble;
             liveSubscriber = ArgI("live", 0) > 0;
+            liveFramesTaken = 0;
+            loggedFirstLiveFrame = false;
+            holdLiveS = ArgF("hold_live", 0);
+            holdLiveDone = holdLiveS <= 0f;
+            holdReleaseAt = 0;
+            ReleaseHeldLiveFrames();
             if (liveSubscriber && ArgI("raw", 0) > 0) StartRawSaver(ArgI("raw", 0));
             long span = recorder.BeginSpan("test", "{\"file\": \"" + file + "\"}");
             var sb = new StringBuilder(256);
@@ -263,6 +275,7 @@ namespace Ml2Rec.DeviceTest
             recorder.Mark("stopping", null, Clock.PredictedDisplayTimeNs);
             recorder.EndSpan(span);
             liveSubscriber = false;
+            ReleaseHeldLiveFrames();
             StopRawSaver();
             string problems = FinalStats();
             double began = Time.realtimeSinceStartupAsDouble, longestMs = 0;
@@ -328,6 +341,9 @@ namespace Ml2Rec.DeviceTest
         string StopRecording()
         {
             if (recorder == null) return "";
+            liveSubscriber = false;
+            ReleaseHeldLiveFrames();
+            StopRawSaver();
             string problems = FinalStats();
             Try("dispose", recorder.Dispose);
             recorder = null;
@@ -377,14 +393,58 @@ namespace Ml2Rec.DeviceTest
             rawSaver = null;
         }
 
+        void ReleaseHeldLiveFrames()
+        {
+            for (int i = 0; i < heldLiveFrames.Count; ++i) heldLiveFrames[i].Dispose();
+            heldLiveFrames.Clear();
+        }
+
         void Update()
         {
-            // An app that uses each newest frame and gives it back.
-            if (liveSubscriber && recorder != null && recorder.TryAcquireLatestFrame(out LiveFrame frame))
+            // An app that uses each newest frame and gives it back (or holds 4 leases when hold_live > 0).
+            if (liveSubscriber && recorder != null)
             {
-                lastLuma = frame.Y[0];  // touches the pixels, as a user would
-                ++liveFramesTaken;
-                frame.Dispose();
+                double now = Time.realtimeSinceStartupAsDouble;
+                if (!holdLiveDone && heldLiveFrames.Count == 4 && now >= holdReleaseAt)
+                {
+                    ReleaseHeldLiveFrames();
+                    holdLiveDone = true;
+                    Log($"hold_live: released 4 leases at {now - startedAt:F1}s");
+                }
+                if (heldLiveFrames.Count < 4 && recorder.TryAcquireLatestFrame(out LiveFrame frame))
+                {
+                    lastLuma = frame.Y[0];  // touches the pixels, as a user would
+                    ++liveFramesTaken;
+                    if (!loggedFirstLiveFrame)
+                    {
+                        loggedFirstLiveFrame = true;
+                        Log($"first live frame: {frame.Width}x{frame.Height} Y={frame.Y.Length} UV={frame.UV.Length} " +
+                            $"rawTs={frame.Native.RawCaptureTimeNs} tNs={frame.TNs} intrValid={frame.Native.IntrinsicsValid} poseValid={frame.CameraPoseValid}");
+                    }
+                    if (!holdLiveDone && now - startedAt >= 15.0)
+                    {
+                        bool duplicate = false;
+                        for (int i = 0; i < heldLiveFrames.Count; ++i)
+                            if (heldLiveFrames[i].Native.RawCaptureTimeNs == frame.Native.RawCaptureTimeNs) duplicate = true;
+                        if (!duplicate)
+                        {
+                            heldLiveFrames.Add(frame);
+                            if (heldLiveFrames.Count == 4)
+                            {
+                                holdReleaseAt = now + holdLiveS;
+                                Log($"hold_live: acquired 4 distinct leases at {now - startedAt:F1}s, holding {holdLiveS:F1}s");
+                            }
+                        }
+                        else
+                        {
+                            frame.Dispose();
+                        }
+                    }
+                    else
+                    {
+                        frame.Dispose();
+                    }
+                }
             }
             if (!headTracking) return;
             // Head pose drives the camera, so the fixation target stays fixed in the world.
@@ -468,7 +528,7 @@ namespace Ml2Rec.DeviceTest
         {
             "mode", "preset", "rgb", "streams", "width", "height", "fps", "bitrate",
             "duration", "repeat", "session", "discard", "phase", "rendered", "imu", "headrate", "target", "text", "cues", "quit",
-            "live", "raw",
+            "live", "raw", "hold_live",
         };
 
         // adb shell am start ... -e key value passes string extras.

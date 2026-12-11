@@ -88,8 +88,9 @@ with:
 - `rendered 1` (the rendered pose stream), `imu 0` (no headset IMU), `headrate` (head poses per second, default 60)
 - `session 1` (a session folder, in place of one file), `discard 1` (discard the recording at its end)
 - `live N` (live frames: every Nth CV frame, which the app takes and returns on every Unity frame; needs
-  `streams cv`), `raw N` (with `live`: every Nth live frame also saved in `device/raw_rgb_cv/`, named by its
-  sensor timestamp)
+  `streams cv` or `cv,mr`), `raw N` (with `live`: every Nth live frame also saved in `device/raw_rgb_cv/`,
+  named by its sensor timestamp), `hold_live S` (with `live`: hold 4 distinct live leases for `S` seconds
+  mid-run to verify backpressure skips without dropping video)
 - `duration` in seconds (default 600), `repeat` (that many recordings in a row, default 1; set `LIMIT`
   for the script's time limit, which counts one), `target 0` hides the fixation dot, `text 0` hides the
   text while recording unless something fails, `quit 0` keeps the app open after the run
