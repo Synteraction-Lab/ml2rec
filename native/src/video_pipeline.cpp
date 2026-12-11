@@ -42,8 +42,14 @@ VideoPipeline::VideoPipeline(VideoStream& stream)
     : stream_(stream),
       cfg_(stream.config()),
       matcher_(stream.counters()),
-      poses_([this] { stream_.fail(); }),
-      live_(stream.live()) {}
+      live_(stream.live()),
+      poses_([this] { stream_.fail(); },
+             live_ != nullptr
+                 ? PoseThread::PoseObserver(
+                       [this](uint64_t liveId, bool hasPoses, const FramePoses& poses) {
+                         live_->onPoses(liveId, hasPoses, poses);
+                       })
+                 : PoseThread::PoseObserver{}) {}
 
 VideoPipeline::~VideoPipeline() {
   stopInput();
@@ -72,10 +78,10 @@ int VideoPipeline::start() {
     return ML2REC_ERR_UNSUPPORTED;
   }
   state_ = State::kRunning;
-  poses_.start();
   if (live_ != nullptr) {
     live_->start();
   }
+  poses_.start();
   drainThread_ = std::thread([this] {
     guardThread("drain thread", [this] { drainLoop(); },
                 [this] {
@@ -222,9 +228,6 @@ bool VideoPipeline::endInput(int64_t deadlineNs) {
     rig->closeGates();  // what the camera still says is not heard
     rig.reset();
   }
-  if (live_ != nullptr) {
-    live_->stop();  // the CV camera's results have ended
-  }
   if (state_ == State::kRunning) {
     // The drain thread then writes everything up to end-of-stream.
     encoder_->endInput();
@@ -242,6 +245,9 @@ void VideoPipeline::drain() {
   }
   // The camera is closed and the drain thread has ended: no request comes, and none is taken.
   poses_.stop();
+  if (live_ != nullptr) {
+    live_->stop();  // PoseThread has joined; no more pose deliveries can arrive
+  }
   if (drained) {
     const PoseCounts c = poses_.counts();
     LOGI("%s: %llu frames written without poses (queue full %llu, not ready %llu); lookups: world "
@@ -305,21 +311,26 @@ void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
   guardThread("capture result",
               [&] {
                 FrameMeta requested = meta;
-                requestPoses(ptsUs, &requested);
+                // Enqueue live metadata before poses_.request() so PoseThread's acquire pop
+                // strictly happens-after the live pending push; pass-through keeps FIFO order and
+                // avoids taking ring_.mutex_ on the Camera2 callback thread even when mlTime == 0.
+                const uint64_t liveId =
+                    (live_ != nullptr && meta.captureTNs != 0) ? live_->expectPoses(meta) : 0;
+                requestPoses(ptsUs, &requested, liveId);
                 matcher_.captured(ptsUs, requested);
-                if (live_ != nullptr && meta.captureTNs != 0) {
-                  live_->captured(meta, XrReader::get().spaceEpoch());
-                }
               },
               [this] { stream_.fail(); });
 }
 
-void VideoPipeline::requestPoses(int64_t ptsUs, FrameMeta* meta) {
+void VideoPipeline::requestPoses(int64_t ptsUs, FrameMeta* meta, uint64_t liveId) {
   if (meta->captureMlTimeNs == 0) {
-    return;  // no time to look them up at
+    if (liveId != 0) {
+      poses_.request(ptsUs, meta->captureTNs, 0, 0, liveId);
+    }
+    return;  // no time to look poses up at
   }
   meta->posesRequested = poses_.request(ptsUs, meta->captureTNs, meta->captureMlTimeNs,
-                                        XrReader::get().spaceEpoch());
+                                        XrReader::get().spaceEpoch(), liveId);
   meta->posesMissing = !meta->posesRequested;
 }
 

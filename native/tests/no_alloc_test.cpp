@@ -166,15 +166,11 @@ TEST(NoAlloc, LiveFrameRingHotPathAllocatesNothing) {
   ScopedNoAlloc guard;
   for (int i = 1; i <= 6; ++i) {
     img.raw_capture_time_ns = i * 33000000;
-    ml2rec::LiveFrameRing::Result r{};
-    r.meta.rawTimeNs = img.raw_capture_time_ns;
-    r.meta.captureTNs = img.raw_capture_time_ns;
-    ring.addResult(r);
+    ml2rec::FrameMeta meta{};
+    meta.rawTimeNs = img.raw_capture_time_ns;
+    meta.captureTNs = img.raw_capture_time_ns;
+    ring.addResult(ml2rec::liveFrameMeta(meta));
     EXPECT_TRUE(ring.offerImage(img, img.raw_capture_time_ns + 1000));
-    size_t slot = 0;
-    ml2rec::LiveFrameRing::Result paired{};
-    ASSERT_TRUE(ring.takePair(&slot, &paired));
-    ring.publishPair(slot, ml2rec::liveFrameMeta(paired.meta));
     ml2rec_live_frame lf{};
     ASSERT_EQ(ring.acquire(&lf), ML2REC_OK);
     ASSERT_EQ(ring.release(lf.lease), ML2REC_OK);

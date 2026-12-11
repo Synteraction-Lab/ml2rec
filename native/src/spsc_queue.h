@@ -32,6 +32,16 @@ class SpscQueue {
     return true;
   }
 
+  // Consumer. False if it is empty.
+  bool peek(T* out) const {
+    const size_t head = head_.load(std::memory_order_relaxed);
+    if (head == tail_.load(std::memory_order_acquire)) {
+      return false;
+    }
+    *out = items_[head % Capacity];
+    return true;
+  }
+
   // Consumer.
   bool empty() const {
     return head_.load(std::memory_order_relaxed) == tail_.load(std::memory_order_acquire);

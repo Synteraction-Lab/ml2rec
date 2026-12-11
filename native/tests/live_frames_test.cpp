@@ -54,31 +54,20 @@ struct Image {
   ml2rec_image_frame frame{};
 };
 
-LiveFrameRing::Result result(int64_t rawNs) {
-  LiveFrameRing::Result r;
-  r.meta.rawTimeNs = rawNs;
-  r.meta.captureTNs = rawNs - 1000;
-  r.meta.frameNumber = static_cast<uint64_t>(rawNs);
-  return r;
-}
-
-// Publishes what is paired, as the result thread does once it has looked up the poses.
-int publishPairs(LiveFrameRing& ring) {
-  size_t slot = 0;
-  LiveFrameRing::Result r;
-  int n = 0;
-  for (; ring.takePair(&slot, &r); ++n) ring.publishPair(slot, ml2rec::liveFrameMeta(r.meta));
-  return n;
+ml2rec_live_frame result(int64_t rawNs) {
+  ml2rec::FrameMeta meta;
+  meta.rawTimeNs = rawNs;
+  meta.captureTNs = rawNs - 1000;
+  meta.frameNumber = static_cast<uint64_t>(rawNs);
+  return ml2rec::liveFrameMeta(meta);
 }
 
 void offerImage(LiveFrameRing& ring, const ml2rec_image_frame& image, int64_t arrivalTNs) {
   ring.offerImage(image, arrivalTNs);
-  publishPairs(ring);
 }
 
 void addResult(LiveFrameRing& ring, int64_t rawNs) {
   ring.addResult(result(rawNs));
-  publishPairs(ring);
 }
 
 // Offers a frame's image and its result.
@@ -201,16 +190,15 @@ TEST(LiveFrameRing, CopiesEveryNthFrame) {
   EXPECT_EQ(f.raw_capture_time_ns, 106);
 }
 
-// A frame that is not copied is never paired, so its poses are not looked up.
-TEST(LiveFrameRing, PairsOnlyTheFramesItCopies) {
+// Only the frames copied by the interval are published; skipped frames drop their queued result.
+TEST(LiveFrameRing, PublishesOnlyTheFramesItCopies) {
   LiveFrameRing ring(kW, kH, 3);
-  int pairs = 0;
+  int published = 0;
   for (int i = 0; i < 9; ++i) {
     ring.addResult(result(100 + i));  // the result first, as usual
-    ring.offerImage(Image(100 + i, 1).frame, 0);
-    pairs += publishPairs(ring);
+    if (ring.offerImage(Image(100 + i, 1).frame, 0)) ++published;
   }
-  EXPECT_EQ(pairs, 3);
+  EXPECT_EQ(published, 3);
   EXPECT_EQ(ring.stats().frames_published, 3u);
 }
 
@@ -539,9 +527,27 @@ TEST_F(LiveFrames, CopyEveryNthFrame) {
   EXPECT_GE(st.frames_in, 27u);
   EXPECT_LE(st.frames_published, (st.frames_in + 2) / 3);
   EXPECT_GE(st.frames_published + st.frames_unmatched, st.frames_in / 3);
-  // The recording looks up every frame's poses once; live frames only those they copy.
+  // Live frames reuse CV's PoseThread lookup rather than looking up each frame a second time.
   const ml2rec_stream_stats cv = cvStats();
-  EXPECT_LE(static_cast<uint64_t>(fake_video::poseLookups()), cv.frames_in + (st.frames_in + 2) / 3 + 2);
+  EXPECT_LE(static_cast<uint64_t>(fake_video::poseLookups()), cv.frames_in);
+}
+
+TEST_F(LiveFrames, SharesPoseLookupsWithRecordingAtIntervalOne) {
+  fake_video::Install fakes;
+  create(1);
+  start();
+  ml2rec_live_frame f{};
+  ASSERT_TRUE(acquireNewerThan(0, &f));
+  ASSERT_EQ(f.pose_valid, 1u);
+  const ml2rec::Pose camera = fake_video::cameraPose(f.capture_ml_time_ns);
+  EXPECT_EQ(f.t_mlworld_camera_txyz_m[0], camera.position.x);
+  EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  clock_.advanceMs(1000);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  EXPECT_GE(liveStats().frames_published, 20u);
+  EXPECT_GT(cv.frames_in, 20u);
+  EXPECT_LE(static_cast<uint64_t>(fake_video::poseLookups()), cv.frames_in);
 }
 
 TEST_F(LiveFrames, LeaveTheRecordingAloneWhenTheReaderDoesNotOpen) {
@@ -658,4 +664,128 @@ TEST_F(LiveFrames, CanBeTakenOnAnyThreadWhileRecording) {
   done = true;
   app.join();
   EXPECT_GT(taken, 0);
+}
+
+// Rejected pose requests and repeated/backward PTS never attach frame B's poses to frame A, and
+// mlTime==0 pass-through entries stay strictly ordered with posed frames.
+TEST(LiveFramesQueue, UniqueIdPreventsPoseMismatchOnRejectionAndReorderedPts) {
+  ml2rec::VideoConfig cfg{};
+  cfg.width = kW;
+  cfg.height = kH;
+  cfg.liveFrameIntervalFrames = 1;
+  ml2rec::LiveFrames live(cfg);
+  live.start();
+
+  // Frame A is queued in pending_ (idA), but suppose PoseThread::request() rejected it.
+  ml2rec::FrameMeta metaA{};
+  metaA.rawTimeNs = 1000;
+  metaA.captureTNs = 900;
+  metaA.frameNumber = 1;
+  const uint64_t idA = live.expectPoses(metaA);
+  ASSERT_NE(idA, 0u);
+
+  // Frame B arrives (even with same or smaller captureTNs/PTS) and its pose lookup succeeds.
+  ml2rec::FrameMeta metaB{};
+  metaB.rawTimeNs = 2000;
+  metaB.captureTNs = 500;
+  metaB.frameNumber = 2;
+  const uint64_t idB = live.expectPoses(metaB);
+  ASSERT_GT(idB, idA);
+
+  // Frame C has no MLTime (hasPoses=false), arriving strictly after B.
+  ml2rec::FrameMeta metaC{};
+  metaC.rawTimeNs = 3000;
+  metaC.captureTNs = 2900;
+  metaC.frameNumber = 3;
+  const uint64_t idC = live.expectPoses(metaC);
+  ASSERT_GT(idC, idB);
+
+  ml2rec::FramePoses posesB{};
+  posesB.cameraValid = true;
+  posesB.cameraPosition = {7.0f, 8.0f, 9.0f};
+  posesB.cameraOrientation = {0.0f, 0.0f, 0.0f, 1.0f};
+  posesB.headInWorld = {{0, 0, 0}, {0, 0, 0, 1}};
+  posesB.headInMlworld = {{0, 0, 0}, {0, 0, 0, 1}};
+
+  // PoseThread only delivers idB (idA was rejected) and then idC (hasPoses=false).
+  live.onPoses(idB, true, posesB);
+  live.onPoses(idC, false, ml2rec::FramePoses{});
+
+  // Image A must get unknown poses (never B's poses!).
+  live.ring().offerImage(Image(1000, 1).frame, 1001);
+  ml2rec_live_frame f{};
+  ASSERT_EQ(live.ring().acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 1000);
+  EXPECT_EQ(f.pose_valid, 0u);
+  EXPECT_EQ(live.ring().release(f.lease), ML2REC_OK);
+
+  // Image B gets B's exact poses.
+  live.ring().offerImage(Image(2000, 2).frame, 2001);
+  ASSERT_EQ(live.ring().acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 2000);
+  EXPECT_EQ(f.pose_valid, 1u);
+  EXPECT_EQ(f.t_mlworld_camera_txyz_m[0], 7.0f);
+  EXPECT_EQ(live.ring().release(f.lease), ML2REC_OK);
+
+  // Image C stays ordered after B with unknown poses.
+  live.ring().offerImage(Image(3000, 3).frame, 3001);
+  ASSERT_EQ(live.ring().acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 3000);
+  EXPECT_EQ(f.pose_valid, 0u);
+  EXPECT_EQ(live.ring().release(f.lease), ML2REC_OK);
+
+  live.stop();
+}
+
+// Filling pending_ with rejected pose requests must not wedge live publication permanently: a later
+// accepted request's watermark id drains the stranded entries and resumes normal delivery.
+TEST(LiveFramesQueue, RecoversAfterPendingQueueSaturation) {
+  ml2rec::VideoConfig cfg{};
+  cfg.width = kW;
+  cfg.height = kH;
+  cfg.liveFrameIntervalFrames = 1;
+  ml2rec::LiveFrames live(cfg);
+  live.start();
+
+  // Saturate all 32 pending_ slots with captures whose pose requests were rejected.
+  for (int i = 1; i <= 32; ++i) {
+    ml2rec::FrameMeta m{};
+    m.rawTimeNs = i * 1000;
+    m.captureTNs = i * 1000;
+    ASSERT_NE(live.expectPoses(m), 0u);
+  }
+  // 33rd capture overflows pending_, yet still gets a monotonic watermark id > 32.
+  ml2rec::FrameMeta overflow{};
+  overflow.rawTimeNs = 33000;
+  overflow.captureTNs = 33000;
+  const uint64_t watermarkId = live.expectPoses(overflow);
+  ASSERT_GT(watermarkId, 32u);
+
+  // When PoseThread delivers watermarkId, all 32 stranded entries are drained cleanly.
+  live.onPoses(watermarkId, true, ml2rec::FramePoses{});
+
+  // Subsequent capture 34 must push into pending_ and publish with its exact poses.
+  ml2rec::FrameMeta recovered{};
+  recovered.rawTimeNs = 34000;
+  recovered.captureTNs = 33900;
+  const uint64_t id34 = live.expectPoses(recovered);
+  ASSERT_GT(id34, watermarkId);
+
+  ml2rec::FramePoses poses34{};
+  poses34.cameraValid = true;
+  poses34.cameraPosition = {3.0f, 4.0f, 5.0f};
+  poses34.cameraOrientation = {0.0f, 0.0f, 0.0f, 1.0f};
+  poses34.headInWorld = {{0, 0, 0}, {0, 0, 0, 1}};
+  poses34.headInMlworld = {{0, 0, 0}, {0, 0, 0, 1}};
+  live.onPoses(id34, true, poses34);
+
+  live.ring().offerImage(Image(34000, 42).frame, 34001);
+  ml2rec_live_frame f{};
+  ASSERT_EQ(live.ring().acquire(&f), ML2REC_OK);
+  EXPECT_EQ(f.raw_capture_time_ns, 34000);
+  EXPECT_EQ(f.pose_valid, 1u);
+  EXPECT_EQ(f.t_mlworld_camera_txyz_m[0], 3.0f);
+  EXPECT_EQ(live.ring().release(f.lease), ML2REC_OK);
+
+  live.stop();
 }

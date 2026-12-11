@@ -45,7 +45,7 @@ class VideoPipeline : private CameraListener {
   void onCameraFailed() override;
   void drainLoop();
   // Never waits: on a camera's callback thread, or the caller's.
-  void requestPoses(int64_t ptsUs, FrameMeta* meta);
+  void requestPoses(int64_t ptsUs, FrameMeta* meta, uint64_t liveId = 0);
   // On the drain thread.
   void addPoses(int64_t ptsUs, FrameMeta* meta);
   // On a thread of its own; reaches the pipeline only through the rig's gates.
@@ -65,8 +65,8 @@ class VideoPipeline : private CameraListener {
   std::vector<uint8_t> fixedData_;  // a keyframe with its parameter sets fixed
 
   FrameMatcher matcher_;
+  LiveFrames* const live_;  // null without live frames; declared before poses_ (observer target)
   PoseThread poses_;
-  LiveFrames* const live_;  // null without live frames
 
   enum class State {
     kNew,         // nothing runs

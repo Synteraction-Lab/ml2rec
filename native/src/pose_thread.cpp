@@ -139,10 +139,13 @@ void PoseThread::stop() {
   results_.clear();
 }
 
-bool PoseThread::request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch) {
+bool PoseThread::request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch,
+                         uint64_t liveId) {
   if (closed_.load(std::memory_order_acquire) ||
-      !requests_.push({ptsUs, captureTNs, mlTimeNs, spaceEpoch})) {
-    queueFull_.fetch_add(1, std::memory_order_relaxed);
+      !requests_.push({ptsUs, captureTNs, mlTimeNs, spaceEpoch, liveId})) {
+    if (mlTimeNs != 0) {
+      queueFull_.fetch_add(1, std::memory_order_relaxed);
+    }
     return false;
   }
   signalWake();
@@ -203,6 +206,12 @@ void PoseThread::run() {
       waitForRequest();
       continue;
     }
+    if (r.mlTimeNs == 0) {
+      if (onPose_ && r.liveId != 0) {
+        onPose_(r.liveId, false, FramePoses{});
+      }
+      continue;
+    }
     const FramePoses poses = lookUpPoses(r.captureTNs, r.mlTimeNs, r.spaceEpoch);
     count(poses);
     {
@@ -213,6 +222,9 @@ void PoseThread::run() {
       }
     }
     looked_.notifyOne();
+    if (onPose_ && r.liveId != 0) {
+      onPose_(r.liveId, true, poses);
+    }
   }
 }
 

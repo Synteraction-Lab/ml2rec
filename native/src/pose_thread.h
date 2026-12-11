@@ -41,8 +41,13 @@ struct PoseCounts {
 
 class PoseThread {
  public:
+  // Called on the pose thread after each lookup is stored for take(). `hasPoses` is false for
+  // live-only pass-through entries (mlTimeNs == 0). Must not throw or block.
+  using PoseObserver = std::function<void(uint64_t liveId, bool hasPoses, const FramePoses&)>;
+
   // `failed` runs on its thread if a lookup throws; it must not throw.
-  explicit PoseThread(std::function<void()> failed) : failed_(std::move(failed)) {}
+  explicit PoseThread(std::function<void()> failed, PoseObserver onPose = {})
+      : failed_(std::move(failed)), onPose_(std::move(onPose)) {}
   ~PoseThread();
 
   void start();
@@ -51,8 +56,10 @@ class PoseThread {
   void stop();
 
   // One producer, such as a camera's callback thread: never waits, locks or allocates. False if
-  // the queue is full; the frame then gets no poses.
-  bool request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch);
+  // the queue is full; the frame then gets no poses. `liveId` is non-zero when an observer tracks
+  // this capture; passing `mlTimeNs == 0` with `liveId != 0` skips lookup and forwards in FIFO order.
+  bool request(int64_t ptsUs, int64_t captureTNs, int64_t mlTimeNs, uint64_t spaceEpoch,
+               uint64_t liveId = 0);
   // One consumer, not a callback thread. The poses of a requested frame, if they have been looked
   // up; waits up to 10 ms for them unless the last such wait was in vain. Results of the frames
   // before it are dropped, and a result that comes later is never taken.
@@ -66,6 +73,7 @@ class PoseThread {
     int64_t captureTNs = 0;
     int64_t mlTimeNs = 0;
     uint64_t spaceEpoch = 0;
+    uint64_t liveId = 0;
   };
   struct Result {
     int64_t ptsUs = 0;
@@ -77,6 +85,7 @@ class PoseThread {
   void waitForRequest();
 
   std::function<void()> failed_;
+  PoseObserver onPose_;
   // About 530 ms of frames at 30 fps (270 ms at 60 fps): absorbs brief runtime lookup stalls.
   SpscQueue<Request, 16> requests_;
 #if defined(__linux__)
