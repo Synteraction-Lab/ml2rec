@@ -8,6 +8,7 @@ invalid samples or gaps.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from typing import NamedTuple
 
 import numpy as np
@@ -87,6 +88,26 @@ def default_gap_ns(t_ns: np.ndarray, periods: float = 1.5) -> int:
     """By default one and a half median periods: wider than jitter, narrower than one missing
     sample."""
     return round(periods * float(np.median(np.diff(t_ns)))) if len(t_ns) > 1 else 0
+
+
+def overlap_window(rec: Recording, labels: Iterable[str]) -> tuple[int, int] | None:
+    """The time range `[start_ns, end_ns]` where every named stream has samples.
+
+    Returns `(max(first_t_ns), min(last_t_ns))` across `labels`, or `None` if `labels` is empty,
+    any named stream has no samples, or their spans do not overlap. Interior gaps inside a stream
+    are preserved; check them with `resample` or `lifecycle`.
+    """
+    if isinstance(labels, str):
+        raise TypeError("labels must be an iterable of stream labels, not a string")
+    names = list(labels)
+    if not names:
+        return None
+    times = [rec.times_ns(label) for label in names]
+    if any(len(t) == 0 for t in times):
+        return None
+    start = int(max(np.min(t) for t in times))
+    end = int(min(np.max(t) for t in times))
+    return (start, end) if start <= end else None
 
 
 def resample(

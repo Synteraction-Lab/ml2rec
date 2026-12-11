@@ -6,7 +6,15 @@ from conftest import without_world_changes
 
 from ml2rec import Recording
 from ml2rec.geometry import multiply
-from ml2rec.sync import _placed_times_ns, as_of, column_times_ns, linear, resample, slerp
+from ml2rec.sync import (
+    _placed_times_ns,
+    as_of,
+    column_times_ns,
+    linear,
+    overlap_window,
+    resample,
+    slerp,
+)
 from ml2rec.world import world_change_bands_ns, world_changes
 
 MS = 1_000_000
@@ -374,3 +382,47 @@ def test_the_band_of_a_change_starts_a_head_pose_query_before_it(synthetic):
     ((start, end),) = world_change_bands_ns(rec)
     assert start == min(changes.change_t_ns[0], changes.t_ns[0]) - delay
     assert end == max(changes.change_t_ns[0], changes.t_ns[0])
+
+
+def test_overlap_window_intersects_stream_spans(rec, monkeypatch):
+    cv = rec.table("rgb_cv")
+    mr = rec.table("rgb_mr")
+    t_cv = START + np.array([100, 200, 900]) * MS  # includes a 700 ms interior gap
+    t_mr = START + np.array([300, 500, 700]) * MS
+    monkeypatch.setitem(rec._tables, "rgb_cv", {**cv, "capture_timestamp_ns": t_cv})
+    monkeypatch.setitem(rec._tables, "rgb_mr", {**mr, "capture_timestamp_ns": t_mr})
+    # Accepts generators as well as sequences, and preserves interior gaps.
+    window = overlap_window(rec, (label for label in ("rgb_cv", "rgb_mr")))
+    assert window == (int(t_mr[0]), int(t_mr[-1]))
+    assert type(window[0]) is int and type(window[1]) is int
+    assert overlap_window(rec, ["rgb_cv"]) == (int(t_cv[0]), int(t_cv[-1]))
+
+
+def test_overlap_window_handles_touching_disjoint_empty_and_invalid_labels(rec, monkeypatch):
+    cv = rec.table("rgb_cv")
+    mr = rec.table("rgb_mr")
+    # Single-timestamp touch is a valid zero-width overlap.
+    t_cv = START + np.array([100, 300]) * MS
+    t_mr = START + np.array([300, 500]) * MS
+    monkeypatch.setitem(rec._tables, "rgb_cv", {**cv, "capture_timestamp_ns": t_cv})
+    monkeypatch.setitem(rec._tables, "rgb_mr", {**mr, "capture_timestamp_ns": t_mr})
+    assert overlap_window(rec, ["rgb_cv", "rgb_mr"]) == (int(t_cv[-1]), int(t_mr[0]))
+
+    # Disjoint spans return None.
+    monkeypatch.setitem(
+        rec._tables, "rgb_mr", {**mr, "capture_timestamp_ns": START + np.array([301, 500]) * MS}
+    )
+    assert overlap_window(rec, ["rgb_cv", "rgb_mr"]) is None
+
+    # Empty stream or empty label list returns None.
+    monkeypatch.setitem(
+        rec._tables, "rgb_mr", {**mr, "capture_timestamp_ns": np.zeros(0, dtype=np.int64)}
+    )
+    assert overlap_window(rec, ["rgb_cv", "rgb_mr"]) is None
+    assert overlap_window(rec, []) is None
+
+    # Unknown label still fails loudly even after an empty stream, and bare str is rejected.
+    with pytest.raises(KeyError):
+        overlap_window(rec, ["rgb_mr", "no_such_stream"])
+    with pytest.raises(TypeError):
+        overlap_window(rec, "rgb_cv")
