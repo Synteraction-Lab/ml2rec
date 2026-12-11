@@ -581,6 +581,10 @@ def check_stream(
         if late:
             # The camera_pose and world_link fractions judge them; this says why they lack poses.
             r.flag("PASS", f"{late} frames were written before their poses were looked up")
+        busy = counts[label]["frames_input_busy"]
+        if busy:
+            # frames_dropped already judges the drop count; this says how many were input-busy.
+            r.flag("PASS", f"{busy} frames were dropped with no free encoder input buffer")
     if not s.is_imu:
         _check_validity(rec, label, r, thresholds)
     if label == "eye_gaze":

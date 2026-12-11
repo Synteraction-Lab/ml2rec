@@ -328,7 +328,9 @@ namespace Ml2Rec.DeviceTest
             {
                 string label = recorder.GetLabel(i);
                 StreamStats st = recorder.GetStats(i);
-                sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} gaps {st.Gaps} rate {st.RateHz:F1} bytes {st.BytesWritten} state {st.State}\n");
+                sb.Append($"{label}: in {st.FramesIn} written {st.FramesWritten} dropped {st.FramesDropped} gaps {st.Gaps} rate {st.RateHz:F1} bytes {st.BytesWritten} state {st.State}");
+                if (st.FramesInputBusy > 0) sb.Append($" input_busy {st.FramesInputBusy}");
+                sb.Append('\n');
                 if (st.State == StreamState.Failed || st.State == StreamState.Lost || st.FramesWritten == 0) problems.Add(label);
             }
             if (recorder.TryGetLiveFrameStats(out LiveFrameStats live))

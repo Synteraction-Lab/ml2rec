@@ -347,6 +347,7 @@ class Recording:
             "frames_dropped",
             "bytes_written",
             "frames_without_poses",
+            "frames_input_busy",
         )
         labels = self.configuration("stats")["stream_labels"]
         return {label: {k: int(t[k][-1][i]) for k in keys} for i, label in enumerate(labels)}

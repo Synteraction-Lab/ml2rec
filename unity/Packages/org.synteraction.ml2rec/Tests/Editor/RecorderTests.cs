@@ -1260,7 +1260,7 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(36, Off(&fi, &fi.Reserved0));
             Assert.AreEqual(40, Off(&fi, &fi.GcAllocatedBytes));
 
-            Assert.AreEqual(64, sizeof(StreamStats));
+            Assert.AreEqual(72, sizeof(StreamStats));
             StreamStats ss = default;
             Assert.AreEqual(0, Off(&ss, &ss.FramesIn));
             Assert.AreEqual(8, Off(&ss, &ss.FramesWritten));
@@ -1271,6 +1271,7 @@ namespace Ml2Rec.Tests
             Assert.AreEqual(48, Off(&ss, &ss.RateHz));
             Assert.AreEqual(52, Off(&ss, &ss.State));
             Assert.AreEqual(56, Off(&ss, &ss.FramesWithoutPoses));
+            Assert.AreEqual(64, Off(&ss, &ss.FramesInputBusy));
 
             Assert.AreEqual(32, sizeof(XrHandles));
             XrHandles xr = default;

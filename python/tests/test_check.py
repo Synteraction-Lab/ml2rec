@@ -578,14 +578,18 @@ def test_the_frames_written_before_their_poses_are_counted(synthetic):
     counts = Recording(synthetic).final_counts()
     assert counts["rgb_cv"]["frames_without_poses"] == 0
     assert counts[GYROSCOPE]["frames_without_poses"] == 0
+    assert counts["rgb_cv"]["frames_input_busy"] == 0
+    assert counts[GYROSCOPE]["frames_input_busy"] == 0
 
 
 def test_check_says_how_many_frames_were_written_before_their_poses(synthetic, monkeypatch):
     counts = Recording(synthetic).final_counts()
     counts["rgb_cv"]["frames_without_poses"] = 7
+    counts["rgb_cv"]["frames_input_busy"] = 3
     monkeypatch.setattr(Recording, "final_counts", lambda self: counts)
     r = result(synthetic, "rgb_cv")
     assert "PASS: 7 frames were written before their poses were looked up" in r.messages
+    assert "PASS: 3 frames were dropped with no free encoder input buffer" in r.messages
 
 
 def test_thresholds_are_version_2(synthetic):

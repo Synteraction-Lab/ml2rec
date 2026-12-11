@@ -265,13 +265,14 @@ struct StatsConfig : public vrs::AutoDataLayout {
 enum class EndReason : uint8_t { kNone = 0, kStopped = 1, kSleep = 2, kStorageLow = 3 };
 
 struct Stats : public vrs::AutoDataLayout {
-  static constexpr uint32_t kVersion = 3;
+  static constexpr uint32_t kVersion = 4;
   vrs::DataPieceValue<int64_t> captureTimestampNs{"capture_timestamp_ns"};
   vrs::DataPieceVector<uint64_t> framesIn{"frames_in"};
   vrs::DataPieceVector<uint64_t> framesWritten{"frames_written"};
   vrs::DataPieceVector<uint64_t> framesDropped{"frames_dropped"};
   vrs::DataPieceVector<uint64_t> bytesWritten{"bytes_written"};
   vrs::DataPieceVector<uint64_t> framesWithoutPoses{"frames_without_poses"};
+  vrs::DataPieceVector<uint64_t> framesInputBusy{"frames_input_busy"};
   // Bytes handed to the writer thread and not yet written; records younger than 2 s are not counted.
   vrs::DataPieceValue<uint64_t> writerQueueBytes{"writer_queue_bytes"};
   vrs::DataPieceValue<double> processUserCpuS{"process_user_cpu_s"};

@@ -856,6 +856,7 @@ void StatsStream::join(StreamHost& host) {
   data_.framesDropped.stagedValues().reserve(n);
   data_.bytesWritten.stagedValues().reserve(n);
   data_.framesWithoutPoses.stagedValues().reserve(n);
+  data_.framesInputBusy.stagedValues().reserve(n);
 }
 
 const Record* StatsStream::createConfigurationRecord() {
@@ -875,11 +876,13 @@ void StatsStream::tick(When when) {
   auto& dropped = data_.framesDropped.stagedValues();
   auto& bytes = data_.bytesWritten.stagedValues();
   auto& withoutPoses = data_.framesWithoutPoses.stagedValues();
+  auto& inputBusy = data_.framesInputBusy.stagedValues();
   in.clear();
   written.clear();
   dropped.clear();
   bytes.clear();
   withoutPoses.clear();
+  inputBusy.clear();
   for (const auto& s : *streams_) {
     const StreamCounters& c = s->counters();
     in.push_back(c.framesIn.load());
@@ -887,6 +890,7 @@ void StatsStream::tick(When when) {
     dropped.push_back(c.framesDropped.load());
     bytes.push_back(c.bytesWritten.load());
     withoutPoses.push_back(c.framesWithoutPoses.load());
+    inputBusy.push_back(c.framesInputBusy.load());
   }
   // Count this stats record after snapshotting counters so the snapshot stays balanced
   // (in == written + dropped) and this stream's own final counters reconcile.

@@ -766,6 +766,8 @@ TEST_F(LiveFrames, FanoutCodecBusyMissesPreserveCountBalanceWithoutSyncRequest) 
   const ml2rec_stream_stats cv = cvStats();
   EXPECT_EQ(cv.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
   EXPECT_GE(cv.frames_dropped, 5u);
+  EXPECT_GE(cv.frames_input_busy, 5u);
+  EXPECT_LE(cv.frames_input_busy, cv.frames_dropped);
   EXPECT_GE(cv.frames_written, 20u);
   EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
   // Pre-encode busy drops must NOT call requestSync().

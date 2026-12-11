@@ -60,7 +60,8 @@ static_assert(sizeof(ml2rec_stream_stats) ==
                   sizeof(ml2rec_stream_stats::bytes_written) +
                   sizeof(ml2rec_stream_stats::last_t_ns) + sizeof(ml2rec_stream_stats::gaps) +
                   sizeof(ml2rec_stream_stats::rate_hz) + sizeof(ml2rec_stream_stats::state) +
-                  sizeof(ml2rec_stream_stats::frames_without_poses));
+                  sizeof(ml2rec_stream_stats::frames_without_poses) +
+                  sizeof(ml2rec_stream_stats::frames_input_busy));
 static_assert(sizeof(ml2rec_health) ==
               sizeof(ml2rec_health::writer_backlog_bytes) +
                   sizeof(ml2rec_health::writer_limit_bytes) +
@@ -116,7 +117,7 @@ TEST(Abi, StructSizesAreStable) {
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_IMAGE_FRAME), 160u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_ENCODED_FRAME), 40u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_FRAME_INPUT), 48u);
-  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_STREAM_STATS), 64u);
+  EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_STREAM_STATS), 72u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_HEALTH), 32u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_GAZE_SAMPLE), 80u);
   EXPECT_EQ(ml2rec_struct_size(ML2REC_STRUCT_XR_HANDLES), 32u);
@@ -181,6 +182,7 @@ TEST(Abi, StreamStatsOffsets) {
   EXPECT_EQ(offsetof(ml2rec_stream_stats, rate_hz), 48u);
   EXPECT_EQ(offsetof(ml2rec_stream_stats, state), 52u);
   EXPECT_EQ(offsetof(ml2rec_stream_stats, frames_without_poses), 56u);
+  EXPECT_EQ(offsetof(ml2rec_stream_stats, frames_input_busy), 64u);
 }
 
 TEST(Abi, HealthOffsets) {
@@ -250,4 +252,4 @@ TEST(Abi, LiveFrameStatsOffsets) {
   EXPECT_EQ(offsetof(ml2rec_live_frame_stats, reserved), 44u);
 }
 
-TEST(Abi, VersionIsCurrent) { EXPECT_EQ(ml2rec_abi_version(), 14u); }
+TEST(Abi, VersionIsCurrent) { EXPECT_EQ(ml2rec_abi_version(), 15u); }

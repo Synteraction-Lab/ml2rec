@@ -75,6 +75,8 @@ namespace Ml2Rec
         public StreamState State;
         /// <summary>Video frames written before their poses were looked up; 0 for other streams.</summary>
         public ulong FramesWithoutPoses;
+        /// <summary>Video frames dropped before encoding because no encoder input buffer was free (included in FramesDropped); 0 for other streams.</summary>
+        public ulong FramesInputBusy;
     }
 
     /// <summary>The file's writer, from Recorder.TryGetHealth, about once a second.</summary>

@@ -32,6 +32,7 @@ struct StreamCounters {
   std::atomic<float> rateHz{0};
   std::atomic<uint32_t> state{0};
   std::atomic<uint64_t> framesWithoutPoses{0};  // video only
+  std::atomic<uint64_t> framesInputBusy{0};     // video buffer/fanout input only (subset of dropped)
 
   void fill(ml2rec_stream_stats* out) const {
     out->frames_in = framesIn.load();
@@ -43,6 +44,7 @@ struct StreamCounters {
     out->rate_hz = rateHz.load();
     out->state = state.load();
     out->frames_without_poses = framesWithoutPoses.load();
+    out->frames_input_busy = framesInputBusy.load();
   }
 };
 

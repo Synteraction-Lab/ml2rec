@@ -341,7 +341,7 @@ As `ImuAccelerometer`.
 |---|---|---|
 | `stream_labels` | vector<string> |  |
 
-### Stats (version 3)
+### Stats (version 4)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -351,6 +351,7 @@ As `ImuAccelerometer`.
 | `frames_dropped` | vector<uint64> |  |
 | `bytes_written` | vector<uint64> | The records' contents, before compression. |
 | `frames_without_poses` | vector<uint64> | Video frames written before their poses were looked up, so their poses are NaN; 0 for other streams. Frames whose lookup found no pose are not counted. |
+| `frames_input_busy` | vector<uint64> | Video frames dropped before encoding because no encoder input buffer was free (`camera2_fanout` or caller `buffer` input; included in `frames_dropped`); 0 for surface-input video and other streams. |
 | `writer_queue_bytes` | uint64 | Bytes handed to the writer thread and not yet written. Records younger than 2 s wait elsewhere and are not counted. |
 | `process_user_cpu_s` | float64 |  |
 | `process_system_cpu_s` | float64 |  |

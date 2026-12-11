@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ML2REC_ABI_VERSION 14
+#define ML2REC_ABI_VERSION 15
 
 typedef enum ml2rec_status {
   ML2REC_OK = 0,
@@ -287,6 +287,8 @@ typedef struct ml2rec_stream_stats {
   uint32_t state;             /* ml2rec_stream_state */
   uint64_t frames_without_poses; /* video frames written before their poses were looked up; 0 for
                                   * other streams */
+  uint64_t frames_input_busy;    /* video frames dropped before encoding because no encoder input
+                                  * buffer was free (included in frames_dropped); 0 for other streams */
 } ml2rec_stream_stats;
 
 typedef struct ml2rec_health {

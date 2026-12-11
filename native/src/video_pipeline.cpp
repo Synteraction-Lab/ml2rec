@@ -311,7 +311,8 @@ void VideoPipeline::drain() {
          static_cast<unsigned long long>(c.spaceChanged));
     if (stream_.source() == VideoSource::kCamera2Fanout) {
       LOGI("%s: fanout input_busy_misses=%llu invalid_images=%llu", stream_.label().c_str(),
-           static_cast<unsigned long long>(fanoutInputMisses_.load(std::memory_order_relaxed)),
+           static_cast<unsigned long long>(
+               stream_.counters().framesInputBusy.load(std::memory_order_relaxed)),
            static_cast<unsigned long long>(fanoutInvalidImages_.load(std::memory_order_relaxed)));
     }
   }
@@ -351,7 +352,9 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   const ptrdiff_t buffer = encoder_->fillInput(f);
   if (buffer < 0) {
     c.framesDropped++;
-    if (buffer != ML2REC_ERR_STATE && buffer != ML2REC_ERR_INVALID_ARG) {
+    if (buffer == ML2REC_ERR_STATE) {
+      c.framesInputBusy.fetch_add(1, std::memory_order_relaxed);
+    } else if (buffer != ML2REC_ERR_INVALID_ARG) {
       failEncoder();
     }
     // With no free buffer the encoder is busy; never wait on the camera thread.
@@ -438,7 +441,7 @@ void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
     if (buffer == ML2REC_ERR_STATE) {
       // Codec input queue temporarily full: skip before encoding without requestSync() (HEVC
       // references stay intact) and without matcher_.lost() (FrameMatcher accounts the drop).
-      fanoutInputMisses_.fetch_add(1, std::memory_order_relaxed);
+      stream_.counters().framesInputBusy.fetch_add(1, std::memory_order_relaxed);
     } else {
       LOGW("%s: fanout encoder fillInput failed (%td)", stream_.label().c_str(), buffer);
       failEncoder();
