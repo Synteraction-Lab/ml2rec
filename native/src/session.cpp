@@ -208,6 +208,9 @@ int Session::startStreams(const std::string& path) {
       [this] { return writer_.getBackgroundThreadQueueByteSize(); },
       path,
       [this](int32_t thermalStatus, int64_t freeBytes) { onDeviceStatus(thermalStatus, freeBytes); },
+      [this](const char* name, const std::string& payload) {
+        if (events_ != nullptr) events_->recorder(name, payload);
+      },
   };
   for (auto& s : streams_) {
     s->setConfigTime(t0);

@@ -229,6 +229,8 @@ class FakeReader : public ml2rec::Camera {
   }
 
   void stop() override {
+    if (stopped_) return;
+    stopped_ = true;
     {
       std::lock_guard<std::mutex> lock(gMutex);
       if (gReader == this) gReader = nullptr;
@@ -241,6 +243,13 @@ class FakeReader : public ml2rec::Camera {
     if (thread_.joinable()) thread_.join();
     waitOnOwnThread(options_.readerCloseNs);
     event(config_.kind, "reader closed");
+  }
+
+  void releaseReader() override {
+    if (released_) return;
+    released_ = true;
+    waitOnOwnThread(options_.readerReleaseNs);
+    event(config_.kind, "reader released");
   }
 
   // Under gMutex.
@@ -300,6 +309,8 @@ class FakeReader : public ml2rec::Camera {
   std::condition_variable wake_;  // real time: the test's clock does not drive it
   std::deque<int64_t> pending_;
   bool stopping_ = false;
+  bool stopped_ = false;
+  bool released_ = false;
   std::thread thread_;
 };
 
@@ -362,7 +373,9 @@ class FakeCamera : public ml2rec::Camera {
     while (!stop_.waitForNs(periodNs)) {
       const int64_t now = ml2rec::monotonicNs();
       if (fails_ && now - startNs >= options_.cameraFailsAfterNs) {
-        listener_.onCameraFailed();
+        listener_.onCameraFailed(options_.cameraDisconnected
+                                     ? ml2rec::CameraFailureReason::kDisconnected
+                                     : ml2rec::CameraFailureReason::kError);
         while (options_.callsAfterFailing && !stop_.waitForNs(periodNs)) {
           listener_.onCaptureLost();
         }

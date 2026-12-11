@@ -2,11 +2,14 @@
 // times and camera poses. Android has the real ones, the host none, and the tests fakes.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <string>
 
+#include "clock.h"
 #include "ml2rec/ml2rec.h"
 #include "video_stream.h"
 
@@ -58,6 +61,58 @@ class Encoder {
   virtual void release(const EncoderOutput& output) = 0;
 };
 
+enum class CameraFailureReason {
+  kError,
+  kDisconnected,
+};
+
+// Lock-free close-phase breadcrumbs read only on timeout warnings.
+struct CameraCloseTrace {
+  std::atomic<const char*> rigStage{"idle"};
+  std::atomic<int64_t> rigStageStartNs{0};
+  std::atomic<int32_t> hwCameraId{-1};
+  std::atomic<const char*> hwPhase{"idle"};
+  std::atomic<int64_t> hwPhaseStartNs{0};
+  std::atomic<const char*> readerPhase{"idle"};
+  std::atomic<int64_t> readerPhaseStartNs{0};
+  std::atomic<int32_t> activeImages{0};
+
+  void setRigStage(const char* stage) {
+    rigStageStartNs.store(monotonicNs(), std::memory_order_relaxed);
+    rigStage.store(stage, std::memory_order_release);
+  }
+  void setHwPhase(int32_t camId, const char* phase) {
+    hwCameraId.store(camId, std::memory_order_relaxed);
+    hwPhaseStartNs.store(monotonicNs(), std::memory_order_relaxed);
+    hwPhase.store(phase, std::memory_order_release);
+  }
+  void setReaderPhase(const char* phase) {
+    readerPhaseStartNs.store(monotonicNs(), std::memory_order_relaxed);
+    readerPhase.store(phase, std::memory_order_release);
+  }
+
+  std::string format() const {
+    const int64_t now = monotonicNs();
+    const char* rStage = rigStage.load(std::memory_order_acquire);
+    const int64_t rStart = rigStageStartNs.load(std::memory_order_relaxed);
+    const int32_t camId = hwCameraId.load(std::memory_order_relaxed);
+    const char* hPhase = hwPhase.load(std::memory_order_acquire);
+    const int64_t hStart = hwPhaseStartNs.load(std::memory_order_relaxed);
+    const char* rdPhase = readerPhase.load(std::memory_order_acquire);
+    const int64_t rdStart = readerPhaseStartNs.load(std::memory_order_relaxed);
+    const int32_t imgs = activeImages.load(std::memory_order_relaxed);
+    const auto ms = [now](int64_t start) -> long long {
+      return start > 0 && now >= start ? static_cast<long long>((now - start) / 1000000LL) : 0LL;
+    };
+    char buf[256];
+    std::snprintf(buf, sizeof(buf),
+                  "stage=%s(%lldms) cam=%d hw=%s(%lldms) reader=%s(%lldms) active_images=%d",
+                  rStage, ms(rStart), static_cast<int>(camId), hPhase, ms(hStart), rdPhase,
+                  ms(rdStart), static_cast<int>(imgs));
+    return buf;
+  }
+};
+
 // Hears from a camera, on the camera's threads.
 class CameraListener {
  public:
@@ -66,16 +121,19 @@ class CameraListener {
   // A frame the camera started but could not deliver.
   virtual void onCaptureLost() = 0;
   // The camera was taken away or broke.
-  virtual void onCameraFailed() = 0;
+  virtual void onCameraFailed(CameraFailureReason reason) = 0;
 };
 
 class Camera {
  public:
   virtual ~Camera() = default;
+  virtual void setCloseTrace(CameraCloseTrace*) {}
   // Opens the camera and streams into the surface (none for a frame reader). Takes most of a second.
   virtual int start(void* encoderSurface) = 0;
-  // After it returns the listener hears nothing more.
+  // Stops hardware capture session and device. Serialized across CV/MR closes.
   virtual void stop() = 0;
+  // Tears down any AImageReader outside the hardware camera-close lock. Idempotent.
+  virtual void releaseReader() {}
 };
 
 // Hears from a frame reader, on its thread.

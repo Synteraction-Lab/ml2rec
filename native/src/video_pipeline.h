@@ -42,7 +42,7 @@ class VideoPipeline : private CameraListener {
  private:
   void onCaptureResult(int64_t ptsUs, const FrameMeta& meta) override;
   void onCaptureLost() override;
-  void onCameraFailed() override;
+  void onCameraFailed(CameraFailureReason reason) override;
   void drainLoop();
   // Never waits: on a camera's callback thread, or the caller's.
   void requestPoses(int64_t ptsUs, FrameMeta* meta, uint64_t liveId = 0);
@@ -52,13 +52,16 @@ class VideoPipeline : private CameraListener {
   void openCamera(bool requestSyncOnOpen = false);
   // Closes an evicted camera off the Camera2 callback thread so HAL resources are freed promptly.
   void closeEvictedCamera();
+  void retireRig(std::shared_ptr<CameraRig> rig);
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
   VideoStream& stream_;
   VideoConfig cfg_;
   std::unique_ptr<Encoder> encoder_;
-  std::mutex rigMutex_;  // guards rig_, closing_, and stoppingInput_
+  CallGate encoderInputGate_;  // open while buffer-input encoder submissions may run
+  std::mutex rigMutex_;  // guards rig_, retiringRigs_, closing_, and stoppingInput_
   std::shared_ptr<CameraRig> rig_;  // until the input has ended; the closer keeps it while it closes
+  std::vector<std::shared_ptr<CameraRig>> retiringRigs_;  // rigs closing gates during eviction/reopen
   std::unique_ptr<ClosingCamera> closing_;
   bool stoppingInput_ = false;
   bool fixWarned_ = false;
@@ -80,6 +83,7 @@ class VideoPipeline : private CameraListener {
   std::thread drainThread_;
   std::atomic<bool> cameraLost_{false};    // taken away or broken after it opened
   std::atomic<bool> evictPending_{false};  // set on Camera2 callback, drained off callback thread
+  std::atomic<bool> evictEventPending_{false};  // set on onDisconnected, logged on drain thread
 };
 
 }  // namespace ml2rec

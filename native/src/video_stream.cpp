@@ -67,6 +67,14 @@ VideoStream::VideoStream(const VideoConfig& config)
 
 VideoStream::~VideoStream() = default;
 
+void VideoStream::join(StreamHost& host) { onRecorderEvent_ = host.onRecorderEvent; }
+
+void VideoStream::noteCameraEvicted() {
+  if (onRecorderEvent_) {
+    onRecorderEvent_("camera_evicted", "{\"stream\": \"" + label() + "\"}");
+  }
+}
+
 const Record* VideoStream::createConfigurationRecord() {
   config_.deviceType.stage("MagicLeap2");
   config_.camera2Id.set(camera2Id(cfg_.kind));

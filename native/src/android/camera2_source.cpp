@@ -8,16 +8,22 @@
 #include <media/NdkImage.h>
 #include <media/NdkImageReader.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
+#include "call_gate.h"
 #include "clock.h"
 #include "logging.h"
 #include "ml_time.h"
 #include "ml2rec/ml2rec.h"
+#include "monotonic_condition.h"
 #include "video_platform.h"
 
 namespace ml2rec {
@@ -30,28 +36,68 @@ constexpr uint32_t kTagMrCaptureMode = 0x80000105;       // uint8, id 3
 constexpr uint32_t kTagMrMlTimeTimestamps = 0x80000106;  // int64[4], id 3
 constexpr uint32_t kTagMrIntrinsics = 0x80000113;        // float[n * 12], id 3
 
+// Bounded wait for ACameraCaptureSession onClosed when Binder holds the session ref after close().
+constexpr int64_t kSessionCloseWaitNs = 1000000000LL;
+// Log any individual Camera2 close phase taking longer than this so slow NDK calls stand out.
+constexpr int64_t kSlowClosePhaseNs = 500000000LL;
+
+class Camera2Source;
+
+// Heap-allocated callback context so late Camera2 Binder callbacks never dereference a destroyed
+// Camera2Source. Kept alive if onClosed times out until Binder eventually delivers onClosed.
+struct CameraCallbackState {
+  CallGate gate;
+  Camera2Source* owner = nullptr;
+  std::mutex closedMutex;
+  MonotonicCondition closedCond;
+  bool sessionClosed = false;
+};
+
+void retainUnclosedCallbackState(std::shared_ptr<CameraCallbackState> state) {
+  static std::mutex* mutex = new std::mutex;
+  static auto* retired = new std::vector<std::shared_ptr<CameraCallbackState>>;
+  std::lock_guard<std::mutex> lock(*mutex);
+  retired->erase(std::remove_if(retired->begin(), retired->end(),
+                                [](const auto& s) {
+                                  std::lock_guard<std::mutex> l(s->closedMutex);
+                                  return s->sessionClosed;
+                                }),
+                 retired->end());
+  retired->push_back(std::move(state));
+}
+
 class Camera2Source : public Camera {
  public:
   // `cameraId`: Camera2's. Without `results`, no capture result reaches the listener.
   Camera2Source(CameraListener& listener, const VideoConfig& config, uint32_t cameraId, bool results);
   ~Camera2Source() override;
 
+  void setCloseTrace(CameraCloseTrace* trace) override { trace_ = trace; }
   // The surface is an ANativeWindow.
   int start(void* encoderSurface) override;
   void stop() override;
+
+  uint32_t cameraId() const { return cameraId_; }
+  void onDeviceFailed(CameraFailureReason reason) { listener_.onCameraFailed(reason); }
+  void onCaptureLost() { listener_.onCaptureLost(); }
+  void handleResult(const ACameraMetadata* result);
 
  private:
   static void onCaptureCompleted(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
                                  const ACameraMetadata* result);
   static void onCaptureFailed(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
                               ACameraCaptureFailure*);
-  void handleResult(const ACameraMetadata* result);
+  void markPhase(const char* phase) {
+    if (trace_ != nullptr) trace_->setHwPhase(static_cast<int32_t>(cameraId_), phase);
+  }
 
   CameraListener& listener_;
   VideoConfig cfg_;
   bool mr_;
   uint32_t cameraId_;
   bool results_;
+  CameraCloseTrace* trace_ = nullptr;
+  std::shared_ptr<CameraCallbackState> cbState_;
   ACameraManager* manager_ = nullptr;
   ACameraDevice* device_ = nullptr;
   ACaptureSessionOutputContainer* outputs_ = nullptr;
@@ -73,6 +119,18 @@ bool find(const ACameraMetadata* metadata, uint32_t tag, uint32_t count,
   return ACameraMetadata_getConstEntry(metadata, tag, out) == ACAMERA_OK && out->count >= count;
 }
 
+// Guards NDK AImageReader callbacks from entry (before acquireNextImage) through AImage_delete so
+// AImageReader_delete never deadlocks on AImageReader::mLock with an already-posted callback.
+struct ReaderCallbackContext {
+  CallGate readerGate;
+  FrameReaderListener& listener;
+  CameraCloseTrace* trace = nullptr;
+  std::atomic<int32_t> activeImages{0};
+
+  explicit ReaderCallbackContext(FrameReaderListener& l, CameraCloseTrace* t)
+      : listener(l), trace(t) {}
+};
+
 }  // namespace
 
 // The main camera (id 0) into an AImageReader. It shares its sensor with the CV camera (id 1): the same
@@ -82,16 +140,21 @@ class Camera2Reader : public Camera, private CameraListener {
  public:
   Camera2Reader(FrameReaderListener& listener, const VideoConfig& config)
       : listener_(listener), cfg_(config) {}
-  ~Camera2Reader() override { stop(); }
+  ~Camera2Reader() override {
+    stop();
+    releaseReader();
+  }
 
+  void setCloseTrace(CameraCloseTrace* trace) override { trace_ = trace; }
   int start(void*) override;
   void stop() override;
+  void releaseReader() override;
 
  private:
   static void onImage(void* ctx, AImageReader* reader);
   void onCaptureResult(int64_t, const FrameMeta&) override {}
   void onCaptureLost() override {}
-  void onCameraFailed() override { listener_.onReaderFailed(); }
+  void onCameraFailed(CameraFailureReason) override { listener_.onReaderFailed(); }
 
   static constexpr uint32_t kMainCameraId = 0;
   // Each image is copied and returned within its callback.
@@ -99,6 +162,8 @@ class Camera2Reader : public Camera, private CameraListener {
 
   FrameReaderListener& listener_;
   VideoConfig cfg_;
+  CameraCloseTrace* trace_ = nullptr;
+  std::unique_ptr<ReaderCallbackContext> readerCtx_;
   AImageReader* reader_ = nullptr;
   std::unique_ptr<Camera2Source> camera_;
 };
@@ -113,7 +178,9 @@ std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const V
 
 int Camera2Reader::start(void*) {
   ANativeWindow* window = nullptr;
-  AImageReader_ImageListener imageListener{this, &Camera2Reader::onImage};
+  readerCtx_ = std::make_unique<ReaderCallbackContext>(listener_, trace_);
+  readerCtx_->readerGate.open();
+  AImageReader_ImageListener imageListener{readerCtx_.get(), &Camera2Reader::onImage};
   if (AImageReader_new(static_cast<int32_t>(cfg_.width), static_cast<int32_t>(cfg_.height),
                        AIMAGE_FORMAT_YUV_420_888, kMaxImages, &reader_) != AMEDIA_OK ||
       AImageReader_setImageListener(reader_, &imageListener) != AMEDIA_OK ||
@@ -124,27 +191,71 @@ int Camera2Reader::start(void*) {
   // Its own capture results are not read: the CV camera's give the same frames' times.
   CameraListener& self = *this;
   camera_ = std::make_unique<Camera2Source>(self, cfg_, kMainCameraId, false);
+  camera_->setCloseTrace(trace_);
   return camera_->start(window);
 }
 
 void Camera2Reader::stop() {
   if (camera_ != nullptr) {
+    // readerGate stays open while Camera2 hardware stops so in-flight frames are still acquired and
+    // deleted (deliverGate is already closed), draining HAL buffers cleanly before device close.
+    if (trace_ != nullptr) trace_->setReaderPhase("readerCameraStop");
     camera_->stop();
     camera_.reset();
   }
+}
+
+void Camera2Reader::releaseReader() {
   if (reader_ != nullptr) {
-    // Ends the reader's callback thread first (NdkImageReader.cpp): no image comes after it returns.
+    const int64_t t0 = monotonicNs();
+    // Close readerGate before clearing the listener and deleting the reader: already-posted NDK
+    // callback messages carry a copy of the listener and must not call acquireNextImage once
+    // AImageReader_delete holds mLock.
+    if (trace_ != nullptr) trace_->setReaderPhase("readerGateClose");
+    if (readerCtx_ != nullptr) {
+      readerCtx_->readerGate.close("reader-ndk");
+    }
+    if (trace_ != nullptr) trace_->setReaderPhase("readerClearListener");
+    AImageReader_setImageListener(reader_, nullptr);
+    if (trace_ != nullptr) trace_->setReaderPhase("readerDelete");
+    // Joins the reader's callback thread (NdkImageReader.cpp): readerCtx_ is safe to free after.
     AImageReader_delete(reader_);
     reader_ = nullptr;
+    const int64_t elapsedNs = monotonicNs() - t0;
+    if (elapsedNs >= kSlowClosePhaseNs) {
+      LOGW("camera %u reader teardown took %lld ms", kMainCameraId,
+           static_cast<long long>(elapsedNs / 1000000LL));
+    }
+    if (trace_ != nullptr) trace_->setReaderPhase("done");
   }
+  readerCtx_.reset();
 }
 
 void Camera2Reader::onImage(void* ctx, AImageReader* reader) {
-  auto* self = static_cast<Camera2Reader*>(ctx);
+  auto* state = static_cast<ReaderCallbackContext*>(ctx);
+  const CallGate::Pass pass(state->readerGate);
+  if (!pass) {
+    return;
+  }
   AImage* image = nullptr;
   if (AImageReader_acquireNextImage(reader, &image) != AMEDIA_OK || image == nullptr) {
     return;
   }
+  state->activeImages.fetch_add(1, std::memory_order_relaxed);
+  if (state->trace != nullptr) {
+    state->trace->activeImages.fetch_add(1, std::memory_order_relaxed);
+  }
+  struct ImageGuard {
+    AImage* img;
+    ReaderCallbackContext* st;
+    ~ImageGuard() {
+      AImage_delete(img);
+      st->activeImages.fetch_sub(1, std::memory_order_relaxed);
+      if (st->trace != nullptr) {
+        st->trace->activeImages.fetch_sub(1, std::memory_order_relaxed);
+      }
+    }
+  } guard{image, state};
   ml2rec_image_frame f{};
   int32_t width = 0, height = 0;
   bool ok = AImage_getWidth(image, &width) == AMEDIA_OK &&
@@ -172,8 +283,7 @@ void Camera2Reader::onImage(void* ctx, AImageReader* reader) {
     f.height = static_cast<uint32_t>(height);
   }
   // Always deliver to the listener so malformed images are counted as frames_invalid, not silently dropped.
-  self->listener_.onImage(f);
-  AImage_delete(image);
+  state->listener.onImage(f);
 }
 
 Camera2Source::Camera2Source(CameraListener& listener, const VideoConfig& config, uint32_t cameraId,
@@ -205,14 +315,23 @@ int Camera2Source::start(void* surface) {
     }
     ACameraMetadata_free(chars);
   }
-  deviceCallbacks_.context = this;
+  cbState_ = std::make_shared<CameraCallbackState>();
+  cbState_->owner = this;
+  cbState_->gate.open();
+  deviceCallbacks_.context = cbState_.get();
   deviceCallbacks_.onDisconnected = [](void* ctx, ACameraDevice*) {
-    LOGW("camera disconnected");
-    static_cast<Camera2Source*>(ctx)->listener_.onCameraFailed();
+    auto* st = static_cast<CameraCallbackState*>(ctx);
+    const CallGate::Pass pass(st->gate);
+    if (!pass) return;
+    LOGW("camera %u disconnected", st->owner->cameraId());
+    st->owner->onDeviceFailed(CameraFailureReason::kDisconnected);
   };
   deviceCallbacks_.onError = [](void* ctx, ACameraDevice*, int error) {
-    LOGW("camera error %d", error);
-    static_cast<Camera2Source*>(ctx)->listener_.onCameraFailed();
+    auto* st = static_cast<CameraCallbackState*>(ctx);
+    const CallGate::Pass pass(st->gate);
+    if (!pass) return;
+    LOGW("camera %u error %d", st->owner->cameraId(), error);
+    st->owner->onDeviceFailed(CameraFailureReason::kError);
   };
   camera_status_t st = ACameraManager_openCamera(manager_, id.c_str(), &deviceCallbacks_, &device_);
   if (st != ACAMERA_OK) {
@@ -243,8 +362,15 @@ int Camera2Source::start(void* surface) {
       return ML2REC_ERR_DEVICE;  // the camera would record its default composition
     }
   }
-  sessionCallbacks_.context = this;
-  sessionCallbacks_.onClosed = [](void*, ACameraCaptureSession*) {};
+  sessionCallbacks_.context = cbState_.get();
+  sessionCallbacks_.onClosed = [](void* ctx, ACameraCaptureSession*) {
+    auto* state = static_cast<CameraCallbackState*>(ctx);
+    {
+      std::lock_guard<std::mutex> lock(state->closedMutex);
+      state->sessionClosed = true;
+    }
+    state->closedCond.notifyAll();
+  };
   sessionCallbacks_.onReady = [](void*, ACameraCaptureSession*) {};
   sessionCallbacks_.onActive = [](void*, ACameraCaptureSession*) {};
   st = ACameraDevice_createCaptureSession(device_, outputs_, &sessionCallbacks_, &session_);
@@ -252,7 +378,7 @@ int Camera2Source::start(void* surface) {
     LOGW("createCaptureSession failed: %d", st);
     return ML2REC_ERR_DEVICE;
   }
-  captureCallbacks_.context = this;
+  captureCallbacks_.context = cbState_.get();
   captureCallbacks_.onCaptureCompleted = &Camera2Source::onCaptureCompleted;
   captureCallbacks_.onCaptureFailed = &Camera2Source::onCaptureFailed;
   // A lost buffer needs no callback: its capture result still arrives and counts the frame, which
@@ -270,17 +396,60 @@ int Camera2Source::start(void* surface) {
 }
 
 void Camera2Source::stop() {
+  const auto logIfSlow = [this](const char* phase, int64_t startNs) {
+    const int64_t elapsedNs = monotonicNs() - startNs;
+    if (elapsedNs >= kSlowClosePhaseNs) {
+      LOGW("camera %u close phase %s took %lld ms", cameraId_, phase,
+           static_cast<long long>(elapsedNs / 1000000LL));
+    }
+  };
+  if (cbState_ != nullptr) {
+    markPhase("gateClose");
+    const int64_t t0 = monotonicNs();
+    cbState_->gate.close("camera2-cb");
+    logIfSlow("gateClose", t0);
+  }
+  bool hadSession = false;
   if (session_ != nullptr) {
+    hadSession = true;
     // Close at once. A wait here for frames in flight, to save the video's last frame, timed out,
     // and one run then hung while closing the mixed reality camera.
+    markPhase("stopRepeating");
+    int64_t t0 = monotonicNs();
     ACameraCaptureSession_stopRepeating(session_);
+    logIfSlow("stopRepeating", t0);
+
+    markPhase("sessionClose");
+    t0 = monotonicNs();
     ACameraCaptureSession_close(session_);
+    logIfSlow("sessionClose", t0);
     session_ = nullptr;
+
+    if (cbState_ != nullptr) {
+      markPhase("waitSessionClosed");
+      t0 = monotonicNs();
+      bool closed = false;
+      {
+        std::unique_lock<std::mutex> lock(cbState_->closedMutex);
+        closed = cbState_->closedCond.waitForNs(lock, kSessionCloseWaitNs,
+                                                [this] { return cbState_->sessionClosed; });
+      }
+      if (!closed) {
+        LOGW("camera %u session onClosed timed out after %lld ms", cameraId_,
+             static_cast<long long>(kSessionCloseWaitNs / 1000000LL));
+      } else {
+        logIfSlow("waitSessionClosed", t0);
+      }
+    }
   }
   if (device_ != nullptr) {
+    markPhase("deviceClose");
+    const int64_t t0 = monotonicNs();
     ACameraDevice_close(device_);
+    logIfSlow("deviceClose", t0);
     device_ = nullptr;
   }
+  markPhase("freeHandles");
   if (request_ != nullptr) {
     ACaptureRequest_free(request_);
     request_ = nullptr;
@@ -301,16 +470,35 @@ void Camera2Source::stop() {
     ACameraManager_delete(manager_);
     manager_ = nullptr;
   }
+  if (cbState_ != nullptr) {
+    bool retain = false;
+    if (hadSession) {
+      std::lock_guard<std::mutex> lock(cbState_->closedMutex);
+      retain = !cbState_->sessionClosed;
+    }
+    if (retain) {
+      retainUnclosedCallbackState(std::move(cbState_));
+    } else {
+      cbState_.reset();
+    }
+  }
+  markPhase("done");
 }
 
 void Camera2Source::onCaptureCompleted(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
                                        const ACameraMetadata* result) {
-  static_cast<Camera2Source*>(ctx)->handleResult(result);
+  auto* st = static_cast<CameraCallbackState*>(ctx);
+  const CallGate::Pass pass(st->gate);
+  if (!pass) return;
+  st->owner->handleResult(result);
 }
 
 void Camera2Source::onCaptureFailed(void* ctx, ACameraCaptureSession*, ACaptureRequest*,
                                     ACameraCaptureFailure*) {
-  static_cast<Camera2Source*>(ctx)->listener_.onCaptureLost();
+  auto* st = static_cast<CameraCallbackState*>(ctx);
+  const CallGate::Pass pass(st->gate);
+  if (!pass) return;
+  st->owner->onCaptureLost();
 }
 
 void Camera2Source::handleResult(const ACameraMetadata* result) {

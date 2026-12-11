@@ -131,7 +131,7 @@ class VideoPipeline : public ::testing::Test {
     ml2rec::StopEvent never;
     std::atomic<bool> reaped{false};
     std::thread waiter([&] {
-      ml2rec::waitForClosingCameras(never);
+      ml2rec::waitForClosingCameras(never, /*timeoutNs=*/-1);
       reaped = true;
     });
     // The waiter counts as running until it waits; give it the time it asks for.
@@ -1244,6 +1244,145 @@ TEST_F(VideoPipeline, PreloadsMlPerceptionBeforeStartingVideoStreams) {
   EXPECT_GE(preloadsAtEncoderStart, 1);
   stopWhileTimeGoesOn(clock);
   destroy();
+}
+
+TEST_F(VideoPipeline, CameraDisconnectedEmitsEvictedEvent) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 300000000;
+  options.cameraDisconnected = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  withEvents_ = true;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(600);
+  ASSERT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  stopWhileTimeGoesOn(clock);
+  finishClosing(clock);
+  destroy();
+  EXPECT_EQ(events(4), (std::vector<std::pair<std::string, std::string>>{
+                           {"camera_evicted", "{\"stream\": \"rgb_cv\"}"}}));
+}
+
+TEST_F(VideoPipeline, EvictionRacingStopNeverViolatesEndInput) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 150000000;
+  options.cameraDisconnected = true;
+  options.callsAfterFailing = true;
+  options.cameraCloseNs = 200000000;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(160);
+  stopWhileTimeGoesOn(clock);
+  finishClosing(clock);
+  destroy();
+  EXPECT_EQ(fake_video::violations(), 0);
+}
+
+TEST_F(VideoPipeline, SerialCloseLockTimesOutWithoutStarvingSecondCamera) {
+  struct RestoreBounds {
+    ~RestoreBounds() { ml2rec::setCameraCloseBoundsForTest(-1, -1); }
+  } restore;
+  ml2rec::setCameraCloseBoundsForTest(400000000LL, -1);  // 400 ms serial lock bound
+
+  fake_video::Options options;
+  options.cameraCloseNs = 2500000000LL;  // 2.5 s close exceeds 400 ms serial bound
+  options.framesAfterEndDropped = true;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(2);
+  start();
+  clock.waitForSleepers(kHousekeeping + 2 * kPerVideo);
+  clock.advanceMs(200);
+  // Stop after sleep starts both closes in the background immediately.
+  std::atomic<bool> done{false};
+  std::thread stopper([&] {
+    EXPECT_EQ(ml2rec_session_stop_after_sleep(s_), ML2REC_OK);
+    done = true;
+  });
+  while (!done) {
+    clock.advanceMs(1);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  stopper.join();
+  destroy();
+  finishClosing(clock);
+
+  const std::vector<std::string> ev = fake_video::events();
+  const auto pos = [&](const std::string& what) {
+    return std::find(ev.begin(), ev.end(), what) - ev.begin();
+  };
+  ASSERT_EQ(std::count(ev.begin(), ev.end(), "rgb_cv camera closed"), 1);
+  ASSERT_EQ(std::count(ev.begin(), ev.end(), "rgb_mr camera closed"), 1);
+  // Second camera begins closing before the first finishes because the 400 ms serial bound fired.
+  const bool overlapped =
+      pos("rgb_mr camera closing") < pos("rgb_cv camera closed") &&
+      pos("rgb_cv camera closing") < pos("rgb_mr camera closed");
+  EXPECT_TRUE(overlapped);
+}
+
+TEST_F(VideoPipeline, WaitForClosingCamerasTimesOutLoudly) {
+  struct RestoreBounds {
+    ~RestoreBounds() { ml2rec::setCameraCloseBoundsForTest(-1, -1); }
+  } restore;
+  ml2rec::setCameraCloseBoundsForTest(-1, 500000000LL);  // 500 ms open wait bound
+
+  fake_video::Options options;
+  options.cameraCloseNs = 5000000000LL;
+  fake_video::Install fakes(options);
+  ml2rec::ManualClock clock;
+  create(1);
+  start();
+  clock.waitForSleepers(kHousekeeping + kPerVideo);
+  clock.advanceMs(200);
+  stopWhileTimeGoesOn(clock);
+  destroy();
+
+  // Previous camera is still closing for ~3 s more; second session must fail loudly after 500 ms.
+  create(1);
+  start();
+  for (int i = 0; i < 80 && stats(0).state != ML2REC_STREAM_FAILED; ++i) {
+    clock.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  EXPECT_EQ(stats(0).state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  stopWhileTimeGoesOn(clock);
+  destroy();
+  finishClosing(clock);
+}
+
+TEST_F(VideoPipeline, ReaderReleaseRunsOutsideSerialCloseLock) {
+  ml2rec::ManualClock clock;
+  std::atomic<bool> releaseStarted{false};
+  std::atomic<bool> secondHardwareStarted{false};
+  ml2rec::StopEvent allowReleaseDone;
+
+  // First close holds serial lock only for hardware, then blocks in afterUnlock (reader release).
+  ml2rec::ClosingCamera first(
+      [] {}, /*serialize=*/true,
+      [&] {
+        releaseStarted = true;
+        allowReleaseDone.waitForNs(5000000000LL);
+      },
+      "rgb_cv");
+  for (int i = 0; i < 2000 && !releaseStarted; ++i) {
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+  }
+  ASSERT_TRUE(releaseStarted.load());
+
+  // Second close must acquire serial lock and run hardware close immediately despite first's reader release.
+  ml2rec::ClosingCamera second([&] { secondHardwareStarted = true; }, /*serialize=*/true, {},
+                               "rgb_mr");
+  for (int i = 0; i < 2000 && !secondHardwareStarted; ++i) {
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+  }
+  EXPECT_TRUE(secondHardwareStarted.load());
+  allowReleaseDone.set();
+  finishClosing(clock);
 }
 
 }  // namespace

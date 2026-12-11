@@ -78,6 +78,7 @@ int VideoPipeline::start() {
     return ML2REC_ERR_UNSUPPORTED;
   }
   state_ = State::kRunning;
+  encoderInputGate_.open();
   if (live_ != nullptr) {
     live_->start();
   }
@@ -120,6 +121,20 @@ void VideoPipeline::openCamera(bool requestSyncOnOpen) {
       std::move(opened));
 }
 
+void VideoPipeline::retireRig(std::shared_ptr<CameraRig> rig) {
+  // Not heard from now on: its close may wait behind another camera's, and a stop in that time frees
+  // what it would call. Tracked in retiringRigs_ until closeGates() returns so endInput() waits too.
+  rig->closeGates();
+  {
+    std::lock_guard<std::mutex> lock(rigMutex_);
+    retiringRigs_.erase(std::remove(retiringRigs_.begin(), retiringRigs_.end(), rig),
+                        retiringRigs_.end());
+  }
+  auto trace = rig->closeTrace();
+  const ClosingCamera closing([rig] { rig->closeHardware(); }, /*serialize=*/true,
+                              [rig] { rig->releaseReaders(); }, stream_.label(), std::move(trace));
+}
+
 void VideoPipeline::closeEvictedCamera() {
   std::shared_ptr<CameraRig> evicted;
   {
@@ -133,13 +148,11 @@ void VideoPipeline::closeEvictedCamera() {
     }
     evictPending_ = false;
     evicted = std::move(rig_);
+    retiringRigs_.push_back(evicted);
   }
-  // Not heard from now on: its close may wait behind another camera's, and a stop in that time frees
-  // what it would call.
-  evicted->closeGates();
   // Close off Camera2's callback thread so the evicted device is released promptly, serialized
   // against any other evicted camera so CV and MR do not stall closing concurrently.
-  const ClosingCamera closing([rig = std::move(evicted)] { rig->close(); }, /*serialize=*/true);
+  retireRig(std::move(evicted));
 }
 
 bool VideoPipeline::reopenLostCamera() {
@@ -155,13 +168,14 @@ bool VideoPipeline::reopenLostCamera() {
       return live_ != nullptr && live_->readerFailed() && rig_ != nullptr && rig_->reopenReader();
     }
     oldRig = std::move(rig_);
+    if (oldRig) {
+      retiringRigs_.push_back(oldRig);
+    }
   }
   // Close the evicted rig's gates before clearing the lost/evict flags and reviving the stream so
   // a late callback from the old camera cannot poison the reopened rig.
   if (oldRig) {
-    oldRig->closeGates();
-    // Closes on its own serialized thread; the camera that opens next waits for it.
-    const ClosingCamera closing([rig = std::move(oldRig)] { rig->close(); }, /*serialize=*/true);
+    retireRig(std::move(oldRig));
   }
   cameraLost_ = false;
   evictPending_ = false;
@@ -197,7 +211,10 @@ void VideoPipeline::stopInput() {
   rig->closeReaderGate();
   // An opening camera too: the closer waits for it to open, then closes it. Serialized so ML2's MR
   // camera never closes beside CV when CV hits the stop bound or after a sleep (bound 0).
-  auto closer = std::make_unique<ClosingCamera>([rig] { rig->close(); }, /*serialize=*/true);
+  auto trace = rig->closeTrace();
+  auto closer = std::make_unique<ClosingCamera>([rig] { rig->closeHardware(); }, /*serialize=*/true,
+                                                [rig] { rig->releaseReaders(); }, stream_.label(),
+                                                std::move(trace));
   std::lock_guard<std::mutex> lock(rigMutex_);
   closing_ = std::move(closer);
 }
@@ -216,18 +233,27 @@ bool VideoPipeline::endInput(int64_t deadlineNs) {
   } else {
     joinClosedCameras();
   }
-  if (!closed) {
-    LOGW("%s: the camera is still closing; the file does not wait for it", stream_.label().c_str());
-  }
   std::shared_ptr<CameraRig> rig;
+  std::vector<std::shared_ptr<CameraRig>> retiring;
   {
     std::lock_guard<std::mutex> lock(rigMutex_);
     rig = std::move(rig_);
+    retiring = retiringRigs_;
+  }
+  if (!closed) {
+    LOGW("%s: the camera is still closing (%s); the file does not wait for it",
+         stream_.label().c_str(), rig ? rig->closeStatus().c_str() : "no rig");
   }
   if (rig != nullptr) {
     rig->closeGates();  // what the camera still says is not heard
     rig.reset();
   }
+  for (auto& oldRig : retiring) {
+    oldRig->closeGates();
+  }
+  retiring.clear();
+  // Drain every in-flight buffer-input submission before signaling end-of-stream to the codec.
+  encoderInputGate_.close("encoder-input");
   if (state_ == State::kRunning) {
     // The drain thread then writes everything up to end-of-stream.
     encoder_->endInput();
@@ -262,7 +288,8 @@ void VideoPipeline::drain() {
 }
 
 int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
-  if (state_ != State::kRunning) {
+  const CallGate::Pass inputPass(encoderInputGate_);
+  if (!inputPass || state_ != State::kRunning) {
     return ML2REC_ERR_STATE;
   }
   if (f.width != cfg_.width || f.height != cfg_.height || !validNv12Input(f)) {
@@ -352,9 +379,12 @@ void VideoPipeline::addPoses(int64_t ptsUs, FrameMeta* meta) {
 
 void VideoPipeline::onCaptureLost() { matcher_.lost(); }
 
-void VideoPipeline::onCameraFailed() {
+void VideoPipeline::onCameraFailed(CameraFailureReason reason) {
   cameraLost_ = true;
   evictPending_ = true;
+  if (reason == CameraFailureReason::kDisconnected) {
+    evictEventPending_.store(true, std::memory_order_release);
+  }
   stream_.fail();
 }
 
@@ -378,6 +408,9 @@ void VideoPipeline::drainLoop() {
   const auto metaWait = stream_.source() == VideoSource::kCamera2 ? kCaptureResultWait
                                                                 : std::chrono::milliseconds(0);
   while (true) {
+    if (evictEventPending_.exchange(false, std::memory_order_acq_rel)) {
+      stream_.noteCameraEvicted();
+    }
     if (evictPending_.load()) {
       closeEvictedCamera();
     }
@@ -429,6 +462,9 @@ void VideoPipeline::drainLoop() {
     if (out.end) {
       break;
     }
+  }
+  if (evictEventPending_.exchange(false, std::memory_order_acq_rel)) {
+    stream_.noteCameraEvicted();
   }
   matcher_.finish();
 }

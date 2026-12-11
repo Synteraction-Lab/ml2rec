@@ -20,6 +20,7 @@ struct Options {
   int cameraOpenFailsOnAttempt = 0;  // 1-based attempt number that fails to open; 0: none
   int64_t cameraFailsAfterNs = 0;  // the camera is taken away then; 0: never
   int failingCameras = 0;          // with cameraFailsAfterNs, only the first this many; 0: all
+  bool cameraDisconnected = false;  // report onDisconnected (evicted) rather than generic error
   bool callsAfterFailing = false;  // a camera taken away goes on calling, as Camera2's may, until closed
   bool encoderThrows = false;      // making one does
   bool dequeueThrows = false;
@@ -39,6 +40,7 @@ struct Options {
   bool readerOpenFails = false;  // the main camera's frame reader
   bool readerImagesFirst = false;  // the reader gets a frame before the CV camera's result of it
   int64_t readerCloseNs = 0;       // how long the frame reader takes to close
+  int64_t readerReleaseNs = 0;     // how long releaseReader() takes outside the serial close lock
   int readerFailsAfter = 0;        // the frame reader breaks after this many images; 0: never
   std::string encoderName = "fake.hevc.encoder";
   // A frame into an encoder whose input has ended is dropped, as Android's surface input drops it,

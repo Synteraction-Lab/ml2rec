@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 
 #include "call_gate.h"
@@ -22,7 +23,7 @@ class GatedCameraListener : public CameraListener {
  public:
   explicit GatedCameraListener(CameraListener& target) : target_(target) { gate_.open(); }
   // Returns once no call is under way. Any thread.
-  void close() { gate_.close(); }
+  void close() { gate_.close("camera"); }
   // Runs `f` if the gate is open, as a call of the camera's.
   template <typename F>
   void call(F&& f) {
@@ -38,9 +39,9 @@ class GatedCameraListener : public CameraListener {
     const CallGate::Pass pass(gate_);
     if (pass) target_.onCaptureLost();
   }
-  void onCameraFailed() override {
+  void onCameraFailed(CameraFailureReason reason) override {
     const CallGate::Pass pass(gate_);
-    if (pass) target_.onCameraFailed();
+    if (pass) target_.onCameraFailed(reason);
   }
 
  private:
@@ -52,7 +53,7 @@ class GatedCameraListener : public CameraListener {
 class GatedReaderListener : public FrameReaderListener {
  public:
   explicit GatedReaderListener(FrameReaderListener& target) : target_(target) { gate_.open(); }
-  void close() { gate_.close(); }
+  void close() { gate_.close("reader"); }
 
   void onImage(const ml2rec_image_frame& image) override {
     const CallGate::Pass pass(gate_);
@@ -93,15 +94,22 @@ class CameraRig {
   void closeReaderGate() { readerListener_ ? readerListener_->close() : void(); }
   // Nothing is heard after it returns.
   void closeGates();
-  // Gives up a wait to open, waits for the opening to end, then closes the reader and the camera.
-  // Blocks for as long as they take: on the closer's thread.
+  // Phase 1 of closing (serialized across cameras): stops opening and closes Camera2 hardware.
+  void closeHardware();
+  // Phase 2 of closing (outside the hardware close lock): deletes any AImageReader and resets handles.
+  void releaseReaders();
+  // Runs both phases in order.
   void close();
+  // Lock-free diagnostic summary of the current close phase, for timeout warnings.
+  std::string closeStatus() const { return closeTrace_->format(); }
+  std::shared_ptr<CameraCloseTrace> closeTrace() const { return closeTrace_; }
 
  private:
   void openCamera(const std::function<void()>& failed, const std::function<void()>& opened);
 
   const VideoConfig cfg_;
   void* const surface_;
+  std::shared_ptr<CameraCloseTrace> closeTrace_;  // outlives camera_ and reader_
   GatedCameraListener listener_;
   std::unique_ptr<GatedReaderListener> readerListener_;
   std::unique_ptr<Camera> camera_;
@@ -115,12 +123,19 @@ class CameraRig {
   std::thread readerThread_;
 };
 
+// Default bounds on serialized close acquisition and waiting for background closes before opening.
+constexpr int64_t kDefaultSerialCloseBoundNs = 10000000000LL;
+constexpr int64_t kDefaultWaitClosingBoundNs = 15000000000LL;
+
 // What is being closed on its own thread.
 class ClosingCamera {
  public:
-  // Starts running `close` on its own thread. With `serialize`, waits for any other serialized
-  // close (stop / eviction / resume) so ML2's CV and MR cameras do not close concurrently.
-  explicit ClosingCamera(std::function<void()> close, bool serialize = false);
+  // Starts running `closeHardware` on its own thread, then `afterUnlock` (if set) after releasing
+  // the serialization lock. With `serialize`, waits up to the serial close bound for any other
+  // serialized close so ML2's CV and MR cameras do not close concurrently.
+  explicit ClosingCamera(std::function<void()> closeHardware, bool serialize = false,
+                         std::function<void()> afterUnlock = {}, std::string label = {},
+                         std::shared_ptr<CameraCloseTrace> trace = {});
   // Does not wait: what is not closed yet goes on closing.
   ~ClosingCamera();
 
@@ -133,10 +148,14 @@ class ClosingCamera {
   std::shared_ptr<State> state_;
 };
 
-// Before a camera opens: waits for every camera still closing. False if `cancel` was set first.
-bool waitForClosingCameras(StopEvent& cancel);
+// Before a camera opens: waits for every camera still closing, up to `timeoutNs` (< 0 for no bound).
+// False if `cancel` was set first or `timeoutNs` elapsed.
+bool waitForClosingCameras(StopEvent& cancel, int64_t timeoutNs = -2);
 
 // Joins any background camera-close threads that have already finished, without waiting.
 void joinClosedCameras();
+
+// Test hook: overrides serial-close and wait-for-closing bounds (pass < 0 to restore defaults).
+void setCameraCloseBoundsForTest(int64_t serialBoundNs, int64_t waitBoundNs);
 
 }  // namespace ml2rec

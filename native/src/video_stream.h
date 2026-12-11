@@ -47,6 +47,7 @@ class VideoStream : public StreamBase {
   explicit VideoStream(const VideoConfig& config);
   ~VideoStream() override;
 
+  void join(StreamHost& host) override;
   int start() override;
   void stopSource() override;
   bool slowToStop() const override { return true; }  // a camera
@@ -74,6 +75,8 @@ class VideoStream : public StreamBase {
   // The codec's parameter sets, prepended to any keyframe that lacks them.
   void setCodecConfig(const uint8_t* data, size_t size);
   void setEncoderName(const std::string& name) { encoderName_ = name; }
+  // Notes that the camera was disconnected/evicted by another client or the system. Off callback thread.
+  void noteCameraEvicted();
 
   const VideoConfig& config() const { return cfg_; }
   // Frames written whose pose lookup was late or found no room. Any thread.
@@ -103,6 +106,7 @@ class VideoStream : public StreamBase {
   std::atomic<bool> keyframeWanted_{false};  // set by restartAtKeyframe, taken by writeEncoded
   std::unique_ptr<LiveFrames> live_;  // outlives the pipeline: the app may still hold frames
   std::unique_ptr<VideoPipeline> pipeline_;
+  std::function<void(const char*, const std::string&)> onRecorderEvent_;
 };
 
 }  // namespace ml2rec
