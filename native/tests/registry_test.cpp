@@ -97,49 +97,99 @@ TEST_F(Registry, HasTheLimitsOfTheOptions) {
   EXPECT_GE(checked, 11);
 }
 
-// The core refuses, in the resolvers' words, an option that cannot be recorded beside another stream:
-// a config that skips the resolvers must not record a black or stolen camera.
+// The core refuses, in the resolvers' words, any session-option requirement or stream conflict
+// declared in the registry: a config that skips the resolvers must not record a black or stolen camera.
 TEST_F(Registry, CoreRefusesWhatTheResolversRefuse) {
   int checked = 0;
+  const auto defaultPart = [&](const char* streamName, Document::AllocatorType& a) {
+    Value part(rapidjson::kObjectType);
+    if (streams()[streamName].HasMember("options")) {
+      for (const auto& o : streams()[streamName]["options"].GetObject()) {
+        Value v;
+        v.CopyFrom(o.value["default"], a);
+        part.AddMember(Value(o.name, a), v, a);
+      }
+    }
+    return part;
+  };
+  const auto otherChoice = [&](const char* sessionKey, const char* required) -> std::string {
+    for (const auto& c : document_["session"][sessionKey]["choices"].GetArray()) {
+      if (std::string(c.GetString()) != required) return c.GetString();
+    }
+    return "";
+  };
+  const auto expectRefused = [](const Document& config, const std::string& expectedError) {
+    rapidjson::StringBuffer json;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(json);
+    config.Accept(writer);
+    ml2rec_session* s = nullptr;
+    ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
+    EXPECT_EQ(ml2rec_session_configure(s, json.GetString()), ML2REC_ERR_INVALID_ARG) << json.GetString();
+    EXPECT_EQ(std::string(ml2rec_last_error()), "session_configure: " + expectedError);
+    ml2rec_session_destroy(s);
+  };
+
   for (const auto& entry : streams().GetObject()) {
+    const char* name = entry.name.GetString();
+    if (entry.value.HasMember("needs_session")) {
+      for (const auto& need : entry.value["needs_session"].GetObject()) {
+        Document config(rapidjson::kObjectType);
+        auto& a = config.GetAllocator();
+        config.AddMember("version", 1, a);
+        const std::string wrong = otherChoice(need.name.GetString(), need.value.GetString());
+        ASSERT_FALSE(wrong.empty());
+        config.AddMember(Value(need.name, a), Value(wrong.c_str(), a), a);
+        Value streamsPart(rapidjson::kObjectType);
+        streamsPart.AddMember(Value(name, a), defaultPart(name, a), a);
+        config.AddMember("streams", streamsPart, a);
+        expectRefused(config, std::string("streams.") + name + ": needs " + need.name.GetString() +
+                                  " to be " + need.value.GetString());
+        ++checked;
+      }
+    }
     if (!entry.value.HasMember("option_needs")) continue;
     for (const auto& needs : entry.value["option_needs"].GetObject()) {
-      if (!needs.value.HasMember("not_with")) continue;
       const Value& option = entry.value["options"][needs.name.GetString()];
+      if (needs.value.HasMember("session")) {
+        for (const auto& need : needs.value["session"].GetObject()) {
+          Document config(rapidjson::kObjectType);
+          auto& a = config.GetAllocator();
+          config.AddMember("version", 1, a);
+          const std::string wrong = otherChoice(need.name.GetString(), need.value.GetString());
+          ASSERT_FALSE(wrong.empty());
+          config.AddMember(Value(need.name, a), Value(wrong.c_str(), a), a);
+          Value streamsPart(rapidjson::kObjectType);
+          Value part = defaultPart(name, a);
+          part[needs.name.GetString()].CopyFrom(
+              option["default"] == option["max"] ? option["min"] : option["max"], a);
+          streamsPart.AddMember(Value(name, a), part, a);
+          config.AddMember("streams", streamsPart, a);
+          expectRefused(config, std::string("streams.") + name + "." + needs.name.GetString() +
+                                    ": needs " + need.name.GetString() + " to be " +
+                                    need.value.GetString());
+          ++checked;
+        }
+      }
+      if (!needs.value.HasMember("not_with")) continue;
       for (const auto& other : needs.value["not_with"].GetObject()) {
         Document config(rapidjson::kObjectType);
         auto& a = config.GetAllocator();
         Value streamsPart(rapidjson::kObjectType);
-        for (const char* name : {entry.name.GetString(), other.name.GetString()}) {
-          Value part(rapidjson::kObjectType);
-          for (const auto& o : streams()[name]["options"].GetObject()) {
-            Value v;
-            v.CopyFrom(o.value["default"], a);
-            part.AddMember(Value(o.name, a), v, a);
-          }
-          streamsPart.AddMember(Value(name, a), part, a);
+        for (const char* sName : {name, other.name.GetString()}) {
+          streamsPart.AddMember(Value(sName, a), defaultPart(sName, a), a);
         }
-        Value& changed = streamsPart[entry.name.GetString()][needs.name.GetString()];
+        Value& changed = streamsPart[name][needs.name.GetString()];
         changed.CopyFrom(option["default"] == option["max"] ? option["min"] : option["max"], a);
         config.AddMember("version", 1, a);
         config.AddMember("streams", streamsPart, a);
-        rapidjson::StringBuffer json;
-        rapidjson::Writer<rapidjson::StringBuffer> writer(json);
-        config.Accept(writer);
-
-        ml2rec_session* s = nullptr;
-        ASSERT_EQ(ml2rec_session_create(&s), ML2REC_OK);
-        EXPECT_EQ(ml2rec_session_configure(s, json.GetString()), ML2REC_ERR_INVALID_ARG) << json.GetString();
-        EXPECT_EQ(std::string(ml2rec_last_error()),
-                  std::string("session_configure: streams.") + entry.name.GetString() + "." +
-                      needs.name.GetString() + ": not while " + other.name.GetString() +
-                      " is recorded: " + other.value.GetString());
-        ml2rec_session_destroy(s);
+        expectRefused(config, std::string("streams.") + name + "." + needs.name.GetString() +
+                                  ": not while " + other.name.GetString() +
+                                  " is recorded: " + other.value.GetString());
         ++checked;
       }
     }
   }
-  EXPECT_GE(checked, 1);
+  EXPECT_GE(checked, 2);
 }
 
 }  // namespace

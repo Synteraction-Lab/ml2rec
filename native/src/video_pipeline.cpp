@@ -63,8 +63,9 @@ int VideoPipeline::start() {
   if (encoder_ == nullptr) {
     return ML2REC_ERR_UNSUPPORTED;
   }
-  const bool fromCamera = stream_.source() == VideoSource::kCamera2;
-  const int status = encoder_->start(cfg_, fromCamera);
+  const bool fromCamera = isCamera2Source(stream_.source());
+  const bool surfaceInput = stream_.source() == VideoSource::kCamera2;
+  const int status = encoder_->start(cfg_, surfaceInput);
   if (!encoder_->name().empty()) {
     stream_.setEncoderName(encoder_->name());
     LOGI("%s encoder: %s", stream_.label().c_str(), encoder_->name().c_str());
@@ -101,8 +102,11 @@ int VideoPipeline::start() {
 
 void VideoPipeline::openCamera(bool requestSyncOnOpen) {
   CameraListener& self = *this;
-  auto rig = std::make_shared<CameraRig>(self, live_ != nullptr ? &live_->imageListener() : nullptr,
-                                         cfg_, encoder_->inputSurface());
+  const bool fanout = stream_.source() == VideoSource::kCamera2Fanout;
+  FrameReaderListener* reader = fanout ? static_cast<FrameReaderListener*>(this)
+                                       : (live_ != nullptr ? &live_->imageListener() : nullptr);
+  void* surface = fanout ? nullptr : encoder_->inputSurface();
+  auto rig = std::make_shared<CameraRig>(self, reader, cfg_, surface);
   {
     std::lock_guard<std::mutex> lock(rigMutex_);
     if (stoppingInput_) return;
@@ -164,8 +168,10 @@ bool VideoPipeline::reopenLostCamera() {
       return false;
     }
     if (!cameraLost_.load()) {
-      // Main camera live-frame reader can fail independently while the CV camera keeps running.
-      return live_ != nullptr && live_->readerFailed() && rig_ != nullptr && rig_->reopenReader();
+      // Main camera live-frame reader can fail independently while the CV camera keeps running
+      // (surface mode only; in camera2_fanout the reader IS the CV camera).
+      return stream_.source() == VideoSource::kCamera2 && live_ != nullptr &&
+             live_->readerFailed() && rig_ != nullptr && rig_->reopenReader();
     }
     oldRig = std::move(rig_);
     if (oldRig) {
@@ -283,6 +289,11 @@ void VideoPipeline::drain() {
          static_cast<unsigned long long>(c.worldUnknown),
          static_cast<unsigned long long>(c.mlFailed),
          static_cast<unsigned long long>(c.spaceChanged));
+    if (stream_.source() == VideoSource::kCamera2Fanout) {
+      LOGI("%s: fanout input_busy_misses=%llu invalid_images=%llu", stream_.label().c_str(),
+           static_cast<unsigned long long>(fanoutInputMisses_.load(std::memory_order_relaxed)),
+           static_cast<unsigned long long>(fanoutInvalidImages_.load(std::memory_order_relaxed)));
+    }
   }
   matcher_.finish();  // frames that arrived after the drain thread had ended
 }
@@ -320,14 +331,112 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   const ptrdiff_t buffer = encoder_->fillInput(f);
   if (buffer < 0) {
     c.framesDropped++;
+    if (buffer != ML2REC_ERR_STATE && buffer != ML2REC_ERR_INVALID_ARG) {
+      encoderFailed_.store(true, std::memory_order_release);
+      stream_.fail();
+    }
     // With no free buffer the encoder is busy; never wait on the camera thread.
     return buffer == ML2REC_ERR_STATE ? ML2REC_OK : static_cast<int>(buffer);
   }
   const int64_t ptsUs = meta.captureTNs / 1000;
   requestPoses(ptsUs, &meta);
   matcher_.add(ptsUs, meta);
-  encoder_->queueInput(buffer, ptsUs);
+  const int qst = encoder_->queueInput(buffer, ptsUs);
+  if (qst != ML2REC_OK) {
+    encoderFailed_.store(true, std::memory_order_release);
+    stream_.fail();
+    return qst;
+  }
   return ML2REC_OK;
+}
+
+void VideoPipeline::onImage(const ml2rec_image_frame& image) {
+  guardThread("fanout image", [&] { onFanoutImage(image); },
+              [this] {
+                encoderFailed_.store(true, std::memory_order_release);
+                stream_.fail();
+              });
+}
+
+void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
+  // Validate dimensions and plane bounds strictly before reserving a slot or dequeuing a codec buffer.
+  if (image.width != cfg_.width || image.height != cfg_.height || !validNv12Input(image)) {
+    if (live_ != nullptr) {
+      live_->noteInvalidImage(image);
+    }
+    fanoutInvalidImages_.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  const int64_t arrivalTNs = monotonicNs();
+  LiveFrameRing::FanoutReservation res;
+  if (live_ != nullptr) {
+    live_->onFanoutFrameArrived();
+    res = live_->ring().copyToSlotNonBlocking(image);
+  }
+  struct FinishSlotGuard {
+    LiveFrames* live;
+    LiveFrameRing::FanoutReservation res;
+    int64_t rawNs;
+    int64_t arrivalNs;
+    ~FinishSlotGuard() {
+      if (live != nullptr && res) {
+        live->ring().finishSlot(res, rawNs, arrivalNs);
+      }
+    }
+  } finishGuard{live_, res, image.raw_capture_time_ns, arrivalTNs};
+
+  // Single gralloc read: when copied to a cached LiveFrameRing slot, feed the encoder from that
+  // cached NV12 buffer while the slot stays in State::kWriting; otherwise feed directly from gralloc.
+  ml2rec_image_frame encodeSrc = image;
+  if (res) {
+    const uint32_t w = cfg_.width;
+    const uint32_t h = cfg_.height;
+    encodeSrc = {};
+    encodeSrc.raw_capture_time_ns = image.raw_capture_time_ns;
+    encodeSrc.width = w;
+    encodeSrc.height = h;
+    encodeSrc.pixel_format = ML2REC_PIXEL_NV12;
+    encodeSrc.plane_data[0] = res.pixels;
+    encodeSrc.plane_data[1] = res.pixels + static_cast<size_t>(w) * h;
+    encodeSrc.plane_row_stride[0] = w;
+    encodeSrc.plane_row_stride[1] = w;
+    encodeSrc.plane_pixel_stride[0] = 1;
+    encodeSrc.plane_pixel_stride[1] = 2;
+    encodeSrc.plane_data_length[0] = w * h;
+    encodeSrc.plane_data_length[1] = w * h / 2;
+  }
+
+  const CallGate::Pass inputPass(encoderInputGate_);
+  if (!inputPass || state_.load(std::memory_order_acquire) != State::kRunning ||
+      encoderFailed_.load(std::memory_order_acquire)) {
+    return;
+  }
+  const ptrdiff_t buffer = encoder_->fillInput(encodeSrc);
+  if (buffer < 0) {
+    if (buffer == ML2REC_ERR_STATE) {
+      // Codec input queue temporarily full: skip before encoding without requestSync() (HEVC
+      // references stay intact) and without matcher_.lost() (FrameMatcher accounts the drop).
+      fanoutInputMisses_.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      LOGW("%s: fanout encoder fillInput failed (%td)", stream_.label().c_str(), buffer);
+      encoderFailed_.store(true, std::memory_order_release);
+      stream_.fail();
+    }
+    return;
+  }
+  const int qst = encoder_->queueInput(buffer, image.raw_capture_time_ns / 1000);
+  if (qst != ML2REC_OK) {
+    LOGW("%s: fanout encoder queueInput failed (%d)", stream_.label().c_str(), qst);
+    encoderFailed_.store(true, std::memory_order_release);
+    stream_.fail();
+  }
+}
+
+void VideoPipeline::onReaderFailed() {
+  if (live_ != nullptr) {
+    live_->noteReaderFailed();
+  }
+  onCameraFailed(CameraFailureReason::kError);
 }
 
 void VideoPipeline::onCaptureResult(int64_t ptsUs, const FrameMeta& meta) {
@@ -405,8 +514,8 @@ const uint8_t* VideoPipeline::fixParameterSets(const uint8_t* data, size_t* size
 
 void VideoPipeline::drainLoop() {
   nameThread("ml2rec-drain");
-  const auto metaWait = stream_.source() == VideoSource::kCamera2 ? kCaptureResultWait
-                                                                : std::chrono::milliseconds(0);
+  const auto metaWait = isCamera2Source(stream_.source()) ? kCaptureResultWait
+                                                          : std::chrono::milliseconds(0);
   while (true) {
     if (evictEventPending_.exchange(false, std::memory_order_acq_rel)) {
       stream_.noteCameraEvicted();

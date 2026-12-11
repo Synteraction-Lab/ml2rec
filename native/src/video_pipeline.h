@@ -18,7 +18,7 @@
 
 namespace ml2rec {
 
-class VideoPipeline : private CameraListener {
+class VideoPipeline : private CameraListener, private FrameReaderListener {
  public:
   explicit VideoPipeline(VideoStream& stream);
   ~VideoPipeline() override;
@@ -43,6 +43,10 @@ class VideoPipeline : private CameraListener {
   void onCaptureResult(int64_t ptsUs, const FrameMeta& meta) override;
   void onCaptureLost() override;
   void onCameraFailed(CameraFailureReason reason) override;
+  // Fanout image sink (used only when cfg_.source == VideoSource::kCamera2Fanout).
+  void onImage(const ml2rec_image_frame& image) override;
+  void onReaderFailed() override;
+  void onFanoutImage(const ml2rec_image_frame& image);
   void drainLoop();
   // Never waits: on a camera's callback thread, or the caller's.
   void requestPoses(int64_t ptsUs, FrameMeta* meta, uint64_t liveId = 0);
@@ -84,6 +88,8 @@ class VideoPipeline : private CameraListener {
   std::atomic<bool> cameraLost_{false};    // taken away or broken after it opened
   std::atomic<bool> evictPending_{false};  // set on Camera2 callback, drained off callback thread
   std::atomic<bool> evictEventPending_{false};  // set on onDisconnected, logged on drain thread
+  std::atomic<uint64_t> fanoutInputMisses_{0};
+  std::atomic<uint64_t> fanoutInvalidImages_{0};
 };
 
 }  // namespace ml2rec

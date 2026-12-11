@@ -178,4 +178,39 @@ TEST(NoAlloc, LiveFrameRingHotPathAllocatesNothing) {
   EXPECT_EQ(guard.allocations(), 0u);
 }
 
+TEST(NoAlloc, LiveFrameRingFanoutNonBlockingPathAllocatesNothing) {
+  constexpr uint32_t kW = 8, kH = 4;
+  ml2rec::LiveFrameRing ring(kW, kH, 1);
+  std::vector<uint8_t> y(kW * kH, 7);
+  std::vector<uint8_t> uv(kW * kH / 2, 9);
+  ml2rec_image_frame img{};
+  img.width = kW;
+  img.height = kH;
+  img.pixel_format = ML2REC_PIXEL_NV12;
+  img.plane_data[0] = y.data();
+  img.plane_data[1] = uv.data();
+  img.plane_row_stride[0] = kW;
+  img.plane_row_stride[1] = kW;
+  img.plane_pixel_stride[0] = 1;
+  img.plane_pixel_stride[1] = 2;
+  img.plane_data_length[0] = static_cast<uint32_t>(y.size());
+  img.plane_data_length[1] = static_cast<uint32_t>(uv.size());
+
+  ScopedNoAlloc guard;
+  for (int i = 1; i <= 6; ++i) {
+    img.raw_capture_time_ns = i * 33000000;
+    ml2rec::FrameMeta meta{};
+    meta.rawTimeNs = img.raw_capture_time_ns;
+    meta.captureTNs = img.raw_capture_time_ns;
+    ring.addResult(ml2rec::liveFrameMeta(meta));
+    const auto res = ring.copyToSlotNonBlocking(img);
+    ASSERT_TRUE(static_cast<bool>(res));
+    EXPECT_TRUE(ring.finishSlot(res, img.raw_capture_time_ns, img.raw_capture_time_ns + 1000));
+    ml2rec_live_frame lf{};
+    ASSERT_EQ(ring.acquire(&lf), ML2REC_OK);
+    ASSERT_EQ(ring.release(lf.lease), ML2REC_OK);
+  }
+  EXPECT_EQ(guard.allocations(), 0u);
+}
+
 }  // namespace

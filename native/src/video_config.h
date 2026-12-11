@@ -10,10 +10,15 @@ namespace ml2rec {
 enum class VideoKind { kRgbCv, kRgbMr };
 
 enum class VideoSource {
-  kCamera2,  // the core opens the camera through Camera2 and feeds the encoder's input surface
-  kBuffer,   // the caller submits raw frames (ml2rec_video_submit_frame); the core encodes them
-  kEncoded,  // the caller writes encoded frames (ml2rec_video_write_encoded)
+  kCamera2,        // the core opens the camera through Camera2 and feeds the encoder's input surface
+  kBuffer,         // the caller submits raw frames (ml2rec_video_submit_frame); the core encodes them
+  kEncoded,        // the caller writes encoded frames (ml2rec_video_write_encoded)
+  kCamera2Fanout,  // CV camera into an AImageReader feeding LiveFrameRing and a buffer-input encoder
 };
+
+inline bool isCamera2Source(VideoSource source) {
+  return source == VideoSource::kCamera2 || source == VideoSource::kCamera2Fanout;
+}
 
 struct VideoConfig {
   VideoKind kind = VideoKind::kRgbCv;

@@ -119,6 +119,8 @@ int Session::configure(const char* json) {
     return ML2REC_ERR_STATE;
   }
   const ConfigDocument config(json);
+  const std::string mainCameraOwner = config.mainCameraOwner();
+  const bool hasMr = config.hasStream("rgb_mr");
   const auto& classes = streamFactories();
   std::vector<std::unique_ptr<StreamBase>> streams(classes.size());
   config.forEachStream([&](const std::string& name, ConfigPart& part) {
@@ -126,6 +128,30 @@ int Session::configure(const char* json) {
                                 [&](const StreamFactory& other) { return name == other.name; });
     if (c == classes.end()) {
       throw std::invalid_argument("streams." + name + ": no such stream");
+    }
+    // Resolve CV/MR camera ownership and capture mode across the whole config before constructing
+    // VideoStream so its stream tag and configuration record carry the final capture_source.
+    if (name == "rgb_cv") {
+      VideoConfig cv = VideoConfig::read(VideoKind::kRgbCv, part);
+      if (cv.liveFrameIntervalFrames > 0) {
+        if (mainCameraOwner != "library") {
+          throw std::invalid_argument(
+              "streams.rgb_cv.live_frame_interval_frames: needs main_camera_owner to be library");
+        }
+        if (hasMr && cv.source == VideoSource::kCamera2) {
+          cv.source = VideoSource::kCamera2Fanout;
+        }
+      }
+      streams[c - classes.begin()] = std::make_unique<VideoStream>(cv);
+      return;
+    }
+    if (name == "rgb_mr") {
+      VideoConfig mr = VideoConfig::read(VideoKind::kRgbMr, part);
+      if (mainCameraOwner != "library") {
+        throw std::invalid_argument("streams.rgb_mr: needs main_camera_owner to be library");
+      }
+      streams[c - classes.begin()] = std::make_unique<VideoStream>(mr);
+      return;
     }
     streams[c - classes.begin()] = c->make(part);
   });
@@ -138,22 +164,12 @@ int Session::configure(const char* json) {
   return ML2REC_OK;
 }
 
-// Throws std::invalid_argument, with the reason the registry gives (registry_test checks it), for live
-// frames that cannot be read.
 void Session::checkLiveFrames() {
   VideoStream* live = nullptr;
-  bool mixedReality = false;
   for (auto& s : streams_) {
     if (auto* v = dynamic_cast<VideoStream*>(s.get())) {
       if (v->config().liveFrameIntervalFrames > 0) live = v;
-      mixedReality |= v->config().kind == VideoKind::kRgbMr;
     }
-  }
-  if (live != nullptr && mixedReality) {
-    streams_.clear();
-    throw std::invalid_argument(
-        "streams.rgb_cv.live_frame_interval_frames: not while rgb_mr is recorded: live frames are read "
-        "from the main camera, which the mixed reality camera shuts down");
   }
   liveVideo_ = live;
 }

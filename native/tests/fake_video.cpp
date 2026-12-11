@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "clock.h"
+#include "nv12.h"
 #include "stop_event.h"
 #include "video_platform.h"
 
@@ -31,6 +32,9 @@ std::atomic<int> gDequeues{0};
 std::atomic<int> gHeldOutputs{0};
 std::atomic<int> gPoseLookups{0};
 std::atomic<int> gReaderImages{0};
+std::atomic<int> gFanoutImages{0};
+std::atomic<int> gSyncRequests{0};
+std::atomic<int> gFillCalls{0};
 std::atomic<int> gMlPerceptionPreloads{0};
 std::atomic<int> gCamerasOpened{0};
 std::atomic<int> gCameraOpenAttempts{0};
@@ -104,29 +108,54 @@ class FakeEncoder : public ml2rec::Encoder {
     event(kind_, "encoder freed");
   }
 
-  int start(const ml2rec::VideoConfig& config, bool) override {
+  int start(const ml2rec::VideoConfig& config, bool surfaceInput) override {
     const Options opt = fake_video::options();
     if (opt.onEncoderStart) opt.onEncoderStart();
     if (opt.encoderThrows) throw std::runtime_error("no encoder");
     kind_ = config.kind;
+    surfaceInput_ = surfaceInput;
+    width_ = config.width;
+    height_ = config.height;
     ++gEncodersWithInput;
     gop_ = config.keyframeIntervalFrames > 0 ? static_cast<int>(config.keyframeIntervalFrames) : 30;
     return ML2REC_OK;
   }
   std::string name() const override { return options().encoderName; }
-  void* inputSurface() const override { return surface_.get(); }
+  void* inputSurface() const override { return surfaceInput_ ? surface_.get() : nullptr; }
   void requestSync() override {
+    ++gSyncRequests;
     if (gaveOutput_ && options().syncRequestThrows) throw std::runtime_error("sync request");
     if (options().syncRequestIgnored) return;
     std::lock_guard<std::mutex> lock(surface_->mutex);
     surface_->syncRequested = true;
   }
-  ptrdiff_t fillInput(const ml2rec_image_frame&) override { return 0; }
-  void queueInput(ptrdiff_t, int64_t ptsUs) override {
+  ptrdiff_t fillInput(const ml2rec_image_frame& frame) override {
+    const int call = fillCount_++;
+    ++gFillCalls;
+    if (frame.width != width_ || frame.height != height_ || !ml2rec::validNv12Input(frame)) {
+      return ML2REC_ERR_INVALID_ARG;
+    }
+    const Options opt = options();
+    if (opt.failFillOnFrame >= 0 && call == opt.failFillOnFrame) {
+      return ML2REC_ERR_DEVICE;
+    }
+    if (std::find(opt.busyFillOnFrames.begin(), opt.busyFillOnFrames.end(), call) !=
+        opt.busyFillOnFrames.end()) {
+      return ML2REC_ERR_STATE;
+    }
+    return 0;
+  }
+  int queueInput(ptrdiff_t, int64_t ptsUs) override {
+    const int call = queueCount_++;
+    const Options opt = options();
+    if (opt.failQueueOnFrame >= 0 && call == opt.failQueueOnFrame) {
+      return ML2REC_ERR_DEVICE;
+    }
     std::lock_guard<std::mutex> lock(surface_->mutex);
     if (surface_->ended) ++gViolations;
     surface_->ptsUs.push_back(ptsUs);
     surface_->outputChanged.set();
+    return ML2REC_OK;
   }
   void endInput() override {
     event(kind_, "encoder input ended");
@@ -197,6 +226,11 @@ class FakeEncoder : public ml2rec::Encoder {
 
  private:
   ml2rec::VideoKind kind_ = ml2rec::VideoKind::kRgbCv;
+  bool surfaceInput_ = true;
+  uint32_t width_ = 0;
+  uint32_t height_ = 0;
+  int fillCount_ = 0;
+  int queueCount_ = 0;
   int gop_ = 30;
   int sinceKey_ = 1 << 20;  // the first frame is a keyframe
   std::atomic<bool> gaveOutput_{false};
@@ -414,6 +448,138 @@ class FakeCamera : public ml2rec::Camera {
   std::thread thread_;
 };
 
+// Simulates Camera2FanoutSource (CV camera id 1 into AImageReader feeding VideoPipeline's gated
+// FrameReaderListener without holding an Encoder* or opening Main id 0).
+class FakeFanoutCamera : public ml2rec::Camera {
+ public:
+  FakeFanoutCamera(ml2rec::CameraListener& cameraListener,
+                   ml2rec::FrameReaderListener& imageListener, const ml2rec::VideoConfig& config)
+      : cameraListener_(cameraListener),
+        imageListener_(imageListener),
+        config_(config),
+        options_(options()) {}
+  ~FakeFanoutCamera() override {
+    if (thread_.joinable()) {
+      ++gViolations;
+      stop();
+    }
+  }
+
+  int start(void* surface) override {
+    if (surface != nullptr) ++gViolations;
+    event(config_.kind, "fanout opening");
+    waitOnOwnThread(options_.cameraOpenNs);
+    if (options_.cameraThrows) throw std::runtime_error("camera");
+    const int attempt = ++gCameraOpenAttempts;
+    if (options_.cameraOpenFails ||
+        (options_.cameraOpenFailsOnAttempt > 0 && attempt == options_.cameraOpenFailsOnAttempt)) {
+      return ML2REC_ERR_DEVICE;
+    }
+    event(config_.kind, "fanout opened");
+    const int opened = gCamerasOpened++;
+    fails_ = options_.cameraFailsAfterNs > 0 &&
+             (options_.failingCameras == 0 || opened < options_.failingCameras);
+    thread_ = std::thread([this] { run(); });
+    return ML2REC_OK;
+  }
+
+  void stop() override {
+    if (stopped_) return;
+    stopped_ = true;
+    event(config_.kind, "fanout closing");
+    stop_.set();
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+    waitOnOwnThread(options_.cameraCloseNs);
+    event(config_.kind, "fanout closed");
+  }
+
+  void releaseReader() override {
+    if (released_) return;
+    released_ = true;
+    waitOnOwnThread(options_.readerReleaseNs);
+    event(config_.kind, "fanout released");
+  }
+
+ private:
+  void deliverImage(int64_t ts, uint32_t w, uint32_t h, uint32_t stride, std::vector<uint8_t>& y,
+                    std::vector<uint8_t>& u, std::vector<uint8_t>& v, bool invalid) {
+    for (uint32_t r = 0; r < h; ++r) {
+      for (uint32_t x = 0; x < w; ++x) y[r * stride + x] = static_cast<uint8_t>(ts + r * w + x);
+    }
+    std::memcpy(y.data(), &ts, sizeof(ts));
+    std::fill(u.begin(), u.end(), static_cast<uint8_t>(ts >> 8));
+    std::fill(v.begin(), v.end(), static_cast<uint8_t>(ts >> 16));
+    ml2rec_image_frame f{};
+    f.raw_capture_time_ns = ts;
+    f.plane_data[0] = y.data();
+    f.plane_data[1] = u.data();
+    f.plane_data[2] = v.data();
+    f.plane_row_stride[0] = f.plane_row_stride[1] = f.plane_row_stride[2] = stride;
+    f.plane_pixel_stride[0] = f.plane_pixel_stride[1] = f.plane_pixel_stride[2] = 1;
+    f.plane_data_length[0] = static_cast<uint32_t>(y.size());
+    f.plane_data_length[1] = invalid ? 1u : static_cast<uint32_t>(u.size());
+    f.plane_data_length[2] = static_cast<uint32_t>(v.size());
+    f.width = w;
+    f.height = h;
+    f.pixel_format = ML2REC_PIXEL_YUV_420_888;
+    f.time_source = ML2REC_TIME_BOOTTIME;
+    ++gFanoutImages;
+    imageListener_.onImage(f);
+  }
+
+  void run() {
+    const uint32_t w = config_.width, h = config_.height;
+    const uint32_t stride = w + 8;
+    std::vector<uint8_t> y(stride * h), u(stride * h / 2), v(stride * h / 2);
+    const int64_t startNs = ml2rec::monotonicNs();
+    const int64_t periodNs = static_cast<int64_t>(1e9 / config_.fps);
+    uint64_t n = 0;
+    while (!stop_.waitForNs(periodNs)) {
+      const int64_t now = ml2rec::monotonicNs();
+      if (fails_ && now - startNs >= options_.cameraFailsAfterNs) {
+        cameraListener_.onCameraFailed(options_.cameraDisconnected
+                                           ? ml2rec::CameraFailureReason::kDisconnected
+                                           : ml2rec::CameraFailureReason::kError);
+        while (options_.callsAfterFailing && !stop_.waitForNs(periodNs)) {
+          cameraListener_.onCaptureLost();
+          deliverImage(ml2rec::monotonicNs(), w, h, stride, y, u, v, false);
+        }
+        return;
+      }
+      const bool invalid = options_.invalidFanoutFrameOn >= 0 &&
+                           static_cast<int>(n) == options_.invalidFanoutFrameOn;
+      if (options_.readerImagesFirst) {
+        deliverImage(now, w, h, stride, y, u, v, invalid);
+      }
+      if (options_.resultsStopAfterNs == 0 || now - startNs < options_.resultsStopAfterNs) {
+        ml2rec::FrameMeta meta;
+        meta.captureTNs = now - 20000000;
+        meta.captureMlTimeNs = meta.captureTNs + kMlTimeOffsetNs;
+        meta.rawTimeNs = now;
+        meta.arrivalTNs = now;
+        meta.frameNumber = n;
+        cameraListener_.onCaptureResult(now / 1000, meta);
+      }
+      if (!options_.readerImagesFirst) {
+        deliverImage(now, w, h, stride, y, u, v, invalid);
+      }
+      ++n;
+    }
+  }
+
+  ml2rec::CameraListener& cameraListener_;
+  ml2rec::FrameReaderListener& imageListener_;
+  const ml2rec::VideoConfig config_;
+  const Options options_;
+  bool fails_ = false;
+  bool stopped_ = false;
+  bool released_ = false;
+  ml2rec::StopEvent stop_;
+  std::thread thread_;
+};
+
 }  // namespace
 
 Install::Install(const Options& options) {
@@ -426,6 +592,9 @@ Install::Install(const Options& options) {
   gHeldOutputs = 0;
   gPoseLookups = 0;
   gReaderImages = 0;
+  gFanoutImages = 0;
+  gSyncRequests = 0;
+  gFillCalls = 0;
   gMlPerceptionPreloads = 0;
   gCamerasOpened = 0;
   gCameraOpenAttempts = 0;
@@ -448,6 +617,9 @@ int dequeues() { return gDequeues; }
 int heldOutputs() { return gHeldOutputs; }
 int poseLookups() { return gPoseLookups; }
 int readerImages() { return gReaderImages; }
+int fanoutImages() { return gFanoutImages; }
+int syncRequests() { return gSyncRequests; }
+int fillCalls() { return gFillCalls; }
 int mlPerceptionPreloads() { return gMlPerceptionPreloads; }
 
 int64_t imageTimestamp(const uint8_t* luma) {
@@ -479,6 +651,11 @@ std::unique_ptr<Encoder> createEncoder() {
 }
 std::unique_ptr<Camera> createCamera(CameraListener& listener, const ml2rec::VideoConfig& config) {
   return std::make_unique<fake_video::FakeCamera>(listener, config);
+}
+std::unique_ptr<Camera> createFanoutCamera(CameraListener& cameraListener,
+                                           FrameReaderListener& imageListener,
+                                           const ml2rec::VideoConfig& config) {
+  return std::make_unique<fake_video::FakeFanoutCamera>(cameraListener, imageListener, config);
 }
 std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const VideoConfig& config) {
   return std::make_unique<fake_video::FakeReader>(listener, config);

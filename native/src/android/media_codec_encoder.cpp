@@ -21,7 +21,7 @@ class MediaCodecEncoder : public Encoder {
   void* inputSurface() const override { return inputSurface_; }
   void requestSync() override;
   ptrdiff_t fillInput(const ml2rec_image_frame& frame) override;
-  void queueInput(ptrdiff_t buffer, int64_t ptsUs) override;
+  int queueInput(ptrdiff_t buffer, int64_t ptsUs) override;
   void endInput() override;
   EncoderOutput dequeue(int64_t timeoutUs) override;
   void release(const EncoderOutput& output) override;
@@ -144,37 +144,61 @@ ptrdiff_t MediaCodecEncoder::fillInput(const ml2rec_image_frame& f) {
     return ML2REC_ERR_INVALID_ARG;
   }
   const ssize_t idx = AMediaCodec_dequeueInputBuffer(codec_, 0);
-  if (idx < 0) {
+  if (idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
     return ML2REC_ERR_STATE;
   }
+  if (idx < 0) {
+    LOGW("%s dequeueInputBuffer failed: %zd", name_.c_str(), idx);
+    return ML2REC_ERR_DEVICE;
+  }
   size_t capacity = 0;
-  uint8_t* buf = AMediaCodec_getInputBuffer(codec_, idx, &capacity);
+  uint8_t* buf = AMediaCodec_getInputBuffer(codec_, static_cast<size_t>(idx), &capacity);
   if (buf == nullptr || capacity < inputSize()) {
-    AMediaCodec_queueInputBuffer(codec_, idx, 0, 0, 0, 0);
+    const media_status_t qst =
+        AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(idx), 0, 0, 0, 0);
+    if (qst != AMEDIA_OK) {
+      LOGW("%s return empty input buffer failed: %d", name_.c_str(), static_cast<int>(qst));
+    }
     return ML2REC_ERR_INTERNAL;
   }
   copyToNv12(f, buf, inputStride_, inputSliceHeight_);
   return idx;
 }
 
-void MediaCodecEncoder::queueInput(ptrdiff_t buffer, int64_t ptsUs) {
-  AMediaCodec_queueInputBuffer(codec_, buffer, 0, inputSize(), ptsUs, 0);
+int MediaCodecEncoder::queueInput(ptrdiff_t buffer, int64_t ptsUs) {
+  const media_status_t st =
+      AMediaCodec_queueInputBuffer(codec_, static_cast<size_t>(buffer), 0, inputSize(), ptsUs, 0);
+  if (st != AMEDIA_OK) {
+    LOGW("%s queueInputBuffer failed: %d", name_.c_str(), static_cast<int>(st));
+    return ML2REC_ERR_DEVICE;
+  }
+  return ML2REC_OK;
 }
 
 void MediaCodecEncoder::endInput() {
   if (inputSurface_ != nullptr) {
-    AMediaCodec_signalEndOfInputStream(codec_);
+    const media_status_t st = AMediaCodec_signalEndOfInputStream(codec_);
+    if (st != AMEDIA_OK) {
+      LOGW("%s signalEndOfInputStream failed: %d", name_.c_str(), static_cast<int>(st));
+    }
     return;
   }
   for (int attempt = 0; attempt < 100; ++attempt) {
     const ssize_t idx = AMediaCodec_dequeueInputBuffer(codec_, 10000);
     if (idx >= 0) {
-      AMediaCodec_queueInputBuffer(codec_, idx, 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+      const media_status_t st = AMediaCodec_queueInputBuffer(
+          codec_, static_cast<size_t>(idx), 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+      if (st != AMEDIA_OK) {
+        LOGW("%s queue EOS input buffer failed: %d", name_.c_str(), static_cast<int>(st));
+      }
+      return;
     }
     if (idx != AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
-      break;
+      LOGW("%s endInput dequeueInputBuffer failed: %zd", name_.c_str(), idx);
+      return;
     }
   }
+  LOGW("%s endInput timed out waiting for an input buffer", name_.c_str());
 }
 
 EncoderOutput MediaCodecEncoder::dequeue(int64_t timeoutUs) {

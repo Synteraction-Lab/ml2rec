@@ -77,18 +77,50 @@ int LiveFrameRing::pickSlot() {
   return free;
 }
 
-bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs) {
-  if (image.width != width_ || image.height != height_ || !validNv12Input(image)) {
-    uint64_t invalid = 0;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
+void LiveFrameRing::noteInvalidImage(const ml2rec_image_frame& image) {
+  uint64_t invalid = 0;
+  {
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+    if (lock.owns_lock()) {
       ++stats_.frames_in;
       invalid = ++stats_.frames_invalid;
+    } else {
+      untrackedFramesIn_.fetch_add(1, std::memory_order_relaxed);
+      invalid = untrackedInvalid_.fetch_add(1, std::memory_order_relaxed) + 1;
     }
-    if (invalid == 1 || (invalid & (invalid - 1)) == 0) {
-      LOGW("live frames: rejected invalid image #%llu (%ux%u, fmt=%u)",
-           static_cast<unsigned long long>(invalid), image.width, image.height, image.pixel_format);
-    }
+  }
+  if (invalid == 1 || (invalid & (invalid - 1)) == 0) {
+    LOGW("live frames: rejected invalid image #%llu (%ux%u, fmt=%u)",
+         static_cast<unsigned long long>(invalid), image.width, image.height, image.pixel_format);
+  }
+}
+
+bool LiveFrameRing::completeSlot(int slot, int64_t rawNs, int64_t arrivalTNs) {
+  Slot& s = slots_[slot];
+  std::lock_guard<std::mutex> lock(mutex_);
+  s.frame = {};
+  s.frame.raw_capture_time_ns = rawNs;
+  s.frame.arrival_t_ns = arrivalTNs;
+  while (!results_.empty() && results_.front().raw_capture_time_ns < rawNs) {
+    results_.pop();  // frames that were not copied
+  }
+  if (rawNs <= latestRawNs_) {
+    s.state = State::kFree;  // a newer frame is out already
+    ++stats_.frames_unmatched;
+  } else if (!results_.empty() && results_.front().raw_capture_time_ns == rawNs) {
+    const ml2rec_live_frame meta = results_.front();
+    results_.pop();
+    publish(static_cast<size_t>(slot), meta);
+    return true;
+  } else {
+    s.state = State::kAwaiting;
+  }
+  return false;
+}
+
+bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs) {
+  if (image.width != width_ || image.height != height_ || !validNv12Input(image)) {
+    noteInvalidImage(image);
     return false;
   }
   const bool wanted = offered_++ % intervalFrames_ == 0;
@@ -106,28 +138,48 @@ bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalT
     }
     slots_[slot].state = State::kWriting;
   }
-  Slot& s = slots_[slot];
-  copyToNv12(image, s.pixels.data(), width_, height_);
-  std::lock_guard<std::mutex> lock(mutex_);
-  const int64_t rawNs = image.raw_capture_time_ns;
-  s.frame = {};
-  s.frame.raw_capture_time_ns = rawNs;
-  s.frame.arrival_t_ns = arrivalTNs;
-  while (!results_.empty() && results_.front().raw_capture_time_ns < rawNs) {
-    results_.pop();  // frames that were not copied
+  copyToNv12(image, slots_[slot].pixels.data(), width_, height_);
+  return completeSlot(slot, image.raw_capture_time_ns, arrivalTNs);
+}
+
+LiveFrameRing::FanoutReservation LiveFrameRing::copyToSlotNonBlocking(
+    const ml2rec_image_frame& image) {
+  if (image.width != width_ || image.height != height_ || !validNv12Input(image)) {
+    noteInvalidImage(image);
+    return {};
   }
-  if (rawNs <= latestRawNs_) {
-    s.state = State::kFree;  // a newer frame is out already
-    ++stats_.frames_unmatched;
-  } else if (!results_.empty() && results_.front().raw_capture_time_ns == rawNs) {
-    const ml2rec_live_frame meta = results_.front();
-    results_.pop();
-    publish(slot, meta);
-    return true;
-  } else {
-    s.state = State::kAwaiting;
+  const bool wanted = offered_++ % intervalFrames_ == 0;
+  int slot = -1;
+  {
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+    if (!lock.owns_lock()) {
+      untrackedFramesIn_.fetch_add(1, std::memory_order_relaxed);
+      if (wanted) {
+        contentionSkips_.fetch_add(1, std::memory_order_relaxed);
+      }
+      return {};
+    }
+    ++stats_.frames_in;
+    if (!wanted) {
+      return {};
+    }
+    slot = pickSlot();
+    if (slot < 0) {
+      ++stats_.frames_skipped;
+      return {};
+    }
+    slots_[slot].state = State::kWriting;
   }
-  return false;
+  copyToNv12(image, slots_[slot].pixels.data(), width_, height_);
+  return {slot, slots_[slot].pixels.data()};
+}
+
+bool LiveFrameRing::finishSlot(FanoutReservation res, int64_t rawCaptureTimeNs,
+                               int64_t arrivalTNs) {
+  if (!res) {
+    return false;
+  }
+  return completeSlot(res.slot, rawCaptureTimeNs, arrivalTNs);
 }
 
 void LiveFrameRing::addResult(const ml2rec_live_frame& meta) {
@@ -203,7 +255,11 @@ int LiveFrameRing::release(uint64_t lease) {
 
 ml2rec_live_frame_stats LiveFrameRing::stats() const {
   std::lock_guard<std::mutex> lock(mutex_);
-  return stats_;
+  ml2rec_live_frame_stats out = stats_;
+  out.frames_in += untrackedFramesIn_.load(std::memory_order_relaxed);
+  out.frames_skipped += contentionSkips_.load(std::memory_order_relaxed);
+  out.frames_invalid += untrackedInvalid_.load(std::memory_order_relaxed);
+  return out;
 }
 
 LiveFrames::LiveFrames(const VideoConfig& config)

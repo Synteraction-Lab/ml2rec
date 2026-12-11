@@ -36,6 +36,8 @@ const char* sourceName(VideoSource source) {
       return "frames_from_caller";
     case VideoSource::kCamera2:
       return "camera2_surface";
+    case VideoSource::kCamera2Fanout:
+      return "camera2_fanout";
     default:
       return "encoded_by_caller";
   }
@@ -47,14 +49,14 @@ VideoStream::VideoStream(const VideoConfig& config)
     : StreamBase(vrs::RecordableTypeId::RgbCameraRecordableClass,
                  config.kind == VideoKind::kRgbMr ? "magicleap2/rgb_mr" : "magicleap2/rgb_cv",
                  config.kind == VideoKind::kRgbMr ? "rgb_mr" : "rgb_cv",
-                 config.source == VideoSource::kCamera2 ? "MLTIME" : "CALLER"),
+                 isCamera2Source(config.source) ? "MLTIME" : "CALLER"),
       cfg_(config) {
   setPeriodNs(static_cast<int64_t>(1e9 / cfg_.fps));
   setCompression(vrs::CompressionPreset::None);  // already compressed
   setTag("capture_source", sourceName(cfg_.source));
   setTag("timestamp_meaning", "CLOCK_MONOTONIC; capture_time_source says what moment");
   // ML2 reports the timestamp source UNKNOWN: Camera2 promises no comparable clock.
-  setTag("raw_time_clock", cfg_.source == VideoSource::kCamera2
+  setTag("raw_time_clock", isCamera2Source(cfg_.source)
                                ? "Camera2 SENSOR_TIMESTAMP, source UNKNOWN"
                                : "given by the caller");
   setTag("pose_frame",
@@ -97,7 +99,7 @@ int VideoStream::start() {
   if (cfg_.liveFrameIntervalFrames > 0) {
     live_ = std::make_unique<LiveFrames>(cfg_);
   }
-  if (cfg_.source == VideoSource::kBuffer || cfg_.source == VideoSource::kCamera2) {
+  if (cfg_.source == VideoSource::kBuffer || isCamera2Source(cfg_.source)) {
     pipeline_ = std::make_unique<VideoPipeline>(*this);
     const int status = pipeline_->start();
     if (status != ML2REC_OK) {

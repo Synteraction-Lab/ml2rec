@@ -13,6 +13,10 @@ void holdSurface(void*) {}
 void releaseSurface(void*) {}
 std::unique_ptr<Encoder> createEncoder() { return nullptr; }
 std::unique_ptr<Camera> createCamera(CameraListener&, const VideoConfig&) { return nullptr; }
+std::unique_ptr<Camera> createFanoutCamera(CameraListener&, FrameReaderListener&,
+                                           const VideoConfig&) {
+  return nullptr;
+}
 std::unique_ptr<Camera> createFrameReader(FrameReaderListener&, const VideoConfig&) { return nullptr; }
 void preloadMlPerception() {}
 void prepareMlPerception() {}

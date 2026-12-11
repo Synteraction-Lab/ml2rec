@@ -87,9 +87,9 @@ The RGB camera's own picture, without virtual content (Camera2's CV stream), enc
 | `fps` | number | `30` | 1 to 60 | Frames per second. rgb_cv and rgb_mr share the camera: recorded together, they must have the same. |
 | `bitrate_bps` | integer | `0` | 0 to 80000000 | The encoder's target, in bits per second. 0 picks 10 Mb/s at 1440x1080 and 30 fps, scaled with the pixel rate and capped at 40 Mb/s. On the headset the encoder met targets up to 40 Mb/s; at 80 Mb/s its rate control broke down. |
 | `keyframe_interval_frames` | integer | `0` | 0 to 1000 | Frames from one keyframe to the next. 0 for one second. |
-| `live_frame_interval_frames` | integer | `0` | 0 to 60 | Copies every that-many-th frame for the app, which takes it with Recorder.TryAcquireLatestFrame. 0 for none: no reader is opened. |
+| `live_frame_interval_frames` | integer | `0` | 0 to 60 | Copies every that-many-th frame for the app, which takes it with Recorder.TryAcquireLatestFrame. 0 for none: zero-copy surface capture is kept. With rgb_mr disabled it reads the main camera beside CV; with rgb_mr enabled CV uses an internal image-reader fan-out. |
 
-`live_frame_interval_frames` other than its default needs the session option `main_camera_owner` = `library` and cannot be recorded with `rgb_mr`: live frames are read from the main camera, which the mixed reality camera shuts down.
+`live_frame_interval_frames` other than its default needs the session option `main_camera_owner` = `library`.
 
 ### `rgb_mr`
 

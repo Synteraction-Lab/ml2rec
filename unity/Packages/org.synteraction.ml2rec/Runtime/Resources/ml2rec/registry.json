@@ -45,14 +45,13 @@
         },
         "live_frame_interval_frames": {
           "type": "integer", "default": 0, "min": 0, "max": 60,
-          "description": "Copies every that-many-th frame for the app, which takes it with Recorder.TryAcquireLatestFrame. 0 for none: no reader is opened."
+          "description": "Copies every that-many-th frame for the app, which takes it with Recorder.TryAcquireLatestFrame. 0 for none: zero-copy surface capture is kept. With rgb_mr disabled it reads the main camera beside CV; with rgb_mr enabled CV uses an internal image-reader fan-out."
         }
       },
       "same_options": {"rgb_mr": ["fps"]},
       "option_needs": {
         "live_frame_interval_frames": {
-          "session": {"main_camera_owner": "library"},
-          "not_with": {"rgb_mr": "live frames are read from the main camera, which the mixed reality camera shuts down"}
+          "session": {"main_camera_owner": "library"}
         }
       }
     },

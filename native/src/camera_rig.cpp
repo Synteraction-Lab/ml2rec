@@ -158,7 +158,13 @@ void CameraRig::openCamera(const std::function<void()>& failed,
     }
     return;
   }
-  camera_ = createCamera(listener_, cfg_);
+  if (cfg_.source == VideoSource::kCamera2Fanout) {
+    if (readerListener_ != nullptr) {
+      camera_ = createFanoutCamera(listener_, *readerListener_, cfg_);
+    }
+  } else {
+    camera_ = createCamera(listener_, cfg_);
+  }
   if (camera_ != nullptr) camera_->setCloseTrace(closeTrace_.get());
   if (camera_ == nullptr || camera_->start(surface_) != ML2REC_OK) {
     listener_.call(failed);
@@ -170,7 +176,7 @@ void CameraRig::openCamera(const std::function<void()>& failed,
     return;
   }
   if (opened) listener_.call(opened);
-  if (readerListener_ == nullptr || cancelled_) return;
+  if (cfg_.source == VideoSource::kCamera2Fanout || readerListener_ == nullptr || cancelled_) return;
   // Without it the recording goes on, and the app gets no frames.
   reader_ = createFrameReader(*readerListener_, cfg_);
   if (reader_ != nullptr) reader_->setCloseTrace(closeTrace_.get());
@@ -186,6 +192,9 @@ void CameraRig::openCamera(const std::function<void()>& failed,
 }
 
 bool CameraRig::reopenReader() {
+  if (cfg_.source == VideoSource::kCamera2Fanout) {
+    return false;
+  }
   std::thread previous;
   {
     std::lock_guard<std::mutex> lock(readerMutex_);

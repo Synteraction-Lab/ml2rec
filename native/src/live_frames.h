@@ -30,9 +30,24 @@ class LiveFrameRing {
   // Every `intervalFrames`-th image is copied.
   LiveFrameRing(uint32_t width, uint32_t height, uint32_t intervalFrames);
 
+  // Non-blocking slot reservation for camera2_fanout: copies gralloc pixels once into a cached
+  // ring slot so the caller can feed the encoder from cached RAM before completing publication.
+  struct FanoutReservation {
+    int slot = -1;
+    uint8_t* pixels = nullptr;  // width * height * 3 / 2 contiguous NV12 bytes when slot >= 0
+    explicit operator bool() const { return slot >= 0; }
+  };
+
   // The image thread. Copies the image into a slot that the app does not hold; with none free it is
   // skipped and counted. An image of another size is ignored. True if it was paired and published.
   bool offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs);
+  // Fanout image thread only. Non-blocking on mutex_ (skips live on contention rather than stalling
+  // recording). Returns a valid reservation after copying `image` into the slot as contiguous NV12.
+  FanoutReservation copyToSlotNonBlocking(const ml2rec_image_frame& image);
+  // Completes a valid reservation from copyToSlotNonBlocking(), pairing with any queued result.
+  bool finishSlot(FanoutReservation res, int64_t rawCaptureTimeNs, int64_t arrivalTNs);
+  // Records an invalid image without blocking on mutex_.
+  void noteInvalidImage(const ml2rec_image_frame& image);
   // The pose thread (or capture thread when no pose lookup runs), in capture order: metadata and
   // poses for the frame with `meta.raw_capture_time_ns`. Publishes immediately if pixels arrived.
   void addResult(const ml2rec_live_frame& meta);
@@ -58,6 +73,8 @@ class LiveFrameRing {
 
   // Holds mutex_. A slot to copy into, or -1.
   int pickSlot();
+  // Transitions a kWriting slot to kReady, kAwaiting or kFree.
+  bool completeSlot(int slot, int64_t rawNs, int64_t arrivalTNs);
   // Holds mutex_. Makes a slot whose pixels, result and poses are there the newest frame.
   void publish(size_t slot, const ml2rec_live_frame& meta);
 
@@ -71,6 +88,10 @@ class LiveFrameRing {
   uint64_t sequence_ = 0;
   uint64_t nextLease_ = 1;
   ml2rec_live_frame_stats stats_{};
+  // Counters updated without taking mutex_ when copyToSlotNonBlocking / noteInvalidImage see contention.
+  std::atomic<uint64_t> untrackedFramesIn_{0};
+  std::atomic<uint64_t> contentionSkips_{0};
+  std::atomic<uint64_t> untrackedInvalid_{0};
 };
 
 // The ring and the glue between the main camera reader, the CV capture result and CV's PoseThread.
@@ -98,6 +119,9 @@ class LiveFrames : private FrameReaderListener {
   void onPoses(uint64_t id, bool hasPoses, const FramePoses& poses);
 
   LiveFrameRing& ring() { return ring_; }
+  void onFanoutFrameArrived() { readerFailed_.store(false, std::memory_order_relaxed); }
+  void noteInvalidImage(const ml2rec_image_frame& image) { ring_.noteInvalidImage(image); }
+  void noteReaderFailed() { onReaderFailed(); }
 
  private:
   struct Pending {

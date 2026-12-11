@@ -47,6 +47,11 @@ struct Options {
   // instead of counted as a violation: for a stop that gives up waiting while the camera streams.
   bool framesAfterEndDropped = false;
   std::function<void()> onEncoderStart;  // called synchronously in FakeEncoder::start
+  // Fanout / buffer-input encoder injection hooks (0-based call indices; -1 = never).
+  std::vector<int> busyFillOnFrames;
+  int failFillOnFrame = -1;
+  int failQueueOnFrame = -1;
+  int invalidFanoutFrameOn = -1;
 };
 
 // Installs the fakes while in scope.
@@ -75,6 +80,12 @@ int heldOutputs();
 int poseLookups();
 // Images the frame reader gave.
 int readerImages();
+// Images the fanout camera gave.
+int fanoutImages();
+// How often encoders received requestSync().
+int syncRequests();
+// How often encoders received fillInput().
+int fillCalls();
 // How often Session preloaded MlPerception symbols.
 int mlPerceptionPreloads();
 

@@ -77,6 +77,13 @@ void copyToNv12(const ml2rec_image_frame& f, uint8_t* dst, uint32_t dstStride,
   const size_t w = f.width;
   const size_t h = f.height;
   const size_t dstRow = dstStride;
+  if (f.pixel_format == ML2REC_PIXEL_NV12 && dstRow == w && dstSliceHeight == h &&
+      f.plane_row_stride[0] == w && f.plane_row_stride[1] == w &&
+      f.plane_data[1] == f.plane_data[0] + w * h) {
+    // Contiguous NV12 source and destination (such as LiveFrameRing -> ML2 HEVC encoder): one copy.
+    std::memcpy(dst, f.plane_data[0], w * h * 3 / 2);
+    return;
+  }
   for (size_t y = 0; y < h; ++y) {
     std::memcpy(dst + y * dstRow, f.plane_data[0] + y * f.plane_row_stride[0], w);
   }

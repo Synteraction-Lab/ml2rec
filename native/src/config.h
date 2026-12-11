@@ -43,6 +43,9 @@ class ConfigDocument {
 
   // Calls `use` with each stream's part and checks that all of the part was read.
   void forEachStream(const std::function<void(const std::string& name, ConfigPart& part)>& use) const;
+  bool hasStream(const char* name) const;
+  // Top-level session option `main_camera_owner`: "library" (default if omitted) or "app".
+  std::string mainCameraOwner() const;
 
  private:
   std::unique_ptr<rapidjson::Document> document_;

@@ -294,6 +294,7 @@ constexpr int kPerVideo = 2;  // its camera and its drain thread
 class LiveFrames : public ::testing::Test {
  protected:
   void create(int liveInterval, bool mixedReality = false) {
+    mixedReality_ = mixedReality;
     path_ = ::testing::TempDir() + "ml2rec_live" + std::to_string(getpid()) + ".vrs";
     ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
     test_config::Config config;
@@ -304,7 +305,7 @@ class LiveFrames : public ::testing::Test {
   void start() {
     ASSERT_EQ(status_, ML2REC_OK);
     ASSERT_EQ(ml2rec_session_start(s_, path_.c_str()), ML2REC_OK);
-    clock_.waitForSleepers(kHousekeeping + kPerVideo);
+    clock_.waitForSleepers(kHousekeeping + (mixedReality_ ? 2 : 1) * kPerVideo);
   }
   // Frames reach the ring through threads that the test's clock does not drive.
   bool acquireNewerThan(int64_t rawNs, ml2rec_live_frame* out) {
@@ -335,6 +336,36 @@ class LiveFrames : public ::testing::Test {
     EXPECT_EQ(ml2rec_session_get_stats(s_, 0, &st), ML2REC_OK);
     return st;
   }
+  ml2rec_stream_stats mrStats() {
+    ml2rec_stream_stats st{};
+    EXPECT_EQ(ml2rec_session_get_stats(s_, 1, &st), ML2REC_OK);
+    return st;
+  }
+  // Returns {streamTagCaptureSource, configRecordCaptureSource} for `label`, after destroy().
+  std::pair<std::string, std::string> captureSources(const std::string& label) {
+    struct ConfigReader : vrs::RecordFormatStreamPlayer {
+      std::string captureSource;
+      bool onDataLayoutRead(const vrs::CurrentRecord& r, size_t, vrs::DataLayout& dl) override {
+        if (r.recordType == vrs::Record::Type::CONFIGURATION) {
+          if (auto* piece = dl.findDataPieceString("capture_source")) {
+            captureSource = piece->get();
+          }
+        }
+        return true;
+      }
+    } cfgReader;
+    vrs::RecordFileReader reader;
+    EXPECT_EQ(reader.openFile(path_), 0);
+    std::string tagSource;
+    for (auto id : reader.getStreams()) {
+      if (reader.getTag(id, "label") == label) {
+        tagSource = reader.getTag(id, "capture_source");
+        reader.setStreamPlayer(id, &cfgReader);
+      }
+    }
+    reader.readAllRecords();
+    return {tagSource, cfgReader.captureSource};
+  }
   ml2rec_live_frame_stats liveStats() {
     ml2rec_live_frame_stats st{};
     EXPECT_EQ(ml2rec_session_live_frame_stats(s_, &st), ML2REC_OK);
@@ -360,6 +391,20 @@ class LiveFrames : public ::testing::Test {
     reader.readAllRecords();
     return times.byRaw;
   }
+  void finishClosing() {
+    ml2rec::StopEvent never;
+    std::atomic<bool> reaped{false};
+    std::thread waiter([&] {
+      ml2rec::waitForClosingCameras(never, /*timeoutNs=*/-1);
+      reaped = true;
+    });
+    for (int i = 0; i < 4000 && !reaped; ++i) {
+      clock_.advanceMs(5);
+      std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    EXPECT_TRUE(reaped);
+    waiter.join();
+  }
   void destroy() {
     ml2rec_session_destroy(s_);
     s_ = nullptr;
@@ -374,6 +419,7 @@ class LiveFrames : public ::testing::Test {
   std::string path_;
   ml2rec_session* s_ = nullptr;
   int32_t status_ = ML2REC_OK;
+  bool mixedReality_ = false;
 };
 
 bool hasEvent(const std::string& what) {
@@ -619,18 +665,223 @@ TEST_F(LiveFrames, ReopenFailedReaderOnResumeWithoutInterruptingCvCamera) {
   stop();
 }
 
-TEST_F(LiveFrames, AreRefusedBesideMixedReality) {
+TEST_F(LiveFrames, WorkBesideMixedRealityViaFanout) {
+  fake_video::Install fakes;
   create(1, true);
-  EXPECT_EQ(status_, ML2REC_ERR_INVALID_ARG);
+  start();
+  ml2rec_live_frame f{};
+  ASSERT_TRUE(acquireNewerThan(0, &f));
+  EXPECT_EQ(f.width, 64u);
+  EXPECT_EQ(f.height, 32u);
+  EXPECT_EQ(fake_video::imageTimestamp(f.data), f.raw_capture_time_ns);
+  ASSERT_EQ(f.pose_valid, 1u);
+  const ml2rec::Pose camera = fake_video::cameraPose(f.capture_ml_time_ns);
+  EXPECT_EQ(f.t_mlworld_camera_txyz_m[0], camera.position.x);
+  EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  clock_.advanceMs(500);
+  stop();
+  // Main camera reader is never opened when MR is active; CV uses internal camera2_fanout.
+  EXPECT_FALSE(hasEvent("rgb_cv reader opening"));
+  EXPECT_TRUE(hasEvent("rgb_cv fanout opened"));
+  EXPECT_GT(fake_video::fanoutImages(), 10);
+  const ml2rec_stream_stats cv = cvStats();
+  const ml2rec_stream_stats mr = mrStats();
+  EXPECT_GE(cv.frames_written, 12u);
+  EXPECT_GE(mr.frames_written, 12u);
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  EXPECT_EQ(mr.frames_in, mr.frames_written + mr.frames_dropped);
+  EXPECT_EQ(cv.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+  EXPECT_EQ(mr.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+  EXPECT_LE(static_cast<uint64_t>(fake_video::poseLookups()), cv.frames_in + mr.frames_in);
+  destroy();
+  EXPECT_EQ(captureSources("rgb_cv"), (std::pair<std::string, std::string>{"camera2_fanout", "camera2_fanout"}));
+  EXPECT_EQ(captureSources("rgb_mr"), (std::pair<std::string, std::string>{"camera2_surface", "camera2_surface"}));
+  const std::map<int64_t, int64_t> recorded = recordedTimes();
+  ASSERT_EQ(recorded.count(f.raw_capture_time_ns), 1u);
+  EXPECT_EQ(recorded.at(f.raw_capture_time_ns), f.t_ns);
+}
+
+TEST_F(LiveFrames, WithoutLiveFramesKeepsZeroCopySurfaceBesideMixedReality) {
+  fake_video::Install fakes;
+  create(0, true);
+  start();
+  clock_.advanceMs(300);
+  stop();
+  EXPECT_FALSE(hasEvent("rgb_cv fanout opened"));
+  EXPECT_FALSE(hasEvent("rgb_cv reader opening"));
+  EXPECT_TRUE(hasEvent("rgb_cv camera opened"));
+  destroy();
+  EXPECT_EQ(captureSources("rgb_cv"), (std::pair<std::string, std::string>{"camera2_surface", "camera2_surface"}));
+  EXPECT_EQ(captureSources("rgb_mr"), (std::pair<std::string, std::string>{"camera2_surface", "camera2_surface"}));
+}
+
+TEST_F(LiveFrames, RefusedWhenAppOwnsMainCamera) {
+  ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
+  const char* json =
+      "{\"version\": 1, \"main_camera_owner\": \"app\", \"streams\": {"
+      "\"rgb_cv\": {\"width\": 64, \"height\": 32, \"fps\": 30, \"bitrate_bps\": 0, "
+      "\"keyframe_interval_frames\": 0, \"live_frame_interval_frames\": 1}}}";
+  EXPECT_EQ(ml2rec_session_configure(s_, json), ML2REC_ERR_INVALID_ARG);
   EXPECT_EQ(std::string(ml2rec_last_error()),
-            "session_configure: streams.rgb_cv.live_frame_interval_frames: not while rgb_mr is "
-            "recorded: live frames are read from the main camera, which the mixed reality camera "
-            "shuts down");
-  // And may be configured again.
-  test_config::Config config;
-  config.video(test_config::kCv, "camera2", 64, 32, 30, "0", 1);
-  EXPECT_EQ(config.apply(s_), ML2REC_OK);
-  EXPECT_EQ(ml2rec_session_stream_count(s_), 6);
+            "session_configure: streams.rgb_cv.live_frame_interval_frames: needs "
+            "main_camera_owner to be library");
+}
+
+TEST_F(LiveFrames, FanoutHeldFramesSkipLiveWithoutDroppingVideo) {
+  fake_video::Install fakes;
+  create(1, true);
+  start();
+  std::vector<ml2rec_live_frame> held;
+  int64_t newest = 0;
+  while (held.size() < ml2rec::LiveFrameRing::kSlots) {
+    held.emplace_back();
+    ASSERT_TRUE(acquireNewerThan(newest, &held.back()));
+    newest = held.back().raw_capture_time_ns;
+  }
+  const uint64_t writtenBefore = cvStats().frames_written;
+  clock_.advanceMs(1000);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  const ml2rec_stream_stats mr = mrStats();
+  EXPECT_GE(cv.frames_written - writtenBefore, 28u);
+  EXPECT_LE(cv.frames_dropped, 1u);
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  EXPECT_EQ(mr.frames_in, mr.frames_written + mr.frames_dropped);
+  EXPECT_GE(liveStats().frames_skipped, 25u);
+  for (const ml2rec_live_frame& f : held) {
+    EXPECT_EQ(fake_video::imageTimestamp(f.data), f.raw_capture_time_ns);
+    EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  }
+}
+
+TEST_F(LiveFrames, FanoutCodecBusyMissesPreserveCountBalanceWithoutSyncRequest) {
+  fake_video::Options options;
+  // First frame (0), middle frame (5), consecutive frames (10, 11, 12), and late frames (28, 29).
+  options.busyFillOnFrames = {0, 5, 10, 11, 12, 28, 29};
+  fake_video::Install fakes(options);
+  create(1, true);
+  start();
+  // Capture sync requests right after startup (1 per stream).
+  const int syncsAfterStart = fake_video::syncRequests();
+  clock_.advanceMs(1000);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  EXPECT_EQ(cv.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+  EXPECT_GE(cv.frames_dropped, 5u);
+  EXPECT_GE(cv.frames_written, 20u);
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  // Pre-encode busy drops must NOT call requestSync().
+  EXPECT_EQ(fake_video::syncRequests(), syncsAfterStart);
+}
+
+TEST_F(LiveFrames, FanoutCodecFatalFillErrorFailsOnlyCv) {
+  fake_video::Options options;
+  options.failFillOnFrame = 4;
+  fake_video::Install fakes(options);
+  create(1, true);
+  start();
+  clock_.advanceMs(500);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  const ml2rec_stream_stats mr = mrStats();
+  EXPECT_EQ(cv.state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  EXPECT_EQ(mr.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+  EXPECT_GE(mr.frames_written, 12u);
+}
+
+TEST_F(LiveFrames, FanoutCodecFatalQueueErrorFailsOnlyCv) {
+  fake_video::Options options;
+  options.failQueueOnFrame = 4;
+  fake_video::Install fakes(options);
+  create(1, true);
+  start();
+  clock_.advanceMs(500);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  const ml2rec_stream_stats mr = mrStats();
+  EXPECT_EQ(cv.state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  EXPECT_EQ(mr.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+  EXPECT_GE(mr.frames_written, 12u);
+}
+
+TEST_F(LiveFrames, FanoutInvalidImageCountedWithoutTouchingEncoder) {
+  fake_video::Options options;
+  options.invalidFanoutFrameOn = 3;
+  fake_video::Install fakes(options);
+  create(1, true);
+  start();
+  clock_.advanceMs(500);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  EXPECT_EQ(cv.state, static_cast<uint32_t>(ML2REC_STREAM_IDLE));
+  EXPECT_EQ(liveStats().frames_invalid, 1u);
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  EXPECT_EQ(fake_video::fillCalls(), fake_video::fanoutImages() - 1);
+}
+
+TEST_F(LiveFrames, FanoutEvictionReopensBufferEncoderAndSurvivesStopRace) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 300000000;
+  options.failingCameras = 1;
+  options.cameraDisconnected = true;
+  options.callsAfterFailing = true;
+  fake_video::Install fakes(options);
+  create(1, true);
+  start();
+  clock_.advanceMs(500);
+  ASSERT_EQ(cvStats().state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  const uint64_t writtenBefore = cvStats().frames_written;
+
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  clock_.advanceMs(150);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  for (int i = 0; i < 120; ++i) {
+    clock_.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  EXPECT_EQ(cvStats().state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  EXPECT_GT(cvStats().frames_written, writtenBefore + 15);
+  ml2rec_live_frame f{};
+  ASSERT_TRUE(acquireNewerThan(0, &f));
+  EXPECT_EQ(ml2rec_session_release_live_frame(s_, f.lease), ML2REC_OK);
+  stop();
+  EXPECT_EQ(cvStats().frames_in, cvStats().frames_written + cvStats().frames_dropped);
+  finishClosing();
+}
+
+TEST_F(LiveFrames, FanoutEvictionRacingStopProducesZeroViolations) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 150000000;
+  options.failingCameras = 1;
+  options.cameraDisconnected = true;
+  options.callsAfterFailing = true;
+  options.cameraCloseNs = 200000000;
+  fake_video::Install fakes(options);
+  create(1, true);
+  start();
+  clock_.advanceMs(160);
+  stop();
+  finishClosing();
+  EXPECT_EQ(fake_video::violations(), 0);
+}
+
+TEST_F(LiveFrames, FanoutIntervalDecimatesLiveWithoutDroppingVideo) {
+  fake_video::Install fakes;
+  create(3, true);
+  start();
+  clock_.advanceMs(1000);
+  stop();
+  const ml2rec_live_frame_stats ls = liveStats();
+  const ml2rec_stream_stats cv = cvStats();
+  EXPECT_GE(cv.frames_written, 28u);
+  EXPECT_LE(cv.frames_dropped, 1u);
+  EXPECT_EQ(cv.frames_in, cv.frames_written + cv.frames_dropped);
+  EXPECT_GE(ls.frames_in, 27u);
+  EXPECT_LE(ls.frames_published, (ls.frames_in + 2) / 3);
+  EXPECT_GE(ls.frames_published + ls.frames_unmatched, ls.frames_in / 3);
 }
 
 TEST_F(LiveFrames, ComeOnlyFromTheCamera) {

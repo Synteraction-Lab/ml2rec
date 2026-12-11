@@ -50,10 +50,12 @@ class Encoder {
   // Asks for a keyframe. Any thread.
   virtual void requestSync() = 0;
 
-  // Buffer input: copies a frame into a free input buffer. A negative status if none is free
-  // (ML2REC_ERR_STATE) or it does not fit, otherwise the buffer to queue.
+  // Buffer input: copies a frame into a free input buffer. Returns the buffer index (>= 0),
+  // ML2REC_ERR_STATE if temporarily busy (no free input buffer), ML2REC_ERR_INVALID_ARG if the
+  // frame is malformed, or another negative error (e.g. ML2REC_ERR_DEVICE) on a fatal codec fault.
   virtual ptrdiff_t fillInput(const ml2rec_image_frame& frame) = 0;
-  virtual void queueInput(ptrdiff_t buffer, int64_t ptsUs) = 0;
+  // Queues a buffer returned by fillInput(). Returns ML2REC_OK or a negative codec error.
+  virtual int queueInput(ptrdiff_t buffer, int64_t ptsUs) = 0;
   // No more input: the output ends after what is in flight.
   virtual void endInput() = 0;
 
@@ -154,6 +156,11 @@ void releaseSurface(void* surface);
 // Null where there is none.
 std::unique_ptr<Encoder> createEncoder();
 std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig& config);
+// Opens the CV camera into an AImageReader and delivers frames through `imageListener` alongside
+// capture results through `cameraListener` (camera2_fanout). Holds no Encoder*.
+std::unique_ptr<Camera> createFanoutCamera(CameraListener& cameraListener,
+                                           FrameReaderListener& imageListener,
+                                           const VideoConfig& config);
 // Reads the main camera into memory beside the CV camera, at the CV stream's size and rate.
 std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const VideoConfig& config);
 

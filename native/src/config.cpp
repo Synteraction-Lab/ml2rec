@@ -109,4 +109,22 @@ void ConfigDocument::forEachStream(
   }
 }
 
+bool ConfigDocument::hasStream(const char* name) const {
+  return (*document_)["streams"].HasMember(name);
+}
+
+std::string ConfigDocument::mainCameraOwner() const {
+  const auto member = document_->FindMember("main_camera_owner");
+  if (member == document_->MemberEnd()) {
+    return "library";
+  }
+  if (member->value.IsString()) {
+    const std::string owner(member->value.GetString());
+    if (owner == "library" || owner == "app") {
+      return owner;
+    }
+  }
+  throw std::invalid_argument("main_camera_owner: must be one of library, app");
+}
+
 }  // namespace ml2rec
