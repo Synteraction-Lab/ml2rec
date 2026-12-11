@@ -448,8 +448,8 @@ class FakeCamera : public ml2rec::Camera {
   std::thread thread_;
 };
 
-// Simulates Camera2FanoutSource (CV camera id 1 into AImageReader feeding VideoPipeline's gated
-// FrameReaderListener without holding an Encoder* or opening Main id 0).
+// Simulates Camera2ReaderSource in CV fanout mode (CV camera id 1 into AImageReader feeding
+// VideoPipeline's gated FrameReaderListener without holding an Encoder* or opening Main id 0).
 class FakeFanoutCamera : public ml2rec::Camera {
  public:
   FakeFanoutCamera(ml2rec::CameraListener& cameraListener,

@@ -150,8 +150,8 @@ int Session::configure(const char* json) {
     streams[c - classes.begin()] = c->make(part);
   });
   VideoStream* liveVideo = nullptr;
-  // Construct rgb_cv before rgb_mr so VRS assigns stable 214-1 / 214-2 instance IDs regardless of
-  // JSON key order, while using rgb_mr's resolved source to decide between surface and fanout.
+  // Construct rgb_cv before rgb_mr so rgb_cv receives the lower VRS instance ID regardless of JSON
+  // key order, while using rgb_mr's resolved source to decide between surface and fanout.
   if (cvConfig.has_value()) {
     const bool mrUsesCamera2 = mrConfig.has_value() && mrConfig->source == VideoSource::kCamera2;
     if (cvConfig->liveFrameIntervalFrames > 0) {

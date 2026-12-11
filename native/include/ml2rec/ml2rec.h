@@ -359,11 +359,12 @@ ML2REC_API int32_t ml2rec_session_latest_gaze(ml2rec_session* s, ml2rec_gaze_sam
 ML2REC_API int32_t ml2rec_session_gaze_at(ml2rec_session* s, int64_t t_ns, ml2rec_gaze_sample* out);
 
 /* ---- Live camera frames ----------------------------------------------------------------------
- * With the rgb_cv option live_frame_interval_frames above 0, a reader on the main camera, which shares
- * its sensor with the CV stream, copies every that-many-th frame into a small ring for the app: four
- * frames, allocated at the start. Nothing is read or copied without it. The recording never waits for
- * the ring: a frame that finds every slot held by the app is skipped and counted, never a recorded one.
- * Not while rgb_mr is recorded: opening the mixed reality camera shuts the main camera down. */
+ * With the rgb_cv option live_frame_interval_frames above 0, live frames are copied into a small
+ * ring for the app: four frames, allocated at the start. Nothing is read or copied without it.
+ * Without rgb_mr, a reader on the main camera supplies the pixels while CV stays on a zero-copy
+ * encoder surface; alongside rgb_mr, CV uses camera2_fanout so both streams share one gralloc
+ * read. The recording never waits for the ring: a frame that finds every slot held or contended is
+ * skipped and counted, never blocking a recorded frame. */
 
 typedef struct ml2rec_live_frame {
   int64_t t_ns;                  /* capture time, as the recording's capture_timestamp_ns */
