@@ -124,7 +124,8 @@ class LiveFrames : private FrameReaderListener {
   void onPoses(uint64_t id, bool hasPoses, const FramePoses& poses);
 
   LiveFrameRing& ring() { return ring_; }
-  void onFanoutFrameArrived() { readerFailed_.store(false, std::memory_order_relaxed); }
+  void onFanoutFrameArrived() { readerFailed_.store(false, std::memory_order_seq_cst); }
+  void restoreReaderFailed() { readerFailed_.store(true, std::memory_order_release); }
   void noteReaderFailed() { onReaderFailed(); }
 
  private:

@@ -384,9 +384,13 @@ void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
   const int64_t arrivalTNs = monotonicNs();
   LiveFrameRing::FanoutReservation res;
   if (live_ != nullptr) {
-    // Do not clear readerFailed_ on trailing frames from a disconnected camera before reopen.
-    if (!cameraLost_.load(std::memory_order_acquire)) {
+    // Only clear readerFailed_ once the reopened camera streams; re-check cameraLost_ under seq_cst
+    // so a concurrent onCameraFailed() cannot have its reader_failed flag wiped by a trailing frame.
+    if (live_->readerFailed() && !cameraLost_.load(std::memory_order_seq_cst)) {
       live_->onFanoutFrameArrived();
+      if (cameraLost_.load(std::memory_order_seq_cst)) {
+        live_->restoreReaderFailed();
+      }
     }
     res = live_->ring().copyToSlotNonBlocking(image);
   }
