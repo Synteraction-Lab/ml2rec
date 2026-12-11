@@ -119,8 +119,10 @@ flamegraphs without Development-build overhead:
    `<application>` during Gradle manifest generation (`ManifestPermissions.cs`), rebuild a Release
    APK (`ProjectSetup.BuildApk`), and install it. `unity/build_native.sh` archives the unstripped
    library, with DWARF `.debug_*` and `.symtab`, at `artifacts/symbols/<build-id>/libml2rec.so`,
-   keyed by the stripped library's `NT_GNU_BUILD_ID`. Revert the manifest change and reinstall a
-   normal Release APK once profiling is done.
+   keyed by the stripped library's `NT_GNU_BUILD_ID`. Revert the manifest change, delete the cached
+   `unity/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/src/main/AndroidManifest.xml` (Unity
+   reuses that generated file across incremental builds), rebuild and reinstall a normal Release
+   APK once profiling is done, and verify the packaged manifest has no `profileable` element.
 2. **Prepare the headset once:**
 
        adb push "$NDK/simpleperf/bin/android/x86_64/simpleperf" /data/local/tmp/simpleperf
@@ -149,7 +151,8 @@ flamegraphs without Development-build overhead:
            --add_source_code --source_dirs ../../native/src --binary_filter libml2rec.so \
            --ndk_path "$HOST_NDK" --no_browser)
 
-5. **Restore the headset** (and revert `<profileable/>`):
+5. **Restore the headset** (and revert `<profileable/>` + delete the cached generated
+   `unityLibrary/src/main/AndroidManifest.xml` before rebuilding the normal Release APK):
 
        adb shell rm -f /data/local/tmp/simpleperf /data/local/tmp/perf.data
        adb shell setprop security.perf_harden 1
