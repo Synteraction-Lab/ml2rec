@@ -116,7 +116,6 @@ class Session {
   template <typename Write>
   int writeEvent(Write&& write);
   VideoStream* video(int32_t stream);  // null if it is not a video stream
-  void checkLiveFrames();
   int startStreams(const std::string& path);
   int end(layout::EndReason reason);
   void stopProducers();

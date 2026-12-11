@@ -1,6 +1,6 @@
-// Camera2 NDK capture into the encoder's input surface, with Magic Leap's vendor tags for the
-// centre-of-exposure time and per-frame intrinsics; and the main camera's frames into memory, for the
-// app's live frames.
+// Camera2 NDK capture into the encoder's input surface (or into an AImageReader for camera2_fanout
+// when CV live frames run alongside rgb_mr), with Magic Leap's vendor tags for centre-of-exposure
+// time and per-frame intrinsics; and the main camera's AImageReader for surface-mode live frames.
 #include <camera/NdkCameraCaptureSession.h>
 #include <camera/NdkCameraDevice.h>
 #include <camera/NdkCameraManager.h>
@@ -9,7 +9,6 @@
 #include <media/NdkImageReader.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -125,7 +124,6 @@ struct ReaderCallbackContext {
   CallGate readerGate;
   FrameReaderListener& listener;
   CameraCloseTrace* trace = nullptr;
-  std::atomic<int32_t> activeImages{0};
 
   explicit ReaderCallbackContext(FrameReaderListener& l, CameraCloseTrace* t)
       : listener(l), trace(t) {}
@@ -141,7 +139,6 @@ void onReaderImage(void* ctx, AImageReader* reader) {
   if (AImageReader_acquireNextImage(reader, &image) != AMEDIA_OK || image == nullptr) {
     return;
   }
-  state->activeImages.fetch_add(1, std::memory_order_relaxed);
   if (state->trace != nullptr) {
     state->trace->activeImages.fetch_add(1, std::memory_order_relaxed);
   }
@@ -150,7 +147,6 @@ void onReaderImage(void* ctx, AImageReader* reader) {
     ReaderCallbackContext* st;
     ~ImageGuard() {
       AImage_delete(img);
-      st->activeImages.fetch_sub(1, std::memory_order_relaxed);
       if (st->trace != nullptr) {
         st->trace->activeImages.fetch_sub(1, std::memory_order_relaxed);
       }
@@ -213,71 +209,83 @@ void releaseImageReader(AImageReader*& reader, std::unique_ptr<ReaderCallbackCon
   readerCtx.reset();
 }
 
-}  // namespace
-
-// The CV camera (id 1) into an AImageReader delivering images to a gated FrameReaderListener so
-// VideoPipeline can feed both LiveFrameRing and the buffer-input encoder without holding Encoder*
-// in Camera2Source or CameraRig.
-class Camera2FanoutSource : public Camera {
+// Camera2 streaming into an AImageReader backed by a gated FrameReaderListener.
+// Used in two modes:
+// - CV fanout (`cameraListener != nullptr`): CV camera (id 1) with capture results enabled, so
+//   VideoPipeline feeds both LiveFrameRing and the buffer-input encoder without Encoder* here.
+// - Main live reader (`cameraListener == nullptr`): Main camera (id 0) without results (shares
+//   CV's sensor and timestamps; a second output on CV itself leaves one of the two black).
+class Camera2ReaderSource : public Camera, private CameraListener {
  public:
-  Camera2FanoutSource(CameraListener& cameraListener, FrameReaderListener& imageListener,
-                      const VideoConfig& config)
-      : cameraListener_(cameraListener), imageListener_(imageListener), cfg_(config) {}
-  ~Camera2FanoutSource() override {
+  Camera2ReaderSource(CameraListener* cameraListener, FrameReaderListener& imageListener,
+                      const VideoConfig& config, uint32_t cameraId, int32_t maxImages,
+                      const char* stopPhase, const char* failLog)
+      : cameraListener_(cameraListener),
+        imageListener_(imageListener),
+        cfg_(config),
+        cameraId_(cameraId),
+        maxImages_(maxImages),
+        stopPhase_(stopPhase),
+        failLog_(failLog) {}
+  ~Camera2ReaderSource() override {
     stop();
     releaseReader();
   }
 
   void setCloseTrace(CameraCloseTrace* trace) override { trace_ = trace; }
-  int start(void* surface) override;
-  void stop() override;
-  void releaseReader() override;
-
- private:
-  static constexpr int32_t kMaxImages = 4;
-
-  CameraListener& cameraListener_;
-  FrameReaderListener& imageListener_;
-  VideoConfig cfg_;
-  CameraCloseTrace* trace_ = nullptr;
-  std::unique_ptr<ReaderCallbackContext> readerCtx_;
-  AImageReader* reader_ = nullptr;
-  std::unique_ptr<Camera2Source> camera_;
-};
-
-// The main camera (id 0) into an AImageReader. It shares its sensor with the CV camera (id 1): the same
-// frames with the same sensor timestamps (docs/measurements/device-feasibility.md). A second output on
-// the CV camera itself leaves one of the two black.
-class Camera2Reader : public Camera, private CameraListener {
- public:
-  Camera2Reader(FrameReaderListener& listener, const VideoConfig& config)
-      : listener_(listener), cfg_(config) {}
-  ~Camera2Reader() override {
-    stop();
-    releaseReader();
+  int start(void*) override {
+    ANativeWindow* window = nullptr;
+    readerCtx_ = std::make_unique<ReaderCallbackContext>(imageListener_, trace_);
+    readerCtx_->readerGate.open();
+    AImageReader_ImageListener imageListener{readerCtx_.get(), &onReaderImage};
+    if (AImageReader_new(static_cast<int32_t>(cfg_.width), static_cast<int32_t>(cfg_.height),
+                         AIMAGE_FORMAT_YUV_420_888, maxImages_, &reader_) != AMEDIA_OK ||
+        AImageReader_setImageListener(reader_, &imageListener) != AMEDIA_OK ||
+        AImageReader_getWindow(reader_, &window) != AMEDIA_OK) {
+      LOGW("%s", failLog_);
+      return ML2REC_ERR_DEVICE;
+    }
+    CameraListener& camListener = cameraListener_ != nullptr ? *cameraListener_ : *this;
+    camera_ = std::make_unique<Camera2Source>(camListener, cfg_, cameraId_,
+                                              /*results=*/cameraListener_ != nullptr);
+    camera_->setCloseTrace(trace_);
+    return camera_->start(window);
   }
-
-  void setCloseTrace(CameraCloseTrace* trace) override { trace_ = trace; }
-  int start(void*) override;
-  void stop() override;
-  void releaseReader() override;
+  void stop() override {
+    if (camera_ != nullptr) {
+      // readerGate stays open while Camera2 hardware stops so in-flight frames are still acquired
+      // and deleted (CameraRig's GatedReaderListener is already closed), draining HAL buffers.
+      if (trace_ != nullptr) trace_->setReaderPhase(stopPhase_);
+      camera_->stop();
+      camera_.reset();
+    }
+  }
+  void releaseReader() override { releaseImageReader(reader_, readerCtx_, trace_, cameraId_); }
 
  private:
   void onCaptureResult(int64_t, const FrameMeta&) override {}
   void onCaptureLost() override {}
-  void onCameraFailed(CameraFailureReason) override { listener_.onReaderFailed(); }
+  void onCameraFailed(CameraFailureReason) override { imageListener_.onReaderFailed(); }
 
-  static constexpr uint32_t kMainCameraId = 0;
-  // Each image is copied and returned within its callback.
-  static constexpr int32_t kMaxImages = 4;
-
-  FrameReaderListener& listener_;
+  CameraListener* const cameraListener_;
+  FrameReaderListener& imageListener_;
   VideoConfig cfg_;
+  const uint32_t cameraId_;
+  const int32_t maxImages_;
+  const char* const stopPhase_;
+  const char* const failLog_;
   CameraCloseTrace* trace_ = nullptr;
   std::unique_ptr<ReaderCallbackContext> readerCtx_;
   AImageReader* reader_ = nullptr;
   std::unique_ptr<Camera2Source> camera_;
 };
+
+constexpr uint32_t kMainCameraId = 0;
+// Spike-measured buffer depth for camera2_fanout (docs/measurements/spike-2026-12-11-cv-mr-live-fanout.md).
+constexpr int32_t kFanoutMaxImages = 6;
+constexpr int32_t kReaderMaxImages = 4;
+
+}  // namespace
 
 std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig& config) {
   return std::make_unique<Camera2Source>(listener, config, camera2Id(config.kind), true);
@@ -286,74 +294,16 @@ std::unique_ptr<Camera> createCamera(CameraListener& listener, const VideoConfig
 std::unique_ptr<Camera> createFanoutCamera(CameraListener& cameraListener,
                                            FrameReaderListener& imageListener,
                                            const VideoConfig& config) {
-  return std::make_unique<Camera2FanoutSource>(cameraListener, imageListener, config);
+  return std::make_unique<Camera2ReaderSource>(&cameraListener, imageListener, config,
+                                               camera2Id(config.kind), kFanoutMaxImages,
+                                               "fanoutCameraStop",
+                                               "camera2_fanout: no image reader");
 }
 
 std::unique_ptr<Camera> createFrameReader(FrameReaderListener& listener, const VideoConfig& config) {
-  return std::make_unique<Camera2Reader>(listener, config);
-}
-
-int Camera2FanoutSource::start(void*) {
-  ANativeWindow* window = nullptr;
-  readerCtx_ = std::make_unique<ReaderCallbackContext>(imageListener_, trace_);
-  readerCtx_->readerGate.open();
-  AImageReader_ImageListener imageListener{readerCtx_.get(), &onReaderImage};
-  if (AImageReader_new(static_cast<int32_t>(cfg_.width), static_cast<int32_t>(cfg_.height),
-                       AIMAGE_FORMAT_YUV_420_888, kMaxImages, &reader_) != AMEDIA_OK ||
-      AImageReader_setImageListener(reader_, &imageListener) != AMEDIA_OK ||
-      AImageReader_getWindow(reader_, &window) != AMEDIA_OK) {
-    LOGW("camera2_fanout: no image reader");
-    return ML2REC_ERR_DEVICE;
-  }
-  camera_ = std::make_unique<Camera2Source>(cameraListener_, cfg_, camera2Id(cfg_.kind), true);
-  camera_->setCloseTrace(trace_);
-  return camera_->start(window);
-}
-
-void Camera2FanoutSource::stop() {
-  if (camera_ != nullptr) {
-    // readerGate stays open while Camera2 hardware stops so in-flight frames are drained cleanly.
-    if (trace_ != nullptr) trace_->setReaderPhase("fanoutCameraStop");
-    camera_->stop();
-    camera_.reset();
-  }
-}
-
-void Camera2FanoutSource::releaseReader() {
-  releaseImageReader(reader_, readerCtx_, trace_, camera2Id(cfg_.kind));
-}
-
-int Camera2Reader::start(void*) {
-  ANativeWindow* window = nullptr;
-  readerCtx_ = std::make_unique<ReaderCallbackContext>(listener_, trace_);
-  readerCtx_->readerGate.open();
-  AImageReader_ImageListener imageListener{readerCtx_.get(), &onReaderImage};
-  if (AImageReader_new(static_cast<int32_t>(cfg_.width), static_cast<int32_t>(cfg_.height),
-                       AIMAGE_FORMAT_YUV_420_888, kMaxImages, &reader_) != AMEDIA_OK ||
-      AImageReader_setImageListener(reader_, &imageListener) != AMEDIA_OK ||
-      AImageReader_getWindow(reader_, &window) != AMEDIA_OK) {
-    LOGW("live frames: no image reader");
-    return ML2REC_ERR_DEVICE;
-  }
-  // Its own capture results are not read: the CV camera's give the same frames' times.
-  CameraListener& self = *this;
-  camera_ = std::make_unique<Camera2Source>(self, cfg_, kMainCameraId, false);
-  camera_->setCloseTrace(trace_);
-  return camera_->start(window);
-}
-
-void Camera2Reader::stop() {
-  if (camera_ != nullptr) {
-    // readerGate stays open while Camera2 hardware stops so in-flight frames are still acquired and
-    // deleted (deliverGate is already closed), draining HAL buffers cleanly before device close.
-    if (trace_ != nullptr) trace_->setReaderPhase("readerCameraStop");
-    camera_->stop();
-    camera_.reset();
-  }
-}
-
-void Camera2Reader::releaseReader() {
-  releaseImageReader(reader_, readerCtx_, trace_, kMainCameraId);
+  return std::make_unique<Camera2ReaderSource>(nullptr, listener, config, kMainCameraId,
+                                               kReaderMaxImages, "readerCameraStop",
+                                               "live frames: no image reader");
 }
 
 Camera2Source::Camera2Source(CameraListener& listener, const VideoConfig& config, uint32_t cameraId,
@@ -435,10 +385,10 @@ int Camera2Source::start(void* surface) {
   sessionCallbacks_.context = cbState_.get();
   sessionCallbacks_.onClosed = [](void* ctx, ACameraCaptureSession*) {
     auto* state = static_cast<CameraCallbackState*>(ctx);
-    {
-      std::lock_guard<std::mutex> lock(state->closedMutex);
-      state->sessionClosed = true;
-    }
+    // Notify while holding closedMutex so stop()/retainUnclosedCallbackState() cannot observe
+    // sessionClosed == true and destroy state->closedCond while notifyAll() is still running.
+    std::lock_guard<std::mutex> lock(state->closedMutex);
+    state->sessionClosed = true;
     state->closedCond.notifyAll();
   };
   sessionCallbacks_.onReady = [](void*, ACameraCaptureSession*) {};

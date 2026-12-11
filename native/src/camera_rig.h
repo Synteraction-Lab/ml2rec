@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -73,12 +74,12 @@ class GatedReaderListener : public FrameReaderListener {
 // no camera is closing. Each reaches what it records for only through its gate, so the rig may outlive
 // it: at a stop the closer takes the rig whole, the opening included. It holds the encoder's surface
 // until it is freed, as the encoder may go first.
-class CameraRig {
+class CameraRig : public std::enable_shared_from_this<CameraRig> {
  public:
   // `reader` is null without live frames.
   CameraRig(CameraListener& camera, FrameReaderListener* reader, const VideoConfig& config,
             void* surface);
-  // After close(), or with no open().
+  // Stops hardware before releasing any AImageReader if not already closed.
   ~CameraRig();
   CameraRig(const CameraRig&) = delete;
   CameraRig& operator=(const CameraRig&) = delete;
@@ -98,14 +99,13 @@ class CameraRig {
   void closeHardware();
   // Phase 2 of closing (outside the hardware close lock): deletes any AImageReader and resets handles.
   void releaseReaders();
-  // Runs both phases in order.
-  void close();
   // Lock-free diagnostic summary of the current close phase, for timeout warnings.
   std::string closeStatus() const { return closeTrace_->format(); }
   std::shared_ptr<CameraCloseTrace> closeTrace() const { return closeTrace_; }
 
  private:
   void openCamera(const std::function<void()>& failed, const std::function<void()>& opened);
+  void startFrameReader(const char* failLog);
 
   const VideoConfig cfg_;
   void* const surface_;
@@ -148,9 +148,10 @@ class ClosingCamera {
   std::shared_ptr<State> state_;
 };
 
-// Before a camera opens: waits for every camera still closing, up to `timeoutNs` (< 0 for no bound).
-// False if `cancel` was set first or `timeoutNs` elapsed.
-bool waitForClosingCameras(StopEvent& cancel, int64_t timeoutNs = -2);
+// Before a camera opens: waits for every camera still closing. `timeoutNs` defaults to the
+// configured wait bound (std::nullopt); pass < 0 for no bound. False if `cancel` was set first or
+// the bound elapsed.
+bool waitForClosingCameras(StopEvent& cancel, std::optional<int64_t> timeoutNs = std::nullopt);
 
 // Joins any background camera-close threads that have already finished, without waiting.
 void joinClosedCameras();

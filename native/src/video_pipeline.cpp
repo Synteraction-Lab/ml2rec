@@ -87,8 +87,7 @@ int VideoPipeline::start() {
   drainThread_ = std::thread([this] {
     guardThread("drain thread", [this] { drainLoop(); },
                 [this] {
-                  encoderFailed_ = true;
-                  stream_.fail();
+                  failEncoder();
                   matcher_.finish();
                 });
   });
@@ -120,20 +119,36 @@ void VideoPipeline::openCamera(bool requestSyncOnOpen) {
   rig->open(
       [this] {
         cameraLost_ = true;
+        if (stream_.source() == VideoSource::kCamera2Fanout && live_ != nullptr) {
+          live_->noteReaderFailed();
+        }
         stream_.fail();
       },
       std::move(opened));
 }
 
+void VideoPipeline::failEncoder() {
+  encoderFailed_.store(true, std::memory_order_release);
+  stream_.fail();
+}
+
 void VideoPipeline::retireRig(std::shared_ptr<CameraRig> rig) {
-  // Not heard from now on: its close may wait behind another camera's, and a stop in that time frees
-  // what it would call. Tracked in retiringRigs_ until closeGates() returns so endInput() waits too.
+  // Keep `rig` in retiringRigs_ until both its gates are closed AND its ClosingCamera is
+  // registered in closing().cameras so neither endInput() nor reopenLostCamera() can outrace it.
+  struct UnregisterGuard {
+    VideoPipeline* self;
+    const std::shared_ptr<CameraRig>& rig;
+    ~UnregisterGuard() {
+      {
+        std::lock_guard<std::mutex> lock(self->rigMutex_);
+        self->retiringRigs_.erase(
+            std::remove(self->retiringRigs_.begin(), self->retiringRigs_.end(), rig),
+            self->retiringRigs_.end());
+      }
+      self->retireCond_.notifyAll();
+    }
+  } unregister{this, rig};
   rig->closeGates();
-  {
-    std::lock_guard<std::mutex> lock(rigMutex_);
-    retiringRigs_.erase(std::remove(retiringRigs_.begin(), retiringRigs_.end(), rig),
-                        retiringRigs_.end());
-  }
   auto trace = rig->closeTrace();
   const ClosingCamera closing([rig] { rig->closeHardware(); }, /*serialize=*/true,
                               [rig] { rig->releaseReaders(); }, stream_.label(), std::move(trace));
@@ -162,7 +177,10 @@ void VideoPipeline::closeEvictedCamera() {
 bool VideoPipeline::reopenLostCamera() {
   std::shared_ptr<CameraRig> oldRig;
   {
-    std::lock_guard<std::mutex> lock(rigMutex_);
+    std::unique_lock<std::mutex> lock(rigMutex_);
+    // Wait until any concurrent drainLoop eviction has closed its gates and registered its
+    // ClosingCamera, so the new CameraRig's waitForClosingCameras() cannot miss the closing rig.
+    retireCond_.wait(lock, [this] { return stoppingInput_ || retiringRigs_.empty(); });
     if (stoppingInput_ || (rig_ && rig_->opening()) || state_ != State::kRunning ||
         encoderFailed_) {
       return false;
@@ -211,6 +229,7 @@ void VideoPipeline::stopInput() {
     stoppingInput_ = true;
     rig = rig_;
   }
+  retireCond_.notifyAll();
   if (rig == nullptr) {
     return;
   }
@@ -232,6 +251,7 @@ bool VideoPipeline::endInput(int64_t deadlineNs) {
     stoppingInput_ = true;
     closing = std::move(closing_);
   }
+  retireCond_.notifyAll();
   bool closed = true;
   if (closing) {
     closed = closing->waitUntil(deadlineNs);
@@ -332,8 +352,7 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   if (buffer < 0) {
     c.framesDropped++;
     if (buffer != ML2REC_ERR_STATE && buffer != ML2REC_ERR_INVALID_ARG) {
-      encoderFailed_.store(true, std::memory_order_release);
-      stream_.fail();
+      failEncoder();
     }
     // With no free buffer the encoder is busy; never wait on the camera thread.
     return buffer == ML2REC_ERR_STATE ? ML2REC_OK : static_cast<int>(buffer);
@@ -343,26 +362,21 @@ int VideoPipeline::submitFrame(const ml2rec_image_frame& f) {
   matcher_.add(ptsUs, meta);
   const int qst = encoder_->queueInput(buffer, ptsUs);
   if (qst != ML2REC_OK) {
-    encoderFailed_.store(true, std::memory_order_release);
-    stream_.fail();
+    failEncoder();
     return qst;
   }
   return ML2REC_OK;
 }
 
 void VideoPipeline::onImage(const ml2rec_image_frame& image) {
-  guardThread("fanout image", [&] { onFanoutImage(image); },
-              [this] {
-                encoderFailed_.store(true, std::memory_order_release);
-                stream_.fail();
-              });
+  guardThread("fanout image", [&] { onFanoutImage(image); }, [this] { failEncoder(); });
 }
 
 void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
-  // Validate dimensions and plane bounds strictly before reserving a slot or dequeuing a codec buffer.
+  // Reject malformed images up front so they count once and never dequeue an encoder input buffer.
   if (image.width != cfg_.width || image.height != cfg_.height || !validNv12Input(image)) {
     if (live_ != nullptr) {
-      live_->noteInvalidImage(image);
+      live_->ring().noteInvalidImage(image);
     }
     fanoutInvalidImages_.fetch_add(1, std::memory_order_relaxed);
     return;
@@ -370,7 +384,10 @@ void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
   const int64_t arrivalTNs = monotonicNs();
   LiveFrameRing::FanoutReservation res;
   if (live_ != nullptr) {
-    live_->onFanoutFrameArrived();
+    // Do not clear readerFailed_ on trailing frames from a disconnected camera before reopen.
+    if (!cameraLost_.load(std::memory_order_acquire)) {
+      live_->onFanoutFrameArrived();
+    }
     res = live_->ring().copyToSlotNonBlocking(image);
   }
   struct FinishSlotGuard {
@@ -387,23 +404,24 @@ void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
 
   // Single gralloc read: when copied to a cached LiveFrameRing slot, feed the encoder from that
   // cached NV12 buffer while the slot stays in State::kWriting; otherwise feed directly from gralloc.
-  ml2rec_image_frame encodeSrc = image;
+  ml2rec_image_frame cached{};
+  const ml2rec_image_frame* encodeSrc = &image;
   if (res) {
     const uint32_t w = cfg_.width;
     const uint32_t h = cfg_.height;
-    encodeSrc = {};
-    encodeSrc.raw_capture_time_ns = image.raw_capture_time_ns;
-    encodeSrc.width = w;
-    encodeSrc.height = h;
-    encodeSrc.pixel_format = ML2REC_PIXEL_NV12;
-    encodeSrc.plane_data[0] = res.pixels;
-    encodeSrc.plane_data[1] = res.pixels + static_cast<size_t>(w) * h;
-    encodeSrc.plane_row_stride[0] = w;
-    encodeSrc.plane_row_stride[1] = w;
-    encodeSrc.plane_pixel_stride[0] = 1;
-    encodeSrc.plane_pixel_stride[1] = 2;
-    encodeSrc.plane_data_length[0] = w * h;
-    encodeSrc.plane_data_length[1] = w * h / 2;
+    cached.raw_capture_time_ns = image.raw_capture_time_ns;
+    cached.width = w;
+    cached.height = h;
+    cached.pixel_format = ML2REC_PIXEL_NV12;
+    cached.plane_data[0] = res.pixels;
+    cached.plane_data[1] = res.pixels + static_cast<size_t>(w) * h;
+    cached.plane_row_stride[0] = w;
+    cached.plane_row_stride[1] = w;
+    cached.plane_pixel_stride[0] = 1;
+    cached.plane_pixel_stride[1] = 2;
+    cached.plane_data_length[0] = w * h;
+    cached.plane_data_length[1] = w * h / 2;
+    encodeSrc = &cached;
   }
 
   const CallGate::Pass inputPass(encoderInputGate_);
@@ -411,7 +429,7 @@ void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
       encoderFailed_.load(std::memory_order_acquire)) {
     return;
   }
-  const ptrdiff_t buffer = encoder_->fillInput(encodeSrc);
+  const ptrdiff_t buffer = encoder_->fillInput(*encodeSrc);
   if (buffer < 0) {
     if (buffer == ML2REC_ERR_STATE) {
       // Codec input queue temporarily full: skip before encoding without requestSync() (HEVC
@@ -419,16 +437,14 @@ void VideoPipeline::onFanoutImage(const ml2rec_image_frame& image) {
       fanoutInputMisses_.fetch_add(1, std::memory_order_relaxed);
     } else {
       LOGW("%s: fanout encoder fillInput failed (%td)", stream_.label().c_str(), buffer);
-      encoderFailed_.store(true, std::memory_order_release);
-      stream_.fail();
+      failEncoder();
     }
     return;
   }
   const int qst = encoder_->queueInput(buffer, image.raw_capture_time_ns / 1000);
   if (qst != ML2REC_OK) {
     LOGW("%s: fanout encoder queueInput failed (%d)", stream_.label().c_str(), qst);
-    encoderFailed_.store(true, std::memory_order_release);
-    stream_.fail();
+    failEncoder();
   }
 }
 
@@ -494,6 +510,9 @@ void VideoPipeline::onCameraFailed(CameraFailureReason reason) {
   if (reason == CameraFailureReason::kDisconnected) {
     evictEventPending_.store(true, std::memory_order_release);
   }
+  if (stream_.source() == VideoSource::kCamera2Fanout && live_ != nullptr) {
+    live_->noteReaderFailed();
+  }
   stream_.fail();
 }
 
@@ -539,8 +558,7 @@ void VideoPipeline::drainLoop() {
     }
     if (out.kind == EncoderOutput::Kind::kFailed) {
       LOGW("%s: the encoder failed", stream_.label().c_str());
-      encoderFailed_ = true;
-      stream_.fail();
+      failEncoder();
       break;
     }
     // Released on every way out, an exception too: the encoder cannot reuse the buffer until then.

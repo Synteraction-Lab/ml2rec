@@ -122,15 +122,9 @@ CameraRig::CameraRig(CameraListener& camera, FrameReaderListener* reader, const 
 }
 
 CameraRig::~CameraRig() {
-  if (thread_.joinable()) thread_.join();
-  if (readerThread_.joinable()) readerThread_.join();
-  if (reader_ != nullptr) {
-    reader_->releaseReader();
-    reader_.reset();
-  }
-  if (camera_ != nullptr) {
-    camera_->releaseReader();
-    camera_.reset();
+  if (reader_ != nullptr || camera_ != nullptr || thread_.joinable() || readerThread_.joinable()) {
+    closeHardware();
+    releaseReaders();
   }
   if (surface_ != nullptr) releaseSurface(surface_);
 }
@@ -168,20 +162,29 @@ void CameraRig::openCamera(const std::function<void()>& failed,
   if (camera_ != nullptr) camera_->setCloseTrace(closeTrace_.get());
   if (camera_ == nullptr || camera_->start(surface_) != ML2REC_OK) {
     listener_.call(failed);
+    closeGates();
     if (camera_ != nullptr) {
-      camera_->stop();  // what it opened is free for others now, not at the stop
-      camera_->releaseReader();
+      // Serialize hardware teardown against any concurrent MR close via ClosingCamera without
+      // acquiring serialLock on thread_ (which closeHardware() joins under serialLock).
+      std::shared_ptr<Camera> failedCam(camera_.release());
+      auto self = shared_from_this();
+      const ClosingCamera closing([self, failedCam] { failedCam->stop(); }, /*serialize=*/true,
+                                  [self, failedCam] { failedCam->releaseReader(); },
+                                  "camera-open-failed", closeTrace_);
     }
-    camera_.reset();
     return;
   }
   if (opened) listener_.call(opened);
   if (cfg_.source == VideoSource::kCamera2Fanout || readerListener_ == nullptr || cancelled_) return;
   // Without it the recording goes on, and the app gets no frames.
+  startFrameReader("live frames: the main camera's reader did not start");
+}
+
+void CameraRig::startFrameReader(const char* failLog) {
   reader_ = createFrameReader(*readerListener_, cfg_);
   if (reader_ != nullptr) reader_->setCloseTrace(closeTrace_.get());
   if (reader_ == nullptr || reader_->start(nullptr) != ML2REC_OK) {
-    LOGW("live frames: the main camera's reader did not start");
+    LOGW("%s", failLog);
     if (reader_ != nullptr) {
       reader_->stop();
       reader_->releaseReader();
@@ -220,17 +223,7 @@ bool CameraRig::reopenReader() {
               }
               return;
             }
-            reader_ = createFrameReader(*readerListener_, cfg_);
-            if (reader_ != nullptr) reader_->setCloseTrace(closeTrace_.get());
-            if (reader_ == nullptr || reader_->start(nullptr) != ML2REC_OK) {
-              LOGW("live frames: the main camera's reader did not reopen");
-              if (reader_ != nullptr) {
-                reader_->stop();
-                reader_->releaseReader();
-              }
-              reader_.reset();
-              readerListener_->onReaderFailed();
-            }
+            startFrameReader("live frames: the main camera's reader did not reopen");
           },
           [this] { readerListener_->onReaderFailed(); });
       readerReopening_ = false;
@@ -280,11 +273,6 @@ void CameraRig::releaseReaders() {
     camera_.reset();
   }
   closeTrace_->setRigStage("done");
-}
-
-void CameraRig::close() {
-  closeHardware();
-  releaseReaders();
 }
 
 ClosingCamera::ClosingCamera(std::function<void()> closeHardware, bool serialize,
@@ -355,25 +343,29 @@ bool ClosingCamera::waitUntil(int64_t deadlineNs) {
   return true;
 }
 
-bool waitForClosingCameras(StopEvent& cancel, int64_t timeoutNs) {
+bool waitForClosingCameras(StopEvent& cancel, std::optional<int64_t> timeoutNs) {
   const int64_t boundNs =
-      timeoutNs == -2 ? closing().waitBoundNs.load(std::memory_order_relaxed) : timeoutNs;
+      timeoutNs.has_value() ? *timeoutNs : closing().waitBoundNs.load(std::memory_order_relaxed);
   const int64_t startNs = monotonicNs();
   while (true) {
     std::string stuck;
     size_t count = 0;
+    int64_t elapsedNs = 0;
+    bool timedOut = false;
     {
       std::lock_guard<std::mutex> lock(closing().mutex);
       joinClosed();
       if (closing().cameras.empty()) return true;
       count = closing().cameras.size();
-      if (boundNs >= 0 && monotonicNs() - startNs >= boundNs) {
+      elapsedNs = monotonicNs() - startNs;
+      timedOut = boundNs >= 0 && elapsedNs >= boundNs;
+      if (timedOut) {
         stuck = describeClosingLocked();
       }
     }
-    if (boundNs >= 0 && monotonicNs() - startNs >= boundNs) {
+    if (timedOut) {
       LOGW("waitForClosingCameras timed out after %.1f s with %zu camera(s) still closing: %s",
-           nsToSeconds(monotonicNs() - startNs), count, stuck.c_str());
+           nsToSeconds(elapsedNs), count, stuck.c_str());
       return false;
     }
     if (cancel.waitForNs(kPollNs)) return false;

@@ -12,6 +12,7 @@
 #include "frame_matcher.h"
 #include "live_frames.h"
 #include "ml2rec/ml2rec.h"
+#include "monotonic_condition.h"
 #include "pose_thread.h"
 #include "video_platform.h"
 #include "video_stream.h"
@@ -35,8 +36,9 @@ class VideoPipeline : private CameraListener, private FrameReaderListener {
   int submitFrame(const ml2rec_image_frame& frame);
   // Asks the encoder for a keyframe.
   void requestSync();
-  // Reopens the camera if it was lost, as one is after a long sleep, on a thread of its own. Never
-  // waits. Whether it is reopened. Not during stopInput().
+  // Reopens the camera if it was lost, as one is after a long sleep, on a thread of its own.
+  // Does not wait for camera hardware to close (waits only for any in-flight eviction retirement
+  // to register its ClosingCamera). Whether it is reopened. Not during stopInput().
   bool reopenLostCamera();
 
  private:
@@ -57,6 +59,7 @@ class VideoPipeline : private CameraListener, private FrameReaderListener {
   // Closes an evicted camera off the Camera2 callback thread so HAL resources are freed promptly.
   void closeEvictedCamera();
   void retireRig(std::shared_ptr<CameraRig> rig);
+  void failEncoder();
   const uint8_t* fixParameterSets(const uint8_t* data, size_t* size);
 
   VideoStream& stream_;
@@ -64,8 +67,9 @@ class VideoPipeline : private CameraListener, private FrameReaderListener {
   std::unique_ptr<Encoder> encoder_;
   CallGate encoderInputGate_;  // open while buffer-input encoder submissions may run
   std::mutex rigMutex_;  // guards rig_, retiringRigs_, closing_, and stoppingInput_
+  MonotonicCondition retireCond_;  // notified when retiringRigs_ shrinks or stoppingInput_ is set
   std::shared_ptr<CameraRig> rig_;  // until the input has ended; the closer keeps it while it closes
-  std::vector<std::shared_ptr<CameraRig>> retiringRigs_;  // rigs closing gates during eviction/reopen
+  std::vector<std::shared_ptr<CameraRig>> retiringRigs_;  // rigs closing gates and registering close
   std::unique_ptr<ClosingCamera> closing_;
   bool stoppingInput_ = false;
   bool fixWarned_ = false;

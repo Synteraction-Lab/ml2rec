@@ -1,7 +1,6 @@
 #include "live_frames.h"
 
 #include <algorithm>
-
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -49,13 +48,19 @@ ml2rec_live_frame liveFrameMeta(const FrameMeta& meta) {
 }
 
 LiveFrameRing::LiveFrameRing(uint32_t width, uint32_t height, uint32_t intervalFrames)
-    : width_(width), height_(height), intervalFrames_(intervalFrames), slots_(kSlots) {
+    : width_(width), height_(height), intervalFrames_(intervalFrames) {
   for (Slot& s : slots_) {
     s.pixels.resize(static_cast<size_t>(width) * height * 3 / 2);
   }
 }
 
 int LiveFrameRing::pickSlot() {
+  for (Slot& s : slots_) {
+    if (s.state == State::kWriting && s.abandoned.load(std::memory_order_acquire)) {
+      s.abandoned.store(false, std::memory_order_relaxed);
+      s.state = State::kFree;
+    }
+  }
   int free = -1, awaiting = -1;
   for (size_t i = 0; i < slots_.size(); ++i) {
     const Slot& s = slots_[i];
@@ -95,9 +100,8 @@ void LiveFrameRing::noteInvalidImage(const ml2rec_image_frame& image) {
   }
 }
 
-bool LiveFrameRing::completeSlot(int slot, int64_t rawNs, int64_t arrivalTNs) {
+bool LiveFrameRing::completeSlotLocked(int slot, int64_t rawNs, int64_t arrivalTNs) {
   Slot& s = slots_[slot];
-  std::lock_guard<std::mutex> lock(mutex_);
   s.frame = {};
   s.frame.raw_capture_time_ns = rawNs;
   s.frame.arrival_t_ns = arrivalTNs;
@@ -118,47 +122,31 @@ bool LiveFrameRing::completeSlot(int slot, int64_t rawNs, int64_t arrivalTNs) {
   return false;
 }
 
-bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs) {
-  if (image.width != width_ || image.height != height_ || !validNv12Input(image)) {
-    noteInvalidImage(image);
-    return false;
-  }
-  const bool wanted = offered_++ % intervalFrames_ == 0;
-  int slot;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    ++stats_.frames_in;
-    if (!wanted) {
-      return false;
-    }
-    slot = pickSlot();
-    if (slot < 0) {
-      ++stats_.frames_skipped;
-      return false;
-    }
-    slots_[slot].state = State::kWriting;
-  }
-  copyToNv12(image, slots_[slot].pixels.data(), width_, height_);
-  return completeSlot(slot, image.raw_capture_time_ns, arrivalTNs);
-}
-
-LiveFrameRing::FanoutReservation LiveFrameRing::copyToSlotNonBlocking(
-    const ml2rec_image_frame& image) {
+LiveFrameRing::FanoutReservation LiveFrameRing::copyToSlot(const ml2rec_image_frame& image,
+                                                           bool nonBlocking) {
   if (image.width != width_ || image.height != height_ || !validNv12Input(image)) {
     noteInvalidImage(image);
     return {};
   }
-  const bool wanted = offered_++ % intervalFrames_ == 0;
+  const bool wanted = (offered_ % intervalFrames_) == 0;
   int slot = -1;
   {
-    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
-    if (!lock.owns_lock()) {
-      untrackedFramesIn_.fetch_add(1, std::memory_order_relaxed);
-      if (wanted) {
-        contentionSkips_.fetch_add(1, std::memory_order_relaxed);
+    std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
+    if (nonBlocking) {
+      if (!lock.try_lock()) {
+        untrackedFramesIn_.fetch_add(1, std::memory_order_relaxed);
+        if (wanted) {
+          // Leave offered_ on the wanted phase so the next uncontended frame retries immediately.
+          contentionSkips_.fetch_add(1, std::memory_order_relaxed);
+        } else {
+          ++offered_;
+        }
+        return {};
       }
-      return {};
+    } else {
+      lock.lock();
     }
+    ++offered_;
     ++stats_.frames_in;
     if (!wanted) {
       return {};
@@ -168,10 +156,25 @@ LiveFrameRing::FanoutReservation LiveFrameRing::copyToSlotNonBlocking(
       ++stats_.frames_skipped;
       return {};
     }
+    slots_[slot].abandoned.store(false, std::memory_order_relaxed);
     slots_[slot].state = State::kWriting;
   }
   copyToNv12(image, slots_[slot].pixels.data(), width_, height_);
   return {slot, slots_[slot].pixels.data()};
+}
+
+bool LiveFrameRing::offerImage(const ml2rec_image_frame& image, int64_t arrivalTNs) {
+  const FanoutReservation res = copyToSlot(image, /*nonBlocking=*/false);
+  if (!res) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  return completeSlotLocked(res.slot, image.raw_capture_time_ns, arrivalTNs);
+}
+
+LiveFrameRing::FanoutReservation LiveFrameRing::copyToSlotNonBlocking(
+    const ml2rec_image_frame& image) {
+  return copyToSlot(image, /*nonBlocking=*/true);
 }
 
 bool LiveFrameRing::finishSlot(FanoutReservation res, int64_t rawCaptureTimeNs,
@@ -179,7 +182,13 @@ bool LiveFrameRing::finishSlot(FanoutReservation res, int64_t rawCaptureTimeNs,
   if (!res) {
     return false;
   }
-  return completeSlot(res.slot, rawCaptureTimeNs, arrivalTNs);
+  std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+  if (!lock.owns_lock()) {
+    slots_[res.slot].abandoned.store(true, std::memory_order_release);
+    contentionSkips_.fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+  return completeSlotLocked(res.slot, rawCaptureTimeNs, arrivalTNs);
 }
 
 void LiveFrameRing::addResult(const ml2rec_live_frame& meta) {
@@ -332,7 +341,7 @@ void LiveFrames::onImage(const ml2rec_image_frame& image) {
 }
 
 void LiveFrames::onReaderFailed() {
-  if (!readerFailed_.exchange(true)) LOGW("live frames: the main camera's reader failed");
+  if (!readerFailed_.exchange(true)) LOGW("live frames: the frame reader failed");
 }
 
 }  // namespace ml2rec

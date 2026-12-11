@@ -1,7 +1,7 @@
 // The newest frames of the RGB camera, for the app, while the CV stream records (docs/design.md,
-// decision 7). A reader on the main camera, which shares its sensor with CV, gives the pixels; the CV
-// camera's capture result and its pose lookup on PoseThread give the time, intrinsics and poses. A
-// frame is published once it has both.
+// decision 7). Pixels come either from a reader on the main camera (surface mode without rgb_mr)
+// or from CV's camera2_fanout reader (alongside rgb_mr); the CV capture result and its pose lookup
+// on PoseThread give the time, intrinsics and poses. A frame is published once it has both.
 #pragma once
 
 #include <array>
@@ -44,7 +44,9 @@ class LiveFrameRing {
   // Fanout image thread only. Non-blocking on mutex_ (skips live on contention rather than stalling
   // recording). Returns a valid reservation after copying `image` into the slot as contiguous NV12.
   FanoutReservation copyToSlotNonBlocking(const ml2rec_image_frame& image);
-  // Completes a valid reservation from copyToSlotNonBlocking(), pairing with any queued result.
+  // Fanout image thread only. Non-blocking completion of a valid copyToSlotNonBlocking() reservation;
+  // on mutex_ contention, marks the slot abandoned for reclamation on the next pickSlot() and counts
+  // the skip without blocking the callback thread.
   bool finishSlot(FanoutReservation res, int64_t rawCaptureTimeNs, int64_t arrivalTNs);
   // Records an invalid image without blocking on mutex_.
   void noteInvalidImage(const ml2rec_image_frame& image);
@@ -65,23 +67,26 @@ class LiveFrameRing {
   struct Slot {
     std::vector<uint8_t> pixels;
     State state = State::kFree;
+    // Set lock-free by finishSlot() on mutex_ contention; reclaimed to kFree in pickSlot().
+    std::atomic<bool> abandoned{false};
     uint32_t holds = 0;  // leases held, the first of `leases`
     std::array<uint64_t, kLeasesPerSlot> leases{};
     uint64_t sequence = 0;  // of its last publication
     ml2rec_live_frame frame{};
   };
 
-  // Holds mutex_. A slot to copy into, or -1.
+  // Holds mutex_. Reclaims any abandoned fanout slot, then picks a slot to copy into, or -1.
   int pickSlot();
-  // Transitions a kWriting slot to kReady, kAwaiting or kFree.
-  bool completeSlot(int slot, int64_t rawNs, int64_t arrivalTNs);
+  FanoutReservation copyToSlot(const ml2rec_image_frame& image, bool nonBlocking);
+  // Holds mutex_. Transitions a kWriting slot to kReady, kAwaiting or kFree.
+  bool completeSlotLocked(int slot, int64_t rawNs, int64_t arrivalTNs);
   // Holds mutex_. Makes a slot whose pixels, result and poses are there the newest frame.
   void publish(size_t slot, const ml2rec_live_frame& meta);
 
   const uint32_t width_, height_, intervalFrames_;
   uint64_t offered_ = 0;  // image thread only
   mutable std::mutex mutex_;
-  std::vector<Slot> slots_;
+  std::array<Slot, kSlots> slots_{};
   FixedQueue<ml2rec_live_frame, 16> results_;  // waiting for their pixels, oldest first
   int latest_ = -1;
   int64_t latestRawNs_ = INT64_MIN;
@@ -94,9 +99,9 @@ class LiveFrameRing {
   std::atomic<uint64_t> untrackedInvalid_{0};
 };
 
-// The ring and the glue between the main camera reader, the CV capture result and CV's PoseThread.
-// Exists only when live frames are asked for; the ring outlives the recording, for the leases the app
-// still holds.
+// The ring and the glue between the live-frame image source (main camera reader or CV fanout), the
+// CV capture result and CV's PoseThread. Exists only when live frames are asked for; the ring
+// outlives the recording, for the leases the app still holds.
 class LiveFrames : private FrameReaderListener {
  public:
   explicit LiveFrames(const VideoConfig& config);
@@ -120,7 +125,6 @@ class LiveFrames : private FrameReaderListener {
 
   LiveFrameRing& ring() { return ring_; }
   void onFanoutFrameArrived() { readerFailed_.store(false, std::memory_order_relaxed); }
-  void noteInvalidImage(const ml2rec_image_frame& image) { ring_.noteInvalidImage(image); }
   void noteReaderFailed() { onReaderFailed(); }
 
  private:

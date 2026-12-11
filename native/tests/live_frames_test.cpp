@@ -756,12 +756,10 @@ TEST_F(LiveFrames, FanoutHeldFramesSkipLiveWithoutDroppingVideo) {
 
 TEST_F(LiveFrames, FanoutCodecBusyMissesPreserveCountBalanceWithoutSyncRequest) {
   fake_video::Options options;
-  // First frame (0), middle frame (5), consecutive frames (10, 11, 12), and late frames (28, 29).
   options.busyFillOnFrames = {0, 5, 10, 11, 12, 28, 29};
   fake_video::Install fakes(options);
   create(1, true);
   start();
-  // Capture sync requests right after startup (1 per stream).
   const int syncsAfterStart = fake_video::syncRequests();
   clock_.advanceMs(1000);
   stop();
@@ -832,6 +830,7 @@ TEST_F(LiveFrames, FanoutEvictionReopensBufferEncoderAndSurvivesStopRace) {
   start();
   clock_.advanceMs(500);
   ASSERT_EQ(cvStats().state, static_cast<uint32_t>(ML2REC_STREAM_FAILED));
+  EXPECT_EQ(liveStats().reader_failed, 1u);
   const uint64_t writtenBefore = cvStats().frames_written;
 
   ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
@@ -843,6 +842,7 @@ TEST_F(LiveFrames, FanoutEvictionReopensBufferEncoderAndSurvivesStopRace) {
     std::this_thread::sleep_for(std::chrono::microseconds(300));
   }
   EXPECT_EQ(cvStats().state, static_cast<uint32_t>(ML2REC_STREAM_RUNNING));
+  EXPECT_EQ(liveStats().reader_failed, 0u);
   EXPECT_GT(cvStats().frames_written, writtenBefore + 15);
   ml2rec_live_frame f{};
   ASSERT_TRUE(acquireNewerThan(0, &f));
@@ -866,6 +866,67 @@ TEST_F(LiveFrames, FanoutEvictionRacingStopProducesZeroViolations) {
   stop();
   finishClosing();
   EXPECT_EQ(fake_video::violations(), 0);
+}
+
+TEST_F(LiveFrames, FanoutEvictionRacingResumeWaitsForOldCloseBeforeReopen) {
+  fake_video::Options options;
+  options.cameraFailsAfterNs = 150000000;
+  options.failingCameras = 1;
+  options.cameraDisconnected = true;
+  options.callsAfterFailing = true;
+  options.cameraCloseNs = 250000000;
+  options.readerReleaseNs = 50000000;
+  fake_video::Install fakes(options);
+  create(1, true);
+  start();
+  // Advance past eviction and immediately pause+resume so resume races drainLoop's retireRig().
+  clock_.advanceMs(170);
+  ASSERT_EQ(ml2rec_session_pause(s_), ML2REC_OK);
+  int64_t asleep = 0;
+  ASSERT_EQ(ml2rec_session_resume(s_, &asleep), ML2REC_OK);
+  for (int i = 0; i < 120; ++i) {
+    clock_.advanceMs(10);
+    std::this_thread::sleep_for(std::chrono::microseconds(300));
+  }
+  stop();
+  finishClosing();
+  EXPECT_EQ(fake_video::violations(), 0);
+  const std::vector<std::string> ev = fake_video::events();
+  int firstOpen = -1, firstClose = -1, firstRelease = -1, secondOpen = -1;
+  for (int i = 0; i < static_cast<int>(ev.size()); ++i) {
+    if (ev[i] == "rgb_cv fanout opened") {
+      if (firstOpen < 0) firstOpen = i;
+      else if (secondOpen < 0) secondOpen = i;
+    } else if (ev[i] == "rgb_cv fanout closed" && firstClose < 0) {
+      firstClose = i;
+    } else if (ev[i] == "rgb_cv fanout released" && firstRelease < 0) {
+      firstRelease = i;
+    }
+  }
+  ASSERT_GE(firstOpen, 0);
+  ASSERT_GT(firstClose, firstOpen);
+  ASSERT_GT(firstRelease, firstClose);
+  ASSERT_GT(secondOpen, firstRelease);
+}
+
+TEST_F(LiveFrames, RgbMrWithBufferSourceKeepsSurfaceCvAndMainReader) {
+  fake_video::Install fakes;
+  path_ = ::testing::TempDir() + "ml2rec_live_mrbuf" + std::to_string(getpid()) + ".vrs";
+  ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
+  test_config::Config config;
+  config.video(test_config::kCv, "camera2", 64, 32, 30, "0", 1);
+  config.video(test_config::kMr, "buffer", 64, 32, 30, "0");
+  status_ = config.apply(s_);
+  start();
+  clock_.advanceMs(300);
+  stop();
+  EXPECT_FALSE(hasEvent("rgb_cv fanout opened"));
+  EXPECT_TRUE(hasEvent("rgb_cv camera opened"));
+  EXPECT_GT(fake_video::readerImages(), 0);
+  EXPECT_EQ(fake_video::fanoutImages(), 0);
+  destroy();
+  EXPECT_EQ(captureSources("rgb_cv"),
+            (std::pair<std::string, std::string>{"camera2_surface", "camera2_surface"}));
 }
 
 TEST_F(LiveFrames, FanoutIntervalDecimatesLiveWithoutDroppingVideo) {
@@ -1039,4 +1100,43 @@ TEST(LiveFramesQueue, RecoversAfterPendingQueueSaturation) {
   EXPECT_EQ(live.ring().release(f.lease), ML2REC_OK);
 
   live.stop();
+}
+
+TEST(LiveFrameRingTest, FanoutContentionAbandonsAndReclaimsSlotsWithoutLeaking) {
+  ml2rec::LiveFrameRing ring(kW, kH, /*intervalFrames=*/1);
+  std::atomic<bool> stopHammer{false};
+  std::thread hammer([&] {
+    while (!stopHammer.load(std::memory_order_relaxed)) {
+      ml2rec_live_frame f{};
+      if (ring.acquire(&f) == ML2REC_OK) {
+        (void)ring.release(f.lease);
+      }
+      (void)ring.stats();
+    }
+  });
+  int64_t ts = 1000;
+  for (int i = 0; i < 2000; ++i, ts += 1000) {
+    const Image img(ts, static_cast<uint8_t>(i));
+    const auto res = ring.copyToSlotNonBlocking(img.frame);
+    if (res) {
+      ring.finishSlot(res, ts, ts + 1);
+    }
+    ring.addResult(result(ts));
+  }
+  stopHammer.store(true, std::memory_order_relaxed);
+  hammer.join();
+
+  // After contention stops, every slot (including any abandoned during finishSlot contention)
+  // must be reclaimable so consecutive uncontended frames publish cleanly.
+  for (int i = 0; i < 8; ++i, ts += 1000) {
+    const Image img(ts, static_cast<uint8_t>(i));
+    const auto res = ring.copyToSlotNonBlocking(img.frame);
+    ASSERT_TRUE(res);
+    ring.finishSlot(res, ts, ts + 1);
+    ring.addResult(result(ts));
+    ml2rec_live_frame f{};
+    ASSERT_EQ(ring.acquire(&f), ML2REC_OK);
+    EXPECT_EQ(f.raw_capture_time_ns, ts);
+    EXPECT_EQ(ring.release(f.lease), ML2REC_OK);
+  }
 }

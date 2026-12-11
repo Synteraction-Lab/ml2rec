@@ -109,10 +109,6 @@ void ConfigDocument::forEachStream(
   }
 }
 
-bool ConfigDocument::hasStream(const char* name) const {
-  return (*document_)["streams"].HasMember(name);
-}
-
 std::string ConfigDocument::mainCameraOwner() const {
   const auto member = document_->FindMember("main_camera_owner");
   if (member == document_->MemberEnd()) {

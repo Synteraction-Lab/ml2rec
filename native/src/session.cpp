@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 
 #include <vrs/DiskFile.h>
@@ -120,29 +121,21 @@ int Session::configure(const char* json) {
   }
   const ConfigDocument config(json);
   const std::string mainCameraOwner = config.mainCameraOwner();
-  const bool hasMr = config.hasStream("rgb_mr");
   const auto& classes = streamFactories();
   std::vector<std::unique_ptr<StreamBase>> streams(classes.size());
+  std::optional<VideoConfig> cvConfig;
+  std::optional<VideoConfig> mrConfig;
+  size_t cvSlot = 0;
+  size_t mrSlot = 0;
   config.forEachStream([&](const std::string& name, ConfigPart& part) {
     const auto c = std::find_if(classes.begin(), classes.end(),
                                 [&](const StreamFactory& other) { return name == other.name; });
     if (c == classes.end()) {
       throw std::invalid_argument("streams." + name + ": no such stream");
     }
-    // Resolve CV/MR camera ownership and capture mode across the whole config before constructing
-    // VideoStream so its stream tag and configuration record carry the final capture_source.
     if (name == "rgb_cv") {
-      VideoConfig cv = VideoConfig::read(VideoKind::kRgbCv, part);
-      if (cv.liveFrameIntervalFrames > 0) {
-        if (mainCameraOwner != "library") {
-          throw std::invalid_argument(
-              "streams.rgb_cv.live_frame_interval_frames: needs main_camera_owner to be library");
-        }
-        if (hasMr && cv.source == VideoSource::kCamera2) {
-          cv.source = VideoSource::kCamera2Fanout;
-        }
-      }
-      streams[c - classes.begin()] = std::make_unique<VideoStream>(cv);
+      cvConfig = VideoConfig::read(VideoKind::kRgbCv, part);
+      cvSlot = static_cast<size_t>(c - classes.begin());
       return;
     }
     if (name == "rgb_mr") {
@@ -150,28 +143,42 @@ int Session::configure(const char* json) {
       if (mainCameraOwner != "library") {
         throw std::invalid_argument("streams.rgb_mr: needs main_camera_owner to be library");
       }
-      streams[c - classes.begin()] = std::make_unique<VideoStream>(mr);
+      mrConfig = mr;
+      mrSlot = static_cast<size_t>(c - classes.begin());
       return;
     }
     streams[c - classes.begin()] = c->make(part);
   });
+  VideoStream* liveVideo = nullptr;
+  // Construct rgb_cv before rgb_mr so VRS assigns stable 214-1 / 214-2 instance IDs regardless of
+  // JSON key order, while using rgb_mr's resolved source to decide between surface and fanout.
+  if (cvConfig.has_value()) {
+    const bool mrUsesCamera2 = mrConfig.has_value() && mrConfig->source == VideoSource::kCamera2;
+    if (cvConfig->liveFrameIntervalFrames > 0) {
+      if (mainCameraOwner != "library") {
+        throw std::invalid_argument(
+            "streams.rgb_cv.live_frame_interval_frames: needs main_camera_owner to be library");
+      }
+      if (mrUsesCamera2 && cvConfig->source == VideoSource::kCamera2) {
+        cvConfig->source = VideoSource::kCamera2Fanout;
+      }
+    }
+    auto cvStream = std::make_unique<VideoStream>(*cvConfig);
+    if (cvConfig->liveFrameIntervalFrames > 0) {
+      liveVideo = cvStream.get();
+    }
+    streams[cvSlot] = std::move(cvStream);
+  }
+  if (mrConfig.has_value()) {
+    streams[mrSlot] = std::make_unique<VideoStream>(*mrConfig);
+  }
   for (auto& s : streams) {
     if (s != nullptr) streams_.push_back(std::move(s));
   }
-  checkLiveFrames();
+  liveVideo_ = liveVideo;
   tags_["config_json"] = json;
   state_ = State::kConfigured;
   return ML2REC_OK;
-}
-
-void Session::checkLiveFrames() {
-  VideoStream* live = nullptr;
-  for (auto& s : streams_) {
-    if (auto* v = dynamic_cast<VideoStream*>(s.get())) {
-      if (v->config().liveFrameIntervalFrames > 0) live = v;
-    }
-  }
-  liveVideo_ = live;
 }
 
 VideoStream* Session::video(int32_t stream) {
