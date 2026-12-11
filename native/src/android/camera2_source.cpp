@@ -9,6 +9,7 @@
 #include <media/NdkImageReader.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -47,6 +48,7 @@ class Camera2Source;
 struct CameraCallbackState {
   CallGate gate;
   Camera2Source* owner = nullptr;
+  std::atomic<bool> stopping{false};
   std::mutex closedMutex;
   MonotonicCondition closedCond;
   bool sessionClosed = false;
@@ -254,7 +256,7 @@ class Camera2ReaderSource : public Camera, private CameraListener {
   void stop() override {
     if (camera_ != nullptr) {
       // readerGate stays open while Camera2 hardware stops so in-flight frames are still acquired
-      // and deleted (CameraRig's GatedReaderListener is already closed), draining HAL buffers.
+      // and deleted, draining HAL buffers (and staying paired with capture results in fanout mode).
       if (trace_ != nullptr) trace_->setReaderPhase(stopPhase_);
       camera_->stop();
       camera_.reset();
@@ -342,14 +344,14 @@ int Camera2Source::start(void* surface) {
   deviceCallbacks_.onDisconnected = [](void* ctx, ACameraDevice*) {
     auto* st = static_cast<CameraCallbackState*>(ctx);
     const CallGate::Pass pass(st->gate);
-    if (!pass) return;
+    if (!pass || st->stopping.load(std::memory_order_acquire)) return;
     LOGW("camera %u disconnected", st->owner->cameraId());
     st->owner->onDeviceFailed(CameraFailureReason::kDisconnected);
   };
   deviceCallbacks_.onError = [](void* ctx, ACameraDevice*, int error) {
     auto* st = static_cast<CameraCallbackState*>(ctx);
     const CallGate::Pass pass(st->gate);
-    if (!pass) return;
+    if (!pass || st->stopping.load(std::memory_order_acquire)) return;
     LOGW("camera %u error %d", st->owner->cameraId(), error);
     st->owner->onDeviceFailed(CameraFailureReason::kError);
   };
@@ -424,10 +426,10 @@ void Camera2Source::stop() {
     }
   };
   if (cbState_ != nullptr) {
-    markPhase("gateClose");
-    const int64_t t0 = monotonicNs();
-    cbState_->gate.close("camera2-cb");
-    logIfSlow("gateClose", t0);
+    // Suppress disconnect/error callbacks during intentional teardown, but keep cbState_->gate open
+    // until ACameraDevice_close completes so in-flight frames flushed into the encoder surface still
+    // deliver their onCaptureCompleted metadata instead of timing out in VideoPipeline::drainLoop.
+    cbState_->stopping.store(true, std::memory_order_release);
   }
   bool hadSession = false;
   if (session_ != nullptr) {
@@ -468,6 +470,12 @@ void Camera2Source::stop() {
     ACameraDevice_close(device_);
     logIfSlow("deviceClose", t0);
     device_ = nullptr;
+  }
+  if (cbState_ != nullptr) {
+    markPhase("gateClose");
+    const int64_t t0 = monotonicNs();
+    cbState_->gate.close("camera2-cb");
+    logIfSlow("gateClose", t0);
   }
   markPhase("freeHandles");
   if (request_ != nullptr) {

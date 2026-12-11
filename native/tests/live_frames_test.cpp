@@ -947,6 +947,20 @@ TEST_F(LiveFrames, FanoutIntervalDecimatesLiveWithoutDroppingVideo) {
   EXPECT_GE(ls.frames_published + ls.frames_unmatched, ls.frames_in / 3);
 }
 
+TEST_F(LiveFrames, FanoutInFlightFramesDuringStopStayPairedWithZeroDrops) {
+  fake_video::Options opt;
+  opt.fanoutStopFlushFrames = 7;
+  fake_video::Install fakes(opt);
+  create(1, true);
+  start();
+  clock_.advanceMs(500);
+  stop();
+  const ml2rec_stream_stats cv = cvStats();
+  EXPECT_GE(cv.frames_written, 20u);
+  EXPECT_EQ(cv.frames_dropped, 0u);
+  EXPECT_EQ(cv.frames_in, cv.frames_written);
+}
+
 TEST_F(LiveFrames, ComeOnlyFromTheCamera) {
   ASSERT_EQ(ml2rec_session_create(&s_), ML2REC_OK);
   test_config::Config config;

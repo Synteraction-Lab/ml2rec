@@ -52,6 +52,8 @@ struct Options {
   int failFillOnFrame = -1;
   int failQueueOnFrame = -1;
   int invalidFanoutFrameOn = -1;
+  // Paired (result + image) frames flushed by FakeFanoutCamera while stop() tears down hardware.
+  int fanoutStopFlushFrames = 0;
 };
 
 // Installs the fakes while in scope.

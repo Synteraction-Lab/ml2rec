@@ -567,6 +567,18 @@ class FakeFanoutCamera : public ml2rec::Camera {
       }
       ++n;
     }
+    const int64_t flushBase = ml2rec::monotonicNs();
+    for (int i = 0; i < options_.fanoutStopFlushFrames; ++i) {
+      const int64_t ts = flushBase + (i + 1) * periodNs;
+      ml2rec::FrameMeta meta;
+      meta.captureTNs = ts - 20000000;
+      meta.captureMlTimeNs = meta.captureTNs + kMlTimeOffsetNs;
+      meta.rawTimeNs = ts;
+      meta.arrivalTNs = ts;
+      meta.frameNumber = n++;
+      cameraListener_.onCaptureResult(ts / 1000, meta);
+      deliverImage(ts, w, h, stride, y, u, v, false);
+    }
   }
 
   ml2rec::CameraListener& cameraListener_;

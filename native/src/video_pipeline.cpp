@@ -233,7 +233,11 @@ void VideoPipeline::stopInput() {
   if (rig == nullptr) {
     return;
   }
-  rig->closeReaderGate();
+  // Keep the fanout reader gate open while Camera2 hardware drains its in-flight frames so images
+  // stay paired with their capture results until stop finishes (or endInput closes all gates).
+  if (stream_.source() != VideoSource::kCamera2Fanout) {
+    rig->closeReaderGate();
+  }
   // An opening camera too: the closer waits for it to open, then closes it. Serialized so ML2's MR
   // camera never closes beside CV when CV hits the stop bound or after a sleep (bound 0).
   auto trace = rig->closeTrace();
