@@ -408,13 +408,11 @@ def test_overlap_window_handles_touching_disjoint_empty_and_invalid_labels(rec, 
     monkeypatch.setitem(rec._tables, "rgb_mr", {**mr, "capture_timestamp_ns": t_mr})
     assert overlap_window(rec, ["rgb_cv", "rgb_mr"]) == (int(t_cv[-1]), int(t_mr[0]))
 
-    # Disjoint spans return None.
     monkeypatch.setitem(
         rec._tables, "rgb_mr", {**mr, "capture_timestamp_ns": START + np.array([301, 500]) * MS}
     )
     assert overlap_window(rec, ["rgb_cv", "rgb_mr"]) is None
 
-    # Empty stream or empty label list returns None.
     monkeypatch.setitem(
         rec._tables, "rgb_mr", {**mr, "capture_timestamp_ns": np.zeros(0, dtype=np.int64)}
     )

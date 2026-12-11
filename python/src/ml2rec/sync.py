@@ -99,11 +99,8 @@ def overlap_window(rec: Recording, labels: Iterable[str]) -> tuple[int, int] | N
     """
     if isinstance(labels, str):
         raise TypeError("labels must be an iterable of stream labels, not a string")
-    names = list(labels)
-    if not names:
-        return None
-    times = [rec.times_ns(label) for label in names]
-    if any(len(t) == 0 for t in times):
+    times = [rec.times_ns(label) for label in labels]
+    if not times or any(len(t) == 0 for t in times):
         return None
     start = int(max(np.min(t) for t in times))
     end = int(min(np.max(t) for t in times))
